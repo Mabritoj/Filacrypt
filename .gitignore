@@ -15,7 +15,8 @@ docs/superpowers/
 .vscode/*
 !.vscode/extensions.json
 .idea
-.claude/
+.claude/*
+!.claude/skills/
 
 # Logs
 npm-debug.log*

@@ -4,7 +4,7 @@ module.exports = {
     '^.+\\.tsx?$': 'babel-jest',
   },
   testMatch: ['**/*.test.ts'],
-  testPathIgnorePatterns: ['/node_modules/', '/website/', '/.aws-sam/'],
+  testPathIgnorePatterns: ['/node_modules/', '/website/', '/.aws-sam/', '/.claude/'],
   moduleNameMapper: {
     '^logger$': '<rootDir>/layers/common/src/logger/index.ts',
     '^env-config$': '<rootDir>/layers/common/src/config/index.ts',
