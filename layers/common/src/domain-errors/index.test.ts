@@ -1,4 +1,4 @@
-import { httpError, isDomainError, statusCodeFor, errorCodeFor, clientMessageFor } from './index.js';
+import { httpError, isDomainError, statusCodeFor, errorCodeFor, clientMessageFor, detailsFor } from './index.js';
 
 test('httpError builds a domain error carrying status, code and message', () => {
   const err = httpError(409, 'ALREADY_MEMBER', 'Already a member');
@@ -24,4 +24,12 @@ test('non-Error values are treated as unexpected', () => {
   expect(isDomainError(null)).toBe(false);
   expect(isDomainError('boom')).toBe(false);
   expect(statusCodeFor(undefined, 502)).toBe(502);
+});
+
+test('httpError can carry extra client-facing details', () => {
+  const err = httpError(400, 'RESOLUTION_REQUIRED', 'Choose one', { workspaceIds: ['ws-1'] });
+
+  expect(detailsFor(err)).toEqual({ workspaceIds: ['ws-1'] });
+  expect(detailsFor(httpError(400, 'X', 'no details'))).toBeUndefined();
+  expect(detailsFor(new Error('unexpected'))).toBeUndefined();
 });

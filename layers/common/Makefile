@@ -73,3 +73,32 @@ build-CommonLayer:
 	  --external:env-config \
 	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/usage-service/index.js"
 	cp src/usage-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/usage-service/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/user-directory"
+	npx esbuild src/user-directory/index.ts --bundle --platform=node --format=esm \
+	  --external:env-config \
+	  --banner:js='import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);' \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/user-directory/index.js"
+	cp src/user-directory/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/user-directory/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/user-service"
+	npx esbuild src/user-service/index.ts --bundle --platform=node --format=esm \
+	  --external:data-layer \
+	  --external:domain-errors \
+	  --external:dynamo-utils \
+	  --external:logger \
+	  --external:env-config \
+	  --external:user-directory \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/user-service/index.js"
+	cp src/user-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/user-service/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/account-service"
+	npx esbuild src/account-service/index.ts --bundle --platform=node --format=esm \
+	  --external:data-layer \
+	  --external:domain-errors \
+	  --external:dynamo-utils \
+	  --external:logger \
+	  --external:env-config \
+	  --external:member-service \
+	  --external:workspace-service \
+	  --external:usage-service \
+	  --external:user-service \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/account-service/index.js"
+	cp src/account-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/account-service/package.json"

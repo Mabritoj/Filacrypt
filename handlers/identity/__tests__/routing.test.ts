@@ -1,0 +1,150 @@
+/**
+ * Route parity for the identity web layer. Every orchestrator is replaced
+ * with a stub that echoes its own name, so each case asserts exactly which
+ * workflow a method + path dispatches to. ROUTES mirrors the pre-refactor
+ * routing (index.ts -> me.ts / user/index.ts) 1:1, quirks included.
+ *
+ * No OPTIONS / 401 / `/api` cases: API Gateway answers CORS preflight and
+ * its Cognito JWT authorizer rejects unauthenticated calls before this
+ * function is invoked.
+ */
+import fs from 'fs';
+import path from 'path';
+import { httpError } from 'domain-errors';
+import type { Response } from '../types.js';
+import { identityEvent } from './helpers.js';
+
+const ORCHESTRATOR_NAMES = fs
+  .readdirSync(path.join(__dirname, '..', 'orchestrators'))
+  .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+  .map((f) => f.replace(/\.ts$/, ''));
+
+let orchestratorBehaviour: (name: string) => Response = (name) => ({ statusCode: 200, body: name });
+const calls: { name: string; args: unknown[] }[] = [];
+
+for (const name of ORCHESTRATOR_NAMES) {
+  jest.doMock(`../orchestrators/${name}.js`, () => ({
+    [name]: jest.fn(async (...args: unknown[]) => {
+      calls.push({ name, args });
+      return orchestratorBehaviour(name);
+    }),
+  }));
+}
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- must load after the doMock calls above
+const { handler } = require('../index') as typeof import('../index.js');
+
+beforeEach(() => {
+  orchestratorBehaviour = (name) => ({ statusCode: 200, body: name });
+  calls.length = 0;
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+const send = (method: string, url: string, opts: Parameters<typeof identityEvent>[2] = {}) =>
+  handler(identityEvent(method, url, { body: {}, ...opts }));
+
+/** [method, path, expectedOrchestrator], in the original route order. */
+const ROUTES: [string, string, string][] = [
+  ['GET', '/me/deletion-impact', 'handleGetDeletionImpact'],
+  ['GET', '/me', 'handleGetMe'],
+  ['PATCH', '/me', 'handleUpdatePreferences'],
+  ['DELETE', '/me', 'handleDeleteMe'],
+  ['POST', '/user/setup', 'handleSetupUser'],
+];
+
+describe('route dispatch', () => {
+  it.each(ROUTES)('%s %s -> %s', async (method, url, expected) => {
+    const res = await send(method, url);
+    expect(res.body).toBe(expected);
+  });
+
+  it('covers every orchestrator', () => {
+    expect([...new Set(ROUTES.map((r) => r[2]))].sort()).toEqual([...ORCHESTRATOR_NAMES].sort());
+  });
+
+  it.each(['POST', 'DELETE', 'PUT'])('dispatches %s /me/deletion-impact too, as the old router did', async (method) => {
+    const res = await send(method, '/me/deletion-impact');
+    expect(res.body).toBe('handleGetDeletionImpact');
+  });
+
+  it('passes the correlation id, the caller and the raw body through', async () => {
+    await handler(
+      identityEvent('PATCH', '/me', { userId: 'user-9', rawBody: '{"preferences":{}}', headers: { 'x-correlation-id': 'corr-test' } }),
+    );
+    expect(calls).toEqual([{ name: 'handleUpdatePreferences', args: ['corr-test', 'user-9', '{"preferences":{}}'] }]);
+
+    calls.length = 0;
+    await handler(identityEvent('POST', '/user/setup', { userId: 'user-9', email: 'Ada@Example.com', rawBody: '{}' }));
+    expect(calls[0].args.slice(1)).toEqual([{ userId: 'user-9', email: 'Ada@Example.com', emailVerified: true }, '{}']);
+  });
+});
+
+describe('web layer concerns', () => {
+  it.each([
+    ['PUT', '/me'],
+    ['POST', '/me'],
+    ['GET', '/user/setup'],
+    ['POST', '/user'],
+    ['GET', '/user/other'],
+    ['GET', '/userfoo'],
+  ])('returns 405 for %s %s', async (method, url) => {
+    const res = await send(method, url);
+    expect(res.statusCode).toBe(405);
+    expect(JSON.parse(res.body as string)).toEqual({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed' } });
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['GET', '/definitely-not-a-route'],
+    ['GET', '/me/'],
+    ['GET', '/me/other'],
+    ['GET', '/workspaces/ws-1'],
+  ])('returns 404 for unmatched %s %s', async (method, url) => {
+    const res = await send(method, url);
+    expect(res.statusCode).toBe(404);
+    expect(JSON.parse(res.body as string)).toEqual({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+  });
+
+  it('surfaces the status, code, message and details carried by a domain error', async () => {
+    orchestratorBehaviour = () => {
+      throw httpError(400, 'RESOLUTION_REQUIRED', 'Choose', { workspaceIds: ['ws-1'] });
+    };
+    const res = await send('DELETE', '/me');
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body as string)).toEqual({ error: { code: 'RESOLUTION_REQUIRED', message: 'Choose', workspaceIds: ['ws-1'] } });
+  });
+
+  it.each([
+    ['GET', '/me/deletion-impact', 'Failed to compute deletion impact'],
+    ['GET', '/me', 'Failed to fetch current user'],
+    ['PATCH', '/me', 'Failed to update user preferences'],
+    ['DELETE', '/me', 'Failed to delete account'],
+    ['POST', '/user/setup', 'Failed to set up user'],
+  ])("keeps the pre-refactor 500 message for %s %s, never the internal error", async (method, url, message) => {
+    orchestratorBehaviour = () => {
+      throw new Error('ResourceNotFound: table prod-secret key AKIA123');
+    };
+    const res = await send(method, url);
+    expect(res.statusCode).toBe(500);
+    expect(res.body).not.toMatch(/prod-secret|AKIA123/);
+    expect(JSON.parse(res.body as string)).toEqual({ error: { code: 'INTERNAL_ERROR', message } });
+  });
+
+  it('echoes an incoming correlation id, and generates one otherwise', async () => {
+    const echoed = await send('GET', '/nope', { headers: { 'x-correlation-id': 'corr-test' } });
+    expect(echoed.headers?.['X-Correlation-Id']).toBe('corr-test');
+
+    const generated = await send('GET', '/nope');
+    expect(generated.headers?.['X-Correlation-Id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('maps a token without a subject to a 500 rather than crashing', async () => {
+    const event = identityEvent('GET', '/me');
+    event.requestContext.authorizer.jwt.claims.sub = '';
+    const res = await handler(event);
+    expect(res.statusCode).toBe(500);
+    expect(calls).toEqual([]);
+  });
+});

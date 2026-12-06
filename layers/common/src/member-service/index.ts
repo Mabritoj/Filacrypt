@@ -23,6 +23,12 @@ export interface WorkspaceMember {
   joinedAt: string;
 }
 
+/** A membership's own fields, without the profile join. */
+export interface MemberRecord {
+  userId: string;
+  role: Role;
+}
+
 export interface UserSummary {
   id: string;
   name: string;
@@ -65,6 +71,25 @@ export class MemberService {
     });
 
     return Promise.all(items.map((item) => this.hydrateMember((item.SK as string).replace('MEMBER#', ''), item)));
+  }
+
+  /** The ids of every workspace the user belongs to (GSI1: USER#id -> WORKSPACE#id). */
+  async listWorkspaceIdsForUser(userId: string): Promise<string[]> {
+    const items = await this.table.query({
+      IndexName: 'GSI1',
+      KeyConditionExpression: 'GSI1PK = :userId',
+      ExpressionAttributeValues: { ':userId': `USER#${userId}` },
+    });
+    return items.map((item) => (item.GSI1SK as string).replace('WORKSPACE#', ''));
+  }
+
+  /** A workspace's memberships with their roles only -- no profile reads. */
+  async listMemberRecords(workspaceId: string): Promise<MemberRecord[]> {
+    const items = await this.table.query({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+      ExpressionAttributeValues: { ':pk': `WORKSPACE#${workspaceId}`, ':skPrefix': 'MEMBER#' },
+    });
+    return items.map((item) => ({ userId: (item.SK as string).replace('MEMBER#', ''), role: item.role as Role }));
   }
 
   /** GSI2 is claimed by this feature for email lookup: GSI2PK: EMAIL#{lowercased email}, GSI2SK: PROFILE. */
@@ -238,6 +263,12 @@ export class MemberService {
       if (isConditionalCheckFailed(err)) return false;
       throw err;
     }
+  }
+
+  /** Deletes the membership whether or not it exists (a user leaving a workspace). */
+  async removeMembership(workspaceId: string, userId: string, correlationId?: string): Promise<void> {
+    await this.table.delete({ Key: memberKey(workspaceId, userId) });
+    logger.info('Membership removed', { workspaceId, userId, correlationId });
   }
 
   /**

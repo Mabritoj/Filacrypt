@@ -246,11 +246,14 @@ Resources:
           - '.js=.mjs'
         Banner:
           - 'js=import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);'
+        # Every shared package the identity handler imports, resolved at
+        # runtime from CommonLayer instead of bundled into the function.
         External:
           - logger
-          - env-config
           - event-utils
-          - http-responses
+          - domain-errors
+          - user-service
+          - account-service
 
   WorkspaceFunction:
     Type: AWS::Serverless::Function
