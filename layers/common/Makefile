@@ -26,3 +26,50 @@ build-CommonLayer:
 	npx esbuild src/event-utils/index.ts --bundle --platform=node --format=esm \
 	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/event-utils/index.js"
 	cp src/event-utils/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/event-utils/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/domain-errors"
+	npx esbuild src/domain-errors/index.ts --bundle --platform=node --format=esm \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/domain-errors/index.js"
+	cp src/domain-errors/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/domain-errors/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/data-layer"
+	npx esbuild src/data-layer/index.ts --bundle --platform=node --format=esm \
+	  --external:env-config \
+	  --external:dynamo-utils \
+	  --banner:js='import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);' \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/data-layer/index.js"
+	cp src/data-layer/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/data-layer/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/workspace-service"
+	npx esbuild src/workspace-service/index.ts --bundle --platform=node --format=esm \
+	  --external:data-layer \
+	  --external:domain-errors \
+	  --external:dynamo-utils \
+	  --external:logger \
+	  --external:env-config \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/workspace-service/index.js"
+	cp src/workspace-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/workspace-service/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/spool-service"
+	npx esbuild src/spool-service/index.ts --bundle --platform=node --format=esm \
+	  --external:data-layer \
+	  --external:domain-errors \
+	  --external:dynamo-utils \
+	  --external:logger \
+	  --external:env-config \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/spool-service/index.js"
+	cp src/spool-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/spool-service/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/member-service"
+	npx esbuild src/member-service/index.ts --bundle --platform=node --format=esm \
+	  --external:data-layer \
+	  --external:domain-errors \
+	  --external:dynamo-utils \
+	  --external:logger \
+	  --external:env-config \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/member-service/index.js"
+	cp src/member-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/member-service/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/usage-service"
+	npx esbuild src/usage-service/index.ts --bundle --platform=node --format=esm \
+	  --external:data-layer \
+	  --external:domain-errors \
+	  --external:dynamo-utils \
+	  --external:logger \
+	  --external:env-config \
+	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/usage-service/index.js"
+	cp src/usage-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/usage-service/package.json"

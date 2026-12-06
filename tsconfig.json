@@ -16,7 +16,13 @@
       "workspace-auth": ["layers/common/src/workspace-auth/index.ts"],
       "dynamo-utils": ["layers/common/src/dynamo-utils/index.ts"],
       "http-responses": ["layers/common/src/http-responses/index.ts"],
-      "event-utils": ["layers/common/src/event-utils/index.ts"]
+      "event-utils": ["layers/common/src/event-utils/index.ts"],
+      "domain-errors": ["layers/common/src/domain-errors/index.ts"],
+      "data-layer": ["layers/common/src/data-layer/index.ts"],
+      "workspace-service": ["layers/common/src/workspace-service/index.ts"],
+      "spool-service": ["layers/common/src/spool-service/index.ts"],
+      "member-service": ["layers/common/src/member-service/index.ts"],
+      "usage-service": ["layers/common/src/usage-service/index.ts"]
     }
   },
   "include": ["handlers/**/*.ts", "layers/common/src/**/*.ts"]
