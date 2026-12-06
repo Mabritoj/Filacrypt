@@ -26,21 +26,38 @@ afterEach(() => jest.restoreAllMocks());
 describe('a new user', () => {
   test('is provisioned in one transaction when the username is available, returning 201', async () => {
     ddbMock.on(TransactWriteCommand).resolves({});
-    // The post-write read finds the new profile and its workspace.
-    ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolvesOnce({}).resolves({ Item: profileItem() });
-    ddbMock.on(QueryCommand, MEMBERSHIPS_BY_USER).resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] });
 
     const result = await setup({ name: 'Jonathan', username: 'jmabrito' });
 
     expect(result.statusCode).toBe(201);
-    expect(jsonBody(result)).toEqual({ user: userJson(), workspaceIds: ['ws-1'] });
     const items = ddbMock.commandCalls(TransactWriteCommand)[0].args[0].input.TransactItems!;
+    const workspaceId = items[1].Put!.Item!.id;
+    expect(jsonBody(result)).toEqual({
+      user: { ...userJson(), createdAt: items[0].Put!.Item!.createdAt },
+      workspaceIds: [workspaceId],
+    });
     expect(items.map((item) => item.Put!.Item!.type)).toEqual(['USER', 'WORKSPACE', 'MEMBERSHIP', 'USERNAME_RESERVATION']);
     expect(items[0].Put).toMatchObject({
       ConditionExpression: 'attribute_not_exists(PK)',
       Item: { PK: 'USER#user-1', name: 'Jonathan', username: 'jmabrito', email: 'jonathan@example.com', emailVerified: true },
     });
     expect(items[3].Put).toMatchObject({ ConditionExpression: 'attribute_not_exists(PK)', Item: { PK: 'USERNAME#jmabrito' } });
+  });
+
+  // Regression: the 201 used to re-read the account, and GSI1 (the user ->
+  // workspaces index) is eventually consistent, so a brand-new user could get
+  // workspaceIds: [] back -- and the website uses workspaceIds[0] as the
+  // current workspace.
+  test('returns the new workspace in the 201 even while the GSI1 index has not caught up', async () => {
+    ddbMock.on(TransactWriteCommand).resolves({});
+    ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolvesOnce({}).resolves({ Item: profileItem() });
+    ddbMock.on(QueryCommand, MEMBERSHIPS_BY_USER).resolves({ Items: [] });
+
+    const result = await setup({ name: 'Jonathan', username: 'jmabrito' });
+
+    const workspaceId = ddbMock.commandCalls(TransactWriteCommand)[0].args[0].input.TransactItems![1].Put!.Item!.id;
+    expect(result.statusCode).toBe(201);
+    expect(jsonBody(result).workspaceIds).toEqual([workspaceId]);
   });
 
   test.each([

@@ -14,8 +14,9 @@ const userService = new UserService();
  * 1. Already provisioned: self-heal the email index and return the existing
  *    account (200), whatever the body says.
  * 2. Otherwise validate the name and username, and check the username is free (409).
- * 3. Provision the account in one transaction. Losing a race against a
- *    concurrent sign-up of the same user returns the winner (200).
+ * 3. Provision the account in one transaction and answer 201 from what it
+ *    wrote. Losing a race against a concurrent sign-up of the same user
+ *    returns the winner (200).
  */
 export async function handleSetupUser(
   correlationId: string,
@@ -40,6 +41,8 @@ export async function handleSetupUser(
     return success(200, winner, correlationId);
   }
 
-  const created = await accountService.getUserAndWorkspaces(userId);
-  return success(201, created, correlationId);
+  // Built from what the transaction wrote, not re-read: the user -> workspaces
+  // index (GSI1) is eventually consistent, so a re-read could return no
+  // workspaces yet, and the website uses workspaceIds[0] as the current one.
+  return success(201, { user: outcome.user, workspaceIds: [outcome.workspaceId] }, correlationId);
 }
