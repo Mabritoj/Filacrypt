@@ -51,13 +51,16 @@ export class WorkspaceService {
   }
 
   /**
-   * Picks the updatable settings out of a request body and type-checks them.
-   * Unknown keys are ignored; a known key with the wrong type is a 400.
+   * The settings a PATCH body changes, type-checked. Any key that isn't an
+   * updatable setting is a 400, so a typo fails loudly instead of being a
+   * silent no-op.
    */
   toUpdateInput(body: Record<string, unknown>): UpdateWorkspaceInput {
     const updates: UpdateWorkspaceInput = {};
-    for (const key of ALLOWED_UPDATE_KEYS) {
-      if (!(key in body)) continue;
+    for (const key of Object.keys(body) as (keyof UpdateWorkspaceInput)[]) {
+      if (!ALLOWED_UPDATE_KEYS.includes(key)) {
+        throw httpError(400, 'VALIDATION_ERROR', `Unrecognized field: ${key}`);
+      }
       if (NUMBER_UPDATE_KEYS.includes(key) && typeof body[key] !== 'number') {
         throw httpError(400, 'VALIDATION_ERROR', `${key} must be a number`);
       }

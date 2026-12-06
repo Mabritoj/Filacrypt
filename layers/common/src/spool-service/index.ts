@@ -195,13 +195,17 @@ export class SpoolService {
   }
 
   /**
-   * Picks the updatable fields out of a request body and type-checks them.
-   * Unknown keys are ignored; a known key with the wrong type is a 400.
+   * The fields a PATCH body changes, type-checked. Any key that isn't an
+   * updatable field -- including server-owned ones like id, workspaceId and
+   * updatedAt -- is a 400, so a typo fails loudly instead of being a silent
+   * no-op.
    */
   toSpoolUpdate(body: Record<string, unknown>): Partial<Spool> {
     const updates: Partial<Spool> = {};
-    for (const key of ALLOWED_UPDATE_KEYS) {
-      if (!(key in body)) continue;
+    for (const key of Object.keys(body) as (keyof Spool)[]) {
+      if (!ALLOWED_UPDATE_KEYS.includes(key)) {
+        throw validationError(`Unrecognized field: ${key}`);
+      }
 
       if (NUMBER_UPDATE_KEYS.includes(key) && typeof body[key] !== 'number') {
         throw validationError(`${key} must be a number`);

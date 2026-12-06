@@ -102,11 +102,17 @@ test('updateWorkspace with nothing to change reads instead of writing', async ()
 });
 
 describe('toUpdateInput', () => {
-  test('keeps only the updatable settings and ignores unknown keys', () => {
-    expect(service.toUpdateInput({ lowStockThresholdG: 100, defaultPrinterId: 'p1', notAllowed: 'x' })).toEqual({
+  test('keeps the updatable settings', () => {
+    expect(service.toUpdateInput({ lowStockThresholdG: 100, defaultPrinterId: 'p1' })).toEqual({
       lowStockThresholdG: 100,
       defaultPrinterId: 'p1',
     });
+  });
+
+  test.each(['notAllowed', 'name', 'ownerId', 'id'])('rejects the unrecognized or non-updatable field %s', (key) => {
+    expect(() => service.toUpdateInput({ lowStockThresholdG: 100, [key]: 'x' })).toThrow(
+      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: `Unrecognized field: ${key}` }),
+    );
   });
 
   test('rejects a numeric setting with the wrong type', () => {

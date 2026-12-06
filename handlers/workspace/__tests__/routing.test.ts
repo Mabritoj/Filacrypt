@@ -142,8 +142,8 @@ describe('web layer concerns', () => {
   });
 
   it.each([
-    ['GET', '/workspaces/ws-1', ws, 'Failed to handle workspace request'],
-    ['PATCH', '/workspaces/ws-1', ws, 'Failed to handle workspace request'],
+    ['GET', '/workspaces/ws-1', ws, 'Failed to load workspace'],
+    ['PATCH', '/workspaces/ws-1', ws, 'Failed to update workspace'],
     ['GET', '/workspaces/ws-1/spools', ws, 'Failed to list spools'],
     ['POST', '/workspaces/ws-1/spools', ws, 'Failed to create spool'],
     ['GET', '/workspaces/ws-1/spools/spool-1/usage', spool, 'Failed to list usage events'],

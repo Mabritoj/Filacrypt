@@ -167,10 +167,10 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
   const writtenKeys = () =>
     Object.values(ddbMock.commandCalls(UpdateCommand)[0].args[0].input.ExpressionAttributeNames!);
 
-  test('writes only the allowed fields, bumps updatedAt, and returns the updated spool', async () => {
+  test('writes the given fields, bumps updatedAt, and returns the updated spool', async () => {
     ddbMock.on(UpdateCommand).resolves({ Attributes: { ...SPOOL_ITEM, brand: 'New Brand' } });
 
-    const result = await update({ brand: 'New Brand', id: 'hijack', notAllowed: 1 });
+    const result = await update({ brand: 'New Brand' });
 
     expect(result.statusCode).toBe(200);
     expect(jsonBody(result)).toEqual({ spool: { ...SPOOL, brand: 'New Brand' } });
@@ -204,6 +204,17 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
     expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
+
+  test.each(['notAllowed', 'id', 'workspaceId', 'addedBy', 'createdAt', 'updatedAt', 'tag', 'PK'])(
+    'returns 400 without writing for the unrecognized or server-owned field %s',
+    async (key) => {
+      const result = await update({ brand: 'New Brand', [key]: 'x' });
+
+      expect(result.statusCode).toBe(400);
+      expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: `Unrecognized field: ${key}` } });
+      expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+    },
+  );
 
   test('returns 400 when the request body is not valid JSON', async () => {
     const result = await update(undefined, { rawBody: '{not-json' });

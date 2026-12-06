@@ -68,16 +68,16 @@ describe('GET /workspaces/{workspaceId}', () => {
     const result = await get();
 
     expect(result.statusCode).toBe(500);
-    expect(jsonBody(result)).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Failed to handle workspace request' } });
+    expect(jsonBody(result)).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Failed to load workspace' } });
   });
 });
 
 describe('PATCH /workspaces/{workspaceId}', () => {
-  test('writes only the allowed fields and returns the updated workspace with caller fields', async () => {
+  test('writes the given settings and returns the updated workspace with caller fields', async () => {
     mockReads(undefined, { role: 'owner' });
     ddbMock.on(UpdateCommand).resolves({ Attributes: { ...WORKSPACE_ITEM, lowStockThresholdG: 100 } });
 
-    const result = await patch({ lowStockThresholdG: 100, notAllowed: 'x' });
+    const result = await patch({ lowStockThresholdG: 100 });
 
     expect(result.statusCode).toBe(200);
     expect(jsonBody(result).workspace).toMatchObject({ id: 'ws-1', lowStockThresholdG: 100, callerRole: 'owner' });
@@ -100,6 +100,14 @@ describe('PATCH /workspaces/{workspaceId}', () => {
 
     expect(result.statusCode).toBe(400);
     expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'lowStockThresholdG must be a number' } });
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  test('returns 400 and writes nothing for an unrecognized field', async () => {
+    const result = await patch({ lowStockThresholdG: 100, notAllowed: 'x' });
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Unrecognized field: notAllowed' } });
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 

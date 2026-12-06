@@ -54,9 +54,14 @@ export const handler = async (event: WorkspaceEvent): Promise<Response> => {
 
   try {
     if (ROUTE.workspace.test(path)) {
-      failure = 'Failed to handle workspace request';
-      if (method === 'GET') return await handleGetWorkspace(correlationId, caller, workspaceId());
-      if (method === 'PATCH') return await handleUpdateWorkspace(correlationId, caller, workspaceId(), event.body);
+      if (method === 'GET') {
+        failure = 'Failed to load workspace';
+        return await handleGetWorkspace(correlationId, caller, workspaceId());
+      }
+      if (method === 'PATCH') {
+        failure = 'Failed to update workspace';
+        return await handleUpdateWorkspace(correlationId, caller, workspaceId(), event.body);
+      }
     }
 
     if (ROUTE.spools.test(path)) {
