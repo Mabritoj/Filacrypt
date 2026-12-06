@@ -22,7 +22,10 @@
       "workspace-service": ["layers/common/src/workspace-service/index.ts"],
       "spool-service": ["layers/common/src/spool-service/index.ts"],
       "member-service": ["layers/common/src/member-service/index.ts"],
-      "usage-service": ["layers/common/src/usage-service/index.ts"]
+      "usage-service": ["layers/common/src/usage-service/index.ts"],
+      "user-directory": ["layers/common/src/user-directory/index.ts"],
+      "user-service": ["layers/common/src/user-service/index.ts"],
+      "account-service": ["layers/common/src/account-service/index.ts"]
     }
   },
   "include": ["handlers/**/*.ts", "layers/common/src/**/*.ts"]

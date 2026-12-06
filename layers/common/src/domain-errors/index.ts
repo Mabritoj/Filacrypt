@@ -9,14 +9,22 @@ export interface DomainError extends Error {
   readonly isDomainError: true;
   readonly statusCode: number;
   readonly code: string;
+  /** Extra client-facing fields, merged into the response's error object. */
+  readonly details?: Record<string, unknown>;
 }
 
-export function httpError(statusCode: number, code: string, message: string): DomainError {
+export function httpError(
+  statusCode: number,
+  code: string,
+  message: string,
+  details?: Record<string, unknown>,
+): DomainError {
   return Object.assign(new Error(message), {
     name: 'DomainError',
     isDomainError: true as const,
     statusCode,
     code,
+    details,
   });
 }
 
@@ -35,6 +43,11 @@ export function statusCodeFor(err: unknown, fallback = 500): number {
 
 export function errorCodeFor(err: unknown, fallback = 'INTERNAL_ERROR'): string {
   return isDomainError(err) ? err.code : fallback;
+}
+
+/** A domain error's extra client-facing fields; undefined for anything else. */
+export function detailsFor(err: unknown): Record<string, unknown> | undefined {
+  return isDomainError(err) ? err.details : undefined;
 }
 
 export function clientMessageFor(err: unknown, fallback = 'Internal server error'): string {

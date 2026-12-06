@@ -1,5 +1,8 @@
 import { getMainTable, type Table } from 'data-layer';
 import { omitDynamoKeys } from 'dynamo-utils';
+import { createLogger } from 'logger';
+
+const logger = createLogger('usage-service');
 
 export interface UsageEvent {
   id: string;
@@ -30,5 +33,16 @@ export class UsageService {
       ExpressionAttributeValues: { ':pk': `SPOOL#${spoolId}`, ':skPrefix': 'EVENT#' },
     });
     return items.map((item) => omitDynamoKeys<UsageEvent>(item));
+  }
+
+  /** Deletes every item under the spool's partition (its usage events). */
+  async deleteForSpool(spoolId: string, correlationId?: string): Promise<void> {
+    const items = await this.table.query({
+      KeyConditionExpression: 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': `SPOOL#${spoolId}` },
+    });
+    if (items.length === 0) return;
+    await this.table.batchDelete(items.map((item) => ({ PK: item.PK as string, SK: item.SK as string })));
+    logger.info('Spool usage events deleted', { spoolId, count: items.length, correlationId });
   }
 }

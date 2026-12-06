@@ -1,14 +1,17 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DynamoDBDocumentClient,
+  BatchWriteCommand,
   DeleteCommand,
   GetCommand,
   PutCommand,
+  TransactWriteCommand,
   UpdateCommand,
   type DeleteCommandInput,
   type GetCommandInput,
   type PutCommandInput,
   type QueryCommandInput,
+  type TransactWriteCommandInput,
   type UpdateCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
@@ -16,6 +19,22 @@ import { queryAll } from 'dynamo-utils';
 
 type Item = Record<string, unknown>;
 type WithoutTable<T> = Omit<T, 'TableName'>;
+
+/** A table item's primary key. */
+export interface ItemKey {
+  PK: string;
+  SK: string;
+}
+
+type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
+
+/**
+ * One operation of a transaction, without TableName: exactly one of Put,
+ * Update, Delete or ConditionCheck, as in the SDK.
+ */
+export type TransactOperation = {
+  [K in keyof TransactItem]?: WithoutTable<NonNullable<TransactItem[K]>>;
+};
 
 /**
  * The only module that talks to DynamoDB. Domain services read and write
@@ -31,7 +50,18 @@ export interface Table {
   delete(params: WithoutTable<DeleteCommandInput>): Promise<void>;
   /** Runs the query to exhaustion: every page, never a silently truncated first 1MB. */
   query(params: WithoutTable<QueryCommandInput>): Promise<Item[]>;
+  /** All-or-nothing write of up to 100 operations. */
+  transactWrite(operations: TransactOperation[]): Promise<void>;
+  /**
+   * Deletes every key, 25 per BatchWriteItem call, retrying the items DynamoDB
+   * reports as unprocessed. Throws if some are still unprocessed after
+   * MAX_UNPROCESSED_RETRIES attempts, rather than silently leaving them.
+   */
+  batchDelete(keys: ItemKey[]): Promise<void>;
 }
+
+const BATCH_WRITE_LIMIT = 25;
+const MAX_UNPROCESSED_RETRIES = 5;
 
 let client: DynamoDBDocumentClient | undefined;
 
@@ -59,6 +89,29 @@ function createTable(tableName: string): Table {
     query(params) {
       return queryAll(getClient(), { ...params, TableName: tableName });
     },
+    async transactWrite(operations) {
+      const TransactItems = operations.map((operation) =>
+        Object.fromEntries(
+          Object.entries(operation).map(([kind, params]) => [kind, { ...params, TableName: tableName }]),
+        ),
+      ) as TransactItem[];
+      await getClient().send(new TransactWriteCommand({ TransactItems }));
+    },
+    async batchDelete(keys) {
+      for (let i = 0; i < keys.length; i += BATCH_WRITE_LIMIT) {
+        let requests = keys.slice(i, i + BATCH_WRITE_LIMIT).map((key) => ({ DeleteRequest: { Key: { PK: key.PK, SK: key.SK } } }));
+
+        for (let attempt = 0; requests.length > 0; attempt++) {
+          if (attempt >= MAX_UNPROCESSED_RETRIES) {
+            throw new Error(
+              `batchDelete: ${requests.length} item(s) still unprocessed after ${MAX_UNPROCESSED_RETRIES} retries`,
+            );
+          }
+          const result = await getClient().send(new BatchWriteCommand({ RequestItems: { [tableName]: requests } }));
+          requests = (result.UnprocessedItems?.[tableName] ?? []) as typeof requests;
+        }
+      }
+    },
   };
 }
 
@@ -68,6 +121,15 @@ let mainTable: Table | undefined;
 export function getMainTable(): Table {
   mainTable ??= createTable(config.tableName);
   return mainTable;
+}
+
+/**
+ * The per-operation codes of a cancelled transaction, in operation order
+ * (e.g. `[undefined, 'ConditionalCheckFailed']`); empty for any other error.
+ */
+export function transactionCancellationCodes(err: unknown): (string | undefined)[] {
+  const reasons = (err as { CancellationReasons?: { Code?: string }[] } | null)?.CancellationReasons;
+  return reasons?.map((reason) => reason.Code) ?? [];
 }
 
 /** True when a write's `ConditionExpression` rejected it. */

@@ -1,0 +1,473 @@
+import { mockClient } from 'aws-sdk-client-mock';
+import {
+  DynamoDBDocumentClient,
+  BatchWriteCommand,
+  DeleteCommand,
+  GetCommand,
+  QueryCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { AccountService, type DeletionImpactWorkspace } from './index.js';
+import type { MemberService } from 'member-service';
+import type { WorkspaceService } from 'workspace-service';
+import type { UsageService } from 'usage-service';
+import type { UserService } from 'user-service';
+
+// Ported from handlers/identity/lookup.test.ts. The facade runs on its real
+// subordinate services, so these pin the exact DynamoDB call sequence the
+// old lookup.ts made, now in the document client's plain-object form.
+const ddbMock = mockClient(DynamoDBDocumentClient);
+const service = new AccountService();
+
+const PROFILE_ITEM = {
+  PK: 'USER#user-123',
+  SK: 'PROFILE',
+  GSI2PK: 'EMAIL#jonathan@example.com',
+  id: 'user-123',
+  name: 'Jonathan',
+  username: 'jmabrito',
+  email: 'jonathan@example.com',
+  emailVerified: true,
+  preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'manual' },
+  createdAt: '2026-07-11T00:00:00.000Z',
+};
+
+beforeEach(() => {
+  ddbMock.reset();
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe('getUserAndWorkspaces', () => {
+  test('returns the mapped profile and workspace ids for a known user', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: PROFILE_ITEM });
+    ddbMock.on(QueryCommand).resolves({ Items: [{ GSI1PK: 'USER#user-123', GSI1SK: 'WORKSPACE#ws-1' }] });
+
+    const result = await service.getUserAndWorkspaces('user-123');
+
+    expect(result).toEqual({
+      user: {
+        id: 'user-123',
+        name: 'Jonathan',
+        username: 'jmabrito',
+        email: 'jonathan@example.com',
+        emailVerified: true,
+        avatarUrl: undefined,
+        preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'manual' },
+        createdAt: '2026-07-11T00:00:00.000Z',
+      },
+      workspaceIds: ['ws-1'],
+    });
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(1);
+    expect(ddbMock.commandCalls(GetCommand)[0].args[0].input).toEqual({
+      TableName: 'test-table',
+      Key: { PK: 'USER#user-123', SK: 'PROFILE' },
+    });
+    expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(1);
+    expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input).toMatchObject({
+      TableName: 'test-table',
+      IndexName: 'GSI1',
+      KeyConditionExpression: 'GSI1PK = :userId',
+      ExpressionAttributeValues: { ':userId': 'USER#user-123' },
+    });
+  });
+
+  test('returns memberships from every page', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: PROFILE_ITEM });
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }], LastEvaluatedKey: { PK: 'USER#user-1', SK: 'MEMBER#ws-1' } })
+      .resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-2' }] });
+
+    const result = await service.getUserAndWorkspaces('user-1');
+
+    expect(result?.workspaceIds).toEqual(['ws-1', 'ws-2']);
+  });
+
+  test('returns null for an unknown user, without querying memberships', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: undefined });
+
+    const result = await service.getUserAndWorkspaces('unknown-user');
+
+    expect(result).toBeNull();
+    expect(ddbMock.commandCalls(GetCommand)[0].args[0].input.Key).toEqual({ PK: 'USER#unknown-user', SK: 'PROFILE' });
+    expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
+  });
+});
+
+describe('deleteAccountData', () => {
+  const USER_ITEM = { ...PROFILE_ITEM, id: 'user-1' };
+  const membership = (ws = 'ws-1') => ({ Items: [{ GSI1PK: 'USER#user-1', GSI1SK: `WORKSPACE#${ws}` }] });
+  const members = (...roles: [string, string][]) => ({
+    Items: roles.map(([userId, role]) => ({ PK: 'WORKSPACE#ws-1', SK: `MEMBER#${userId}`, role })),
+  });
+  const partition = (...sks: string[]) => ({ Items: sks.map((SK) => ({ PK: 'WORKSPACE#ws-1', SK })) });
+  const deletedKeys = () => ddbMock.commandCalls(DeleteCommand).map((call) => call.args[0].input.Key);
+  const batchKeys = (i: number) =>
+    ddbMock.commandCalls(BatchWriteCommand)[i].args[0].input.RequestItems!['test-table'].map((r) => r.DeleteRequest!.Key);
+
+  test('returns false and touches nothing when the user does not exist', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: undefined });
+
+    const result = await service.deleteAccountData('missing-user');
+
+    expect(result).toBe(false);
+    expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
+    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+  });
+
+  test('cascade-deletes a workspace where the user is the sole member', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce(membership()) // 1: GSI1 membership list
+      .resolvesOnce(members(['user-1', 'owner'])) // 2: member list for ws-1
+      .resolvesOnce(partition('METADATA', 'SPOOL#spool-a', 'MEMBER#user-1')) // 3: whole ws-1 partition
+      .resolvesOnce({ Items: [{ PK: 'SPOOL#spool-a', SK: 'EVENT#1' }] }); // 4: usage events for spool-a
+    ddbMock.on(BatchWriteCommand).resolves({});
+    ddbMock.on(DeleteCommand).resolves({});
+
+    const result = await service.deleteAccountData('user-1');
+
+    expect(result).toBe(true);
+    expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(2); // usage events, then the partition
+    expect(batchKeys(0)).toEqual([{ PK: 'SPOOL#spool-a', SK: 'EVENT#1' }]);
+    expect(batchKeys(1)).toEqual(
+      expect.arrayContaining([
+        { PK: 'WORKSPACE#ws-1', SK: 'METADATA' },
+        { PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-a' },
+        { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' },
+      ]),
+    );
+    expect(ddbMock.commandCalls(QueryCommand)[3].args[0].input).toMatchObject({
+      KeyConditionExpression: 'PK = :pk',
+      ExpressionAttributeValues: { ':pk': 'SPOOL#spool-a' },
+    });
+    expect(deletedKeys()).toEqual([
+      { PK: 'USER#user-1', SK: 'PROFILE' },
+      { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },
+    ]);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  test('retries a cascade batch delete that comes back with UnprocessedItems until it clears', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce(membership())
+      .resolvesOnce(members(['user-1', 'owner']))
+      .resolvesOnce(partition('METADATA', 'MEMBER#user-1'));
+    ddbMock
+      .on(BatchWriteCommand)
+      .resolvesOnce({ UnprocessedItems: { 'test-table': [{ DeleteRequest: { Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' } } }] } })
+      .resolves({});
+    ddbMock.on(DeleteCommand).resolves({});
+
+    const result = await service.deleteAccountData('user-1');
+
+    expect(result).toBe(true);
+    expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(2);
+  });
+
+  test('throws when a cascade batch delete keeps coming back with UnprocessedItems', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce(membership())
+      .resolvesOnce(members(['user-1', 'owner']))
+      .resolvesOnce(partition('METADATA', 'MEMBER#user-1'));
+    ddbMock.on(BatchWriteCommand).resolves({
+      UnprocessedItems: { 'test-table': [{ DeleteRequest: { Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' } } }] },
+    });
+
+    await expect(service.deleteAccountData('user-1')).rejects.toThrow(/unprocessed/i);
+    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+  });
+
+  test('only removes the membership when the user is not the sole member and not the owner', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'member'], ['user-2', 'owner']));
+    ddbMock.on(DeleteCommand).resolves({});
+
+    const result = await service.deleteAccountData('user-1');
+
+    expect(result).toBe(true);
+    expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+    expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(deletedKeys()).toEqual([
+      { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' },
+      { PK: 'USER#user-1', SK: 'PROFILE' },
+      { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },
+    ]);
+    // An unconditional delete, as before.
+    expect(ddbMock.commandCalls(DeleteCommand)[0].args[0].input.ConditionExpression).toBeUndefined();
+  });
+
+  test('reassigns ownership to the resolution-supplied newOwnerId when the user is the owner but other members remain', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce(membership())
+      .resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member'], ['user-3', 'member']));
+    ddbMock.on(TransactWriteCommand).resolves({});
+    ddbMock.on(DeleteCommand).resolves({});
+
+    // Deliberately the *second* other member: picking "the first other member
+    // found" instead of honouring the resolution would fail this.
+    const result = await service.deleteAccountData('user-1', { 'ws-1': { action: 'reassign', newOwnerId: 'user-3' } });
+
+    expect(result).toBe(true);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+    const items = ddbMock.commandCalls(TransactWriteCommand)[0].args[0].input.TransactItems!;
+    expect(items).toHaveLength(2);
+
+    // The METADATA.ownerId write.
+    expect(items[0].Update).toEqual({
+      TableName: 'test-table',
+      Key: { PK: 'WORKSPACE#ws-1', SK: 'METADATA' },
+      UpdateExpression: 'SET ownerId = :newOwnerId',
+      ExpressionAttributeValues: { ':newOwnerId': 'user-3' },
+    });
+    // The MEMBER# item the authorizer actually reads: role -> owner,
+    // filamentPermissions stripped, and only if the membership exists.
+    expect(items[1].Update).toEqual({
+      TableName: 'test-table',
+      Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-3' },
+      UpdateExpression: 'SET #role = :owner REMOVE filamentPermissions',
+      ExpressionAttributeNames: { '#role': 'role' },
+      ExpressionAttributeValues: { ':owner': 'owner' },
+      ConditionExpression: 'attribute_exists(PK)',
+    });
+
+    expect(deletedKeys()).toEqual(expect.arrayContaining([{ PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' }]));
+  });
+
+  test('fails cleanly (throws, no membership deleted) when reassigning to a nonexistent member', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member']));
+    ddbMock.on(TransactWriteCommand).rejects(
+      Object.assign(new Error('Transaction cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [{ Code: 'None' }, { Code: 'ConditionalCheckFailed' }],
+      }),
+    );
+
+    await expect(
+      service.deleteAccountData('user-1', { 'ws-1': { action: 'reassign', newOwnerId: 'nonexistent-user' } }),
+    ).rejects.toThrow('Transaction cancelled');
+
+    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+  });
+
+  test('deletes the whole workspace when the resolution says so', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce(membership())
+      .resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member']))
+      .resolvesOnce(partition('METADATA', 'MEMBER#user-1', 'MEMBER#user-2'));
+    ddbMock.on(BatchWriteCommand).resolves({});
+    ddbMock.on(DeleteCommand).resolves({});
+
+    const result = await service.deleteAccountData('user-1', { 'ws-1': { action: 'delete' } });
+
+    expect(result).toBe(true);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+    expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(1);
+    expect(batchKeys(0)).toEqual(
+      expect.arrayContaining([
+        { PK: 'WORKSPACE#ws-1', SK: 'METADATA' },
+        { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' },
+        { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-2' },
+      ]),
+    );
+    // The membership went with the partition; no separate membership delete.
+    expect(deletedKeys()).toEqual([
+      { PK: 'USER#user-1', SK: 'PROFILE' },
+      { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },
+    ]);
+  });
+
+  test('throws when an owned multi-member workspace has no resolution', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member']));
+
+    await expect(service.deleteAccountData('user-1')).rejects.toThrow('No resolution supplied for owned workspace ws-1');
+
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+  });
+
+  test('lower-cases the username for the reservation key', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: { ...USER_ITEM, username: 'JMabrito' } });
+    ddbMock.on(QueryCommand).resolves({ Items: [] });
+    ddbMock.on(DeleteCommand).resolves({});
+
+    await service.deleteAccountData('user-1');
+
+    expect(deletedKeys()).toEqual([
+      { PK: 'USER#user-1', SK: 'PROFILE' },
+      { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },
+    ]);
+  });
+});
+
+describe('getDeletionImpact', () => {
+  test('omits workspaces the caller owns alone', async () => {
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [{ GSI1PK: 'USER#user-1', GSI1SK: 'WORKSPACE#ws-1' }] })
+      .resolvesOnce({ Items: [{ PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1', role: 'owner' }] });
+
+    const result = await service.getDeletionImpact('user-1');
+
+    expect(result).toEqual([]);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+  });
+
+  test('omits workspaces the caller does not own', async () => {
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [{ GSI1PK: 'USER#user-1', GSI1SK: 'WORKSPACE#ws-1' }] })
+      .resolvesOnce({
+        Items: [
+          { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1', role: 'member' },
+          { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-2', role: 'owner' },
+          { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-3', role: 'member' },
+        ],
+      });
+
+    const result = await service.getDeletionImpact('user-1');
+
+    expect(result).toEqual([]);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+  });
+
+  test('includes an owned multi-member workspace with the other members listed', async () => {
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [{ GSI1PK: 'USER#user-1', GSI1SK: 'WORKSPACE#ws-1' }] })
+      .resolvesOnce({
+        Items: [
+          { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1', role: 'owner' },
+          { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-2', role: 'member' },
+          { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-3', role: 'admin' },
+        ],
+      });
+    ddbMock.on(GetCommand, { Key: { PK: 'WORKSPACE#ws-1', SK: 'METADATA' } }).resolves({ Item: { name: 'Shop' } });
+    ddbMock.on(GetCommand, { Key: { PK: 'USER#user-2', SK: 'PROFILE' } }).resolves({ Item: { name: 'Grace' } });
+    ddbMock.on(GetCommand, { Key: { PK: 'USER#user-3', SK: 'PROFILE' } }).resolves({ Item: { name: 'Ada' } });
+
+    const result = await service.getDeletionImpact('user-1');
+
+    expect(result).toEqual([
+      {
+        workspaceId: 'ws-1',
+        name: 'Shop',
+        members: expect.arrayContaining([
+          { userId: 'user-2', name: 'Grace', role: 'member' },
+          { userId: 'user-3', name: 'Ada', role: 'admin' },
+        ]),
+      },
+    ]);
+    expect(result[0].members).toHaveLength(2);
+    expect(result[0].members.some((member) => member.userId === 'user-1')).toBe(false);
+  });
+
+  test('falls back to "Workspace" and "Unknown user" when names are missing', async () => {
+    ddbMock
+      .on(QueryCommand)
+      .resolvesOnce({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] })
+      .resolvesOnce({
+        Items: [
+          { SK: 'MEMBER#user-1', role: 'owner' },
+          { SK: 'MEMBER#user-2', role: 'member' },
+        ],
+      });
+    ddbMock.on(GetCommand).resolves({});
+
+    const [workspace] = await service.getDeletionImpact('user-1');
+
+    expect(workspace).toEqual({ workspaceId: 'ws-1', name: 'Workspace', members: [{ userId: 'user-2', name: 'Unknown user', role: 'member' }] });
+  });
+});
+
+describe('toResolutions', () => {
+  const IMPACT: DeletionImpactWorkspace[] = [
+    { workspaceId: 'ws-1', name: 'Shop', members: [{ userId: 'user-2', name: 'Grace', role: 'member' }] },
+    { workspaceId: 'ws-2', name: 'Lab', members: [{ userId: 'user-3', name: 'Ada', role: 'admin' }] },
+  ];
+
+  test('accepts a delete or a reassign to an existing other member for every impacted workspace', () => {
+    expect(
+      service.toResolutions(IMPACT, {
+        workspaceResolutions: {
+          'ws-1': { action: 'delete' },
+          'ws-2': { action: 'reassign', newOwnerId: 'user-3' },
+          'ws-unrelated': { action: 'delete' },
+        },
+      }),
+    ).toEqual({ 'ws-1': { action: 'delete' }, 'ws-2': { action: 'reassign', newOwnerId: 'user-3' } });
+  });
+
+  test('needs no body when nothing is impacted', () => {
+    expect(service.toResolutions([], {})).toEqual({});
+  });
+
+  test('lists every workspace missing a valid resolution', () => {
+    expect(() => service.toResolutions(IMPACT, { workspaceResolutions: { 'ws-1': { action: 'archive' } } })).toThrow(
+      expect.objectContaining({
+        statusCode: 400,
+        code: 'RESOLUTION_REQUIRED',
+        message: 'Choose reassign or delete for every workspace you own with other members',
+        details: { workspaceIds: ['ws-1', 'ws-2'] },
+      }),
+    );
+  });
+
+  test("rejects a newOwnerId that isn't one of that workspace's other members", () => {
+    expect(() =>
+      service.toResolutions(IMPACT, {
+        workspaceResolutions: { 'ws-1': { action: 'reassign', newOwnerId: 'user-3' }, 'ws-2': { action: 'delete' } },
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        statusCode: 400,
+        code: 'VALIDATION_ERROR',
+        message: 'newOwnerId for workspace ws-1 must be an existing member',
+      }),
+    );
+  });
+});
+
+describe('Domain Facade wiring', () => {
+  test('coordinates the injected services, so each can be mocked', async () => {
+    const memberService = {
+      listWorkspaceIdsForUser: jest.fn().mockResolvedValue(['ws-1']),
+      listMemberRecords: jest.fn().mockResolvedValue([
+        { userId: 'user-1', role: 'owner' },
+        { userId: 'user-2', role: 'member' },
+      ]),
+      removeMembership: jest.fn(),
+    };
+    const workspaceService = { transferOwnership: jest.fn() };
+    const userService = { getUsername: jest.fn().mockResolvedValue('jm'), deleteProfile: jest.fn() };
+    const facade = new AccountService({
+      memberService: memberService as unknown as MemberService,
+      workspaceService: workspaceService as unknown as WorkspaceService,
+      usageService: {} as UsageService,
+      userService: userService as unknown as UserService,
+    });
+
+    await facade.deleteAccountData('user-1', { 'ws-1': { action: 'reassign', newOwnerId: 'user-2' } }, 'cid-1');
+
+    expect(workspaceService.transferOwnership).toHaveBeenCalledWith('ws-1', 'user-2', 'cid-1');
+    expect(memberService.removeMembership).toHaveBeenCalledWith('ws-1', 'user-1', 'cid-1');
+    expect(userService.deleteProfile).toHaveBeenCalledWith('user-1', 'jm', 'cid-1');
+    expect(ddbMock.calls()).toHaveLength(0);
+  });
+});

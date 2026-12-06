@@ -139,8 +139,12 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 ### Architecture
 
 - `handlers/<service-name>/` — one Lambda per service/use-case (not per action); `index.ts` routes internally by path/method
-- `layers/common/src/logger/`, `layers/common/src/config/` — shared Lambda layer: correlation-ID JSON logger and the `requireEnv()`-backed typed config helper, imported by handlers as the `logger`/`env-config` packages
-- `tsconfig.json`'s `paths` and `jest.config.cjs`'s `moduleNameMapper` both independently list these layer package names (`logger`, `env-config`), so both need updating together whenever a new shared layer module is added.
+- `layers/common/src/<package>/` — the shared Lambda layer (`CommonLayer`), one folder per package, imported by name (e.g. `import { SpoolService } from 'spool-service'`):
+  - utilities: `logger` (correlation-ID JSON logger, plus `createLogger(service)`), `env-config` (`requireEnv()`), `event-utils`, `domain-errors` (`httpError(status, code, message, details?)` and the web layer's mapping helpers), `dynamo-utils`, `workspace-auth`, `http-responses`
+  - data tier — the only code that touches AWS SDK clients: `data-layer` (DynamoDB table accessor: get/put/update/delete/query/transactWrite/batchDelete), `user-directory` (Cognito)
+  - domain services: `workspace-service`, `spool-service`, `member-service`, `usage-service`, `user-service`, and the `account-service` Domain Facade (constructor-injected subordinates)
+- Handlers converted to the four-tier service-layer architecture (`handlers/workspace/`, `handlers/identity/`): `index.ts` (web layer: routing + one error-mapping catch) → `orchestrators/handleX.ts` (one per route) → domain services → data tier. `__tests__/architecture.test.ts` enforces the layering; `__tests__/routing.test.ts` pins every route.
+- **A new shared layer package must be registered in four places**, or something breaks only at one stage: `layers/common/Makefile` (a build target — mark other layer packages it imports `--external:`), `tsconfig.json` `paths`, `jest.config.cjs` `moduleNameMapper`, and the `External` list of every function in `template.yaml` that imports it (otherwise esbuild bundles a second copy into the function).
 - `infrastructure/` — CloudFormation nested stacks for non-SAM-native resources (DynamoDB, Cognito, CloudFront, etc.), wired into `template.yaml`; created on demand — doesn't exist yet
 - `template.yaml` — root stack: SAM-native resources only (functions, layers, nested-stack references)
 
