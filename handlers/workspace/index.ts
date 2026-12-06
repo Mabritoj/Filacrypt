@@ -1,34 +1,137 @@
 import { randomUUID } from 'crypto';
-import { APIGatewayProxyEventV2WithLambdaAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
-import { Logger } from 'logger';
+import { getPathParam } from 'event-utils';
+import { statusCodeFor, errorCodeFor, clientMessageFor } from 'domain-errors';
+import { requestError } from './response.js';
+import { logger } from './util/logger.js';
+import type { WorkspaceEvent, Response } from './types.js';
 
-export interface WorkspaceAuthorizerContext {
-  userId: string;
-  role: string;
-}
+import { handleGetWorkspace } from './orchestrators/handleGetWorkspace.js';
+import { handleUpdateWorkspace } from './orchestrators/handleUpdateWorkspace.js';
+import { handleListSpools } from './orchestrators/handleListSpools.js';
+import { handleCreateSpool } from './orchestrators/handleCreateSpool.js';
+import { handleListSpoolUsage } from './orchestrators/handleListSpoolUsage.js';
+import { handleGetSpool } from './orchestrators/handleGetSpool.js';
+import { handleUpdateSpool } from './orchestrators/handleUpdateSpool.js';
+import { handleDeleteSpool } from './orchestrators/handleDeleteSpool.js';
+import { handleListMembers } from './orchestrators/handleListMembers.js';
+import { handleInviteMember } from './orchestrators/handleInviteMember.js';
+import { handleUpdateMemberRole } from './orchestrators/handleUpdateMemberRole.js';
+import { handleUpdateMemberPermissions } from './orchestrators/handleUpdateMemberPermissions.js';
+import { handleRemoveMember } from './orchestrators/handleRemoveMember.js';
 
-export type WorkspaceEvent = APIGatewayProxyEventV2WithLambdaAuthorizer<WorkspaceAuthorizerContext>;
+export type { WorkspaceEvent, WorkspaceAuthorizerContext } from './types.js';
 
-export const handler = async (event: WorkspaceEvent): Promise<APIGatewayProxyStructuredResultV2> => {
-  const correlationId = randomUUID();
-  const logger = new Logger(correlationId);
+// API Gateway only forwards the routes declared in template.yaml, and
+// PermissionAuthorizer has already authorized the caller for this workspace
+// and route before the event gets here.
+const ROUTE = {
+  workspace: /^\/workspaces\/[^/]+$/,
+  spools: /^\/workspaces\/[^/]+\/spools$/,
+  spoolUsage: /^\/workspaces\/[^/]+\/spools\/[^/]+\/usage$/,
+  spool: /^\/workspaces\/[^/]+\/spools\/[^/]+$/,
+  members: /^\/workspaces\/[^/]+\/members$/,
+  memberRole: /^\/workspaces\/[^/]+\/members\/[^/]+\/role$/,
+  memberPermissions: /^\/workspaces\/[^/]+\/members\/[^/]+\/permissions$/,
+  member: /^\/workspaces\/[^/]+\/members\/[^/]+$/,
+};
+
+const KNOWN_PATHS = Object.values(ROUTE);
+
+export const handler = async (event: WorkspaceEvent): Promise<Response> => {
+  const correlationId = event.headers?.['x-correlation-id'] || randomUUID();
+  const method = event.requestContext.http.method;
   const path = event.rawPath;
+  const caller = event.requestContext.authorizer.lambda;
+  const workspaceId = () => getPathParam(event, 'workspaceId');
+  const spoolId = () => getPathParam(event, 'spoolId');
+  const userId = () => getPathParam(event, 'userId');
 
-  let result: APIGatewayProxyStructuredResultV2;
+  logger.info('Incoming request', { method, path, correlationId });
 
-  if (path.includes('/spools')) {
-    result = await (await import('./spools/index.js')).handler(event, logger);
-  } else if (path.includes('/members')) {
-    result = await (await import('./members/index.js')).handler(event, logger);
-  } else if (path.startsWith('/workspaces/')) {
-    result = await (await import('./workspace.js')).handler(event, logger);
-  } else {
-    logger.warning('No route matched', { path });
-    result = {
-      statusCode: 404,
-      body: JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found' } }),
-    };
+  // The client-facing message when a route fails unexpectedly. Each route
+  // keeps the message it has always had, since the frontend shows it.
+  let failure = 'Internal server error';
+
+  try {
+    if (ROUTE.workspace.test(path)) {
+      failure = 'Failed to handle workspace request';
+      if (method === 'GET') return await handleGetWorkspace(correlationId, caller, workspaceId());
+      if (method === 'PATCH') return await handleUpdateWorkspace(correlationId, caller, workspaceId(), event.body);
+    }
+
+    if (ROUTE.spools.test(path)) {
+      if (method === 'GET') {
+        failure = 'Failed to list spools';
+        return await handleListSpools(correlationId, workspaceId());
+      }
+      if (method === 'POST') {
+        failure = 'Failed to create spool';
+        return await handleCreateSpool(correlationId, caller, workspaceId(), event.body);
+      }
+    }
+
+    // Before the spool-by-id route: /usage is a sub-resource of a spool.
+    if (ROUTE.spoolUsage.test(path) && method === 'GET') {
+      failure = 'Failed to list usage events';
+      return await handleListSpoolUsage(correlationId, workspaceId(), spoolId());
+    }
+
+    if (ROUTE.spool.test(path)) {
+      if (method === 'GET') {
+        failure = 'Failed to get spool';
+        return await handleGetSpool(correlationId, workspaceId(), spoolId());
+      }
+      if (method === 'PATCH') {
+        failure = 'Failed to update spool';
+        return await handleUpdateSpool(correlationId, workspaceId(), spoolId(), event.body);
+      }
+      if (method === 'DELETE') {
+        failure = 'Failed to delete spool';
+        return await handleDeleteSpool(correlationId, workspaceId(), spoolId());
+      }
+    }
+
+    if (ROUTE.members.test(path)) {
+      if (method === 'GET') {
+        failure = 'Failed to list members';
+        return await handleListMembers(correlationId, workspaceId());
+      }
+      if (method === 'POST') {
+        failure = 'Failed to add member';
+        return await handleInviteMember(correlationId, workspaceId(), event.body);
+      }
+    }
+
+    if (ROUTE.memberRole.test(path) && method === 'PATCH') {
+      failure = 'Failed to update role';
+      return await handleUpdateMemberRole(correlationId, workspaceId(), userId(), event.body);
+    }
+
+    if (ROUTE.memberPermissions.test(path) && method === 'PATCH') {
+      failure = 'Failed to update permissions';
+      return await handleUpdateMemberPermissions(correlationId, workspaceId(), userId(), event.body);
+    }
+
+    if (ROUTE.member.test(path) && method === 'DELETE') {
+      failure = 'Failed to remove member';
+      return await handleRemoveMember(correlationId, workspaceId(), userId());
+    }
+
+    // A known resource with an unsupported method is a 405; anything else a 404.
+    if (KNOWN_PATHS.some((pattern) => pattern.test(path))) {
+      logger.warning('Method not allowed', { method, path, correlationId });
+      return requestError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', correlationId);
+    }
+
+    logger.warning('No route matched', { method, path, correlationId });
+    return requestError(404, 'NOT_FOUND', 'Not found', correlationId);
+  } catch (err) {
+    const statusCode = statusCodeFor(err, 500);
+    if (statusCode >= 500) {
+      logger.error('Workspace request failed', { method, path, correlationId, error: (err as Error)?.message });
+    } else {
+      logger.warning('Workspace request rejected', { method, path, statusCode, reason: (err as Error)?.message, correlationId });
+    }
+    return requestError(statusCode, errorCodeFor(err), clientMessageFor(err, failure), correlationId);
   }
-
-  return { ...result, headers: { ...result.headers, 'X-Correlation-Id': correlationId } };
 };

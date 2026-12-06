@@ -1,0 +1,252 @@
+import { mockClient } from 'aws-sdk-client-mock';
+import {
+  DynamoDBDocumentClient,
+  DeleteCommand,
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { handler } from '../index.js';
+import { workspaceEvent, jsonBody, conditionalCheckFailed } from './helpers.js';
+
+const ddbMock = mockClient(DynamoDBDocumentClient);
+
+const VALID_BODY = {
+  brand: 'Prusament',
+  materialType: 'PLA',
+  materialName: 'Galaxy Black',
+  tags: ['glitter'],
+  netWeightG: 1000,
+  remainingWeightG: 1000,
+  filamentDiameterMm: 1.75,
+  status: 'in_use',
+};
+const SPOOL_ITEM = {
+  PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1', type: 'SPOOL',
+  id: 'spool-1', workspaceId: 'ws-1', ...VALID_BODY, addedBy: 'user-1',
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+};
+const { PK: _pk, SK: _sk, type: _type, ...SPOOL } = SPOOL_ITEM;
+
+const collection = { pathParameters: { workspaceId: 'ws-1' } };
+const single = { pathParameters: { workspaceId: 'ws-1', spoolId: 'spool-1' } };
+
+beforeEach(() => {
+  ddbMock.reset();
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+});
+
+afterEach(() => jest.restoreAllMocks());
+
+describe('GET /workspaces/{workspaceId}/spools', () => {
+  test('returns the spools for the workspace', async () => {
+    ddbMock.on(QueryCommand).resolves({ Items: [SPOOL_ITEM] });
+
+    const result = await handler(workspaceEvent('GET', '/workspaces/ws-1/spools', collection));
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result)).toEqual({ spools: [SPOOL] });
+    expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.ExpressionAttributeValues).toEqual({
+      ':pk': 'WORKSPACE#ws-1',
+      ':skPrefix': 'SPOOL#',
+    });
+  });
+
+  test('returns 500 with the route message when the query throws', async () => {
+    ddbMock.on(QueryCommand).rejects(new Error('boom'));
+
+    const result = await handler(workspaceEvent('GET', '/workspaces/ws-1/spools', collection));
+
+    expect(result.statusCode).toBe(500);
+    expect(jsonBody(result)).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Failed to list spools' } });
+  });
+});
+
+describe('POST /workspaces/{workspaceId}/spools', () => {
+  const create = (body: unknown, opts = {}) =>
+    handler(workspaceEvent('POST', '/workspaces/ws-1/spools', { ...collection, body, ...opts }));
+
+  test('creates a spool and returns 201 with server-derived fields', async () => {
+    ddbMock.on(PutCommand).resolves({});
+
+    const result = await create(VALID_BODY);
+
+    expect(result.statusCode).toBe(201);
+    const { spool } = jsonBody(result);
+    expect(spool).toMatchObject({ ...VALID_BODY, workspaceId: 'ws-1', addedBy: 'user-1' });
+    expect(ddbMock.commandCalls(PutCommand)[0].args[0].input).toMatchObject({
+      Item: { PK: 'WORKSPACE#ws-1', SK: `SPOOL#${spool.id}`, type: 'SPOOL', brand: 'Prusament' },
+      ConditionExpression: 'attribute_not_exists(PK)',
+    });
+  });
+
+  test('ignores client-supplied workspaceId and addedBy, using the path and authorizer instead', async () => {
+    ddbMock.on(PutCommand).resolves({});
+
+    const result = await create({ ...VALID_BODY, workspaceId: 'ws-attacker', addedBy: 'user-attacker' });
+
+    expect(jsonBody(result).spool).toMatchObject({ workspaceId: 'ws-1', addedBy: 'user-1' });
+    expect(ddbMock.commandCalls(PutCommand)[0].args[0].input.Item).toMatchObject({ workspaceId: 'ws-1', addedBy: 'user-1' });
+  });
+
+  test.each([
+    ['brand', { ...VALID_BODY, brand: undefined }, 'brand is required'],
+    ['materialType', { ...VALID_BODY, materialType: undefined }, 'materialType is required'],
+    ['materialName', { ...VALID_BODY, materialName: undefined }, 'materialName is required'],
+    ['status', { ...VALID_BODY, status: '' }, 'status is required'],
+    ['netWeightG', { ...VALID_BODY, netWeightG: 'not-a-number' }, 'netWeightG is required and must be a number'],
+    ['remainingWeightG', { ...VALID_BODY, remainingWeightG: 'x' }, 'remainingWeightG is required and must be a number'],
+    ['filamentDiameterMm', { ...VALID_BODY, filamentDiameterMm: 'x' }, 'filamentDiameterMm is required and must be a number'],
+    ['tags', { ...VALID_BODY, tags: 'not-an-array' }, 'tags is required and must be an array'],
+  ])('returns 400 without writing when %s is missing or invalid', async (_field, body, message) => {
+    const result = await create(body);
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+    expect(ddbMock.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  test('returns 400 for invalid JSON', async () => {
+    const result = await create(undefined, { rawBody: '{not json' });
+
+    expect(result.statusCode).toBe(400);
+  });
+});
+
+describe('GET /workspaces/{workspaceId}/spools/{spoolId}', () => {
+  test('returns the spool, read under this workspace', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: SPOOL_ITEM });
+
+    const result = await handler(workspaceEvent('GET', '/workspaces/ws-1/spools/spool-1', single));
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result)).toEqual({ spool: SPOOL });
+    expect(ddbMock.commandCalls(GetCommand)[0].args[0].input.Key).toEqual({ PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' });
+  });
+
+  test('returns 404 when the spool does not exist in this workspace', async () => {
+    ddbMock.on(GetCommand).resolves({});
+
+    const result = await handler(workspaceEvent('GET', '/workspaces/ws-1/spools/spool-1', single));
+
+    expect(result.statusCode).toBe(404);
+    expect(jsonBody(result)).toEqual({ error: { code: 'NOT_FOUND', message: 'Spool not found' } });
+  });
+});
+
+describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
+  const update = (body: unknown, opts = {}) =>
+    handler(workspaceEvent('PATCH', '/workspaces/ws-1/spools/spool-1', { ...single, body, ...opts }));
+  const writtenKeys = () =>
+    Object.values(ddbMock.commandCalls(UpdateCommand)[0].args[0].input.ExpressionAttributeNames!);
+
+  test('writes only the allowed fields, bumps updatedAt, and returns the updated spool', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: { ...SPOOL_ITEM, brand: 'New Brand' } });
+
+    const result = await update({ brand: 'New Brand', id: 'hijack', notAllowed: 1 });
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result)).toEqual({ spool: { ...SPOOL, brand: 'New Brand' } });
+    expect(writtenKeys()).toEqual(['brand', 'updatedAt']);
+  });
+
+  test('forwards loadedInPrinterId and certifications', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: SPOOL_ITEM });
+
+    await update({ loadedInPrinterId: 'printer-1', certifications: ['UL'] });
+
+    expect(writtenKeys()).toEqual(expect.arrayContaining(['loadedInPrinterId', 'certifications']));
+  });
+
+  test('returns 404 when the spool does not exist', async () => {
+    ddbMock.on(UpdateCommand).rejects(conditionalCheckFailed());
+
+    const result = await update({ brand: 'New Brand' });
+
+    expect(result.statusCode).toBe(404);
+  });
+
+  test.each([
+    [{ netWeightG: 'heavy' }, 'netWeightG must be a number'],
+    [{ brand: 5 }, 'brand must be a string'],
+    [{ tags: 'glitter' }, 'tags must be an array'],
+  ])('returns 400 without writing for %j', async (body, message) => {
+    const result = await update(body);
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  test('returns 400 when the request body is not valid JSON', async () => {
+    const result = await update(undefined, { rawBody: '{not-json' });
+
+    expect(result.statusCode).toBe(400);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+});
+
+describe('DELETE /workspaces/{workspaceId}/spools/{spoolId}', () => {
+  test('returns 204 on success', async () => {
+    ddbMock.on(DeleteCommand).resolves({});
+
+    const result = await handler(workspaceEvent('DELETE', '/workspaces/ws-1/spools/spool-1', single));
+
+    expect(result.statusCode).toBe(204);
+    expect(result.body).toBeUndefined();
+    expect(ddbMock.commandCalls(DeleteCommand)[0].args[0].input.Key).toEqual({ PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' });
+  });
+
+  test('returns 404 when the spool does not exist', async () => {
+    ddbMock.on(DeleteCommand).rejects(conditionalCheckFailed());
+
+    const result = await handler(workspaceEvent('DELETE', '/workspaces/ws-1/spools/spool-1', single));
+
+    expect(result.statusCode).toBe(404);
+  });
+});
+
+describe('GET /workspaces/{workspaceId}/spools/{spoolId}/usage', () => {
+  const usage = () => handler(workspaceEvent('GET', '/workspaces/ws-1/spools/spool-1/usage', single));
+
+  test('returns 404 without reading usage events when the spool is not in this workspace', async () => {
+    ddbMock.on(GetCommand).resolves({});
+
+    const result = await usage();
+
+    expect(result.statusCode).toBe(404);
+    expect(jsonBody(result)).toEqual({ error: { code: 'NOT_FOUND', message: 'Spool not found' } });
+    expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
+  });
+
+  test('returns usage events once the spool is confirmed to belong to the workspace', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: SPOOL_ITEM });
+    ddbMock.on(QueryCommand).resolves({ Items: [{ PK: 'SPOOL#spool-1', SK: 'EVENT#1', id: 'usage-1' }] });
+
+    const result = await usage();
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result)).toEqual({ usageEvents: [{ id: 'usage-1' }] });
+    expect(ddbMock.commandCalls(GetCommand)[0].args[0].input.Key).toEqual({ PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' });
+    expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.ExpressionAttributeValues).toMatchObject({ ':pk': 'SPOOL#spool-1' });
+  });
+
+  test('returns an empty array, not a 404, when the spool has no usage events', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: SPOOL_ITEM });
+    ddbMock.on(QueryCommand).resolves({ Items: [] });
+
+    const result = await usage();
+
+    expect(jsonBody(result)).toEqual({ usageEvents: [] });
+  });
+
+  test('returns 500 with the route message when the usage query throws', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: SPOOL_ITEM });
+    ddbMock.on(QueryCommand).rejects(new Error('boom'));
+
+    const result = await usage();
+
+    expect(jsonBody(result)).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Failed to list usage events' } });
+  });
+});

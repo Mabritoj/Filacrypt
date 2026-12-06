@@ -1,0 +1,260 @@
+import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
+import { httpError } from 'domain-errors';
+import { createLogger } from 'logger';
+import type { Role, FilamentPermissions } from 'workspace-auth';
+
+const logger = createLogger('member-service');
+
+export type { Role, FilamentPermissions };
+
+/** A caller's own membership: what authorization decisions need. */
+export interface Member {
+  role: Role;
+  filamentPermissions?: FilamentPermissions;
+}
+
+/** A membership joined with the user's profile, as the members API returns it. */
+export interface WorkspaceMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+  filamentPermissions?: FilamentPermissions;
+  joinedAt: string;
+}
+
+export interface UserSummary {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export type AssignableRole = 'admin' | 'member';
+
+const VALID_ROLES: AssignableRole[] = ['admin', 'member'];
+const PERMISSION_KEYS: (keyof FilamentPermissions)[] = ['create', 'read', 'update', 'delete'];
+
+const DEFAULT_FILAMENT_PERMISSIONS: FilamentPermissions = {
+  create: false,
+  read: false,
+  update: false,
+  delete: false,
+};
+
+const memberKey = (workspaceId: string, userId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `MEMBER#${userId}` });
+
+const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
+
+export class MemberService {
+  private readonly table: Table;
+
+  constructor({ table }: { table?: Table } = {}) {
+    this.table = table ?? getMainTable();
+  }
+
+  async getMember(userId: string, workspaceId: string): Promise<Member | null> {
+    const item = await this.table.get({ Key: memberKey(workspaceId, userId) });
+    if (!item) return null;
+    return { role: item.role as Role, filamentPermissions: item.filamentPermissions as FilamentPermissions | undefined };
+  }
+
+  async listMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+    const items = await this.table.query({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+      ExpressionAttributeValues: { ':pk': `WORKSPACE#${workspaceId}`, ':skPrefix': 'MEMBER#' },
+    });
+
+    return Promise.all(items.map((item) => this.hydrateMember((item.SK as string).replace('MEMBER#', ''), item)));
+  }
+
+  /** GSI2 is claimed by this feature for email lookup: GSI2PK: EMAIL#{lowercased email}, GSI2SK: PROFILE. */
+  async findUserByEmail(email: string): Promise<UserSummary | null> {
+    const items = await this.table.query({
+      IndexName: 'GSI2',
+      KeyConditionExpression: 'GSI2PK = :email',
+      ExpressionAttributeValues: { ':email': `EMAIL#${email.toLowerCase()}` },
+    });
+
+    if (items.length === 0) return null;
+    return {
+      id: items[0].id as string,
+      name: items[0].name as string,
+      email: (items[0].email as string) ?? '',
+    };
+  }
+
+  /** The invitee's email from an invite request body, trimmed; 400 when missing. */
+  toInviteEmail(body: Record<string, unknown>): string {
+    const email = typeof body.email === 'string' ? body.email.trim() : '';
+    if (!email) throw validationError('email is required');
+    return email;
+  }
+
+  /**
+   * Returns just the fields this write itself set -- not the full
+   * WorkspaceMember -- so the caller can build the response from this plus
+   * the name/email it already has, without a listMembers() re-query (a fresh
+   * member wouldn't reliably show up yet on that eventually-consistent Query).
+   * 409 when the user is already a member.
+   */
+  async addMember(
+    workspaceId: string,
+    userId: string,
+    correlationId?: string,
+  ): Promise<{ role: 'member'; filamentPermissions: FilamentPermissions; joinedAt: string }> {
+    const now = new Date().toISOString();
+    try {
+      await this.table.put({
+        Item: {
+          ...memberKey(workspaceId, userId),
+          type: 'MEMBERSHIP',
+          GSI1PK: `USER#${userId}`,
+          GSI1SK: `WORKSPACE#${workspaceId}`,
+          role: 'member',
+          filamentPermissions: DEFAULT_FILAMENT_PERMISSIONS,
+          joinedAt: now,
+        },
+        ConditionExpression: 'attribute_not_exists(PK)',
+      });
+    } catch (err) {
+      if (isConditionalCheckFailed(err)) {
+        throw httpError(409, 'ALREADY_MEMBER', 'User is already a member of this workspace');
+      }
+      throw err;
+    }
+    logger.info('Member added', { workspaceId, userId, correlationId });
+    return { role: 'member', filamentPermissions: DEFAULT_FILAMENT_PERMISSIONS, joinedAt: now };
+  }
+
+  /** The requested role from a role-change body; 400 unless it's 'admin' or 'member'. */
+  toAssignableRole(body: Record<string, unknown>): AssignableRole {
+    if (typeof body.role !== 'string' || !VALID_ROLES.includes(body.role as AssignableRole)) {
+      throw validationError("role must be 'admin' or 'member'");
+    }
+    return body.role as AssignableRole;
+  }
+
+  /**
+   * Null when the target isn't a member.
+   *
+   * The route's ownerOnly authorizer requirement only checks the CALLER --
+   * nothing else stops an owner from demoting themselves via their own userId
+   * in the path, which would orphan the workspace (no member left with role:
+   * 'owner' means ownerOnly denies everyone, forever). Guard the TARGET here.
+   */
+  async updateMemberRole(
+    workspaceId: string,
+    userId: string,
+    role: AssignableRole,
+    correlationId?: string,
+  ): Promise<WorkspaceMember | null> {
+    const target = await this.getMember(userId, workspaceId);
+    if (target?.role === 'owner') {
+      throw validationError("Cannot change the workspace owner's role -- use account deletion's ownership transfer instead");
+    }
+
+    try {
+      const attributes = await this.table.update({
+        Key: memberKey(workspaceId, userId),
+        UpdateExpression: 'SET #role = :role',
+        ExpressionAttributeNames: { '#role': 'role' },
+        ExpressionAttributeValues: { ':role': role },
+        ConditionExpression: 'attribute_exists(PK)',
+        ReturnValues: 'ALL_NEW',
+      });
+      logger.info('Member role updated', { workspaceId, userId, role, correlationId });
+      return await this.hydrateMember(userId, attributes!);
+    } catch (err) {
+      if (isConditionalCheckFailed(err)) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * The permission changes from a permissions body. Unlike the other PATCH
+   * bodies, an unrecognized key is a 400 rather than ignored.
+   */
+  toPermissionUpdates(body: Record<string, unknown>): Partial<FilamentPermissions> {
+    const input = body.filamentPermissions;
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+      throw validationError('filamentPermissions is required and must be an object');
+    }
+
+    const updates: Partial<FilamentPermissions> = {};
+    for (const [key, value] of Object.entries(input)) {
+      if (!PERMISSION_KEYS.includes(key as keyof FilamentPermissions)) {
+        throw validationError(`Unrecognized permission key: ${key}`);
+      }
+      if (typeof value !== 'boolean') {
+        throw validationError(`${key} must be a boolean`);
+      }
+      updates[key as keyof FilamentPermissions] = value;
+    }
+    return updates;
+  }
+
+  /** Null when the target isn't a member. With nothing to change, returns the current member. */
+  async updateMemberPermissions(
+    workspaceId: string,
+    userId: string,
+    updates: Partial<FilamentPermissions>,
+    correlationId?: string,
+  ): Promise<WorkspaceMember | null> {
+    const keys = Object.keys(updates) as (keyof FilamentPermissions)[];
+
+    if (keys.length === 0) {
+      const existing = await this.table.get({ Key: memberKey(workspaceId, userId) });
+      if (!existing) return null;
+      return this.hydrateMember(userId, existing);
+    }
+
+    try {
+      const attributes = await this.table.update({
+        Key: memberKey(workspaceId, userId),
+        UpdateExpression: `SET ${keys.map((_key, i) => `filamentPermissions.#k${i} = :v${i}`).join(', ')}`,
+        ExpressionAttributeNames: Object.fromEntries(keys.map((key, i) => [`#k${i}`, key])),
+        ExpressionAttributeValues: Object.fromEntries(keys.map((key, i) => [`:v${i}`, updates[key]])),
+        ConditionExpression: 'attribute_exists(PK)',
+        ReturnValues: 'ALL_NEW',
+      });
+      logger.info('Member permissions updated', { workspaceId, userId, keys, correlationId });
+      return await this.hydrateMember(userId, attributes!);
+    } catch (err) {
+      if (isConditionalCheckFailed(err)) return null;
+      throw err;
+    }
+  }
+
+  /** False when the target isn't a member. */
+  async removeMember(workspaceId: string, userId: string, correlationId?: string): Promise<boolean> {
+    try {
+      await this.table.delete({
+        Key: memberKey(workspaceId, userId),
+        ConditionExpression: 'attribute_exists(PK)',
+      });
+      logger.info('Member removed', { workspaceId, userId, correlationId });
+      return true;
+    } catch (err) {
+      if (isConditionalCheckFailed(err)) return false;
+      throw err;
+    }
+  }
+
+  /**
+   * Joins a raw MEMBER# item (from a Query, or the ALL_NEW result of an
+   * Update) with its USER# profile for the name/email fields, so a write can
+   * return the updated member directly instead of re-querying the roster
+   * (an eventually-consistent Query that can race the write itself).
+   */
+  private async hydrateMember(userId: string, item: Record<string, unknown>): Promise<WorkspaceMember> {
+    const profile = await this.table.get({ Key: { PK: `USER#${userId}`, SK: 'PROFILE' } });
+    return {
+      userId,
+      name: (profile?.name as string) ?? 'Unknown user',
+      email: (profile?.email as string) ?? '',
+      role: item.role as Role,
+      filamentPermissions: item.filamentPermissions as FilamentPermissions | undefined,
+      joinedAt: item.joinedAt as string,
+    };
+  }
+}

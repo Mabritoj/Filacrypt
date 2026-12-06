@@ -12,6 +12,12 @@ module.exports = {
     '^dynamo-utils$': '<rootDir>/layers/common/src/dynamo-utils/index.ts',
     '^http-responses$': '<rootDir>/layers/common/src/http-responses/index.ts',
     '^event-utils$': '<rootDir>/layers/common/src/event-utils/index.ts',
+    '^domain-errors$': '<rootDir>/layers/common/src/domain-errors/index.ts',
+    '^data-layer$': '<rootDir>/layers/common/src/data-layer/index.ts',
+    '^workspace-service$': '<rootDir>/layers/common/src/workspace-service/index.ts',
+    '^spool-service$': '<rootDir>/layers/common/src/spool-service/index.ts',
+    '^member-service$': '<rootDir>/layers/common/src/member-service/index.ts',
+    '^usage-service$': '<rootDir>/layers/common/src/usage-service/index.ts',
     // Handler folders and layers/common/ each get their own independent `npm install`
     // (see CLAUDE.md), so '@aws-sdk/lib-dynamodb'/'@aws-sdk/client-dynamodb' resolve to
     // physically distinct copies per folder. aws-sdk-client-mock's `.on(Command)` matches
