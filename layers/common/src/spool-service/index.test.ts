@@ -179,3 +179,29 @@ test('listSpools returns items from every page, not just the first', async () =>
 
   expect(result.map((s) => s.id)).toEqual(['spool-1', 'spool-2']);
 });
+
+test('createSpool sets the table keys last, so input can never override them', async () => {
+  ddbMock.on(PutCommand).resolves({});
+
+  // Simulates input that slipped past toSpoolInput (e.g. a future caller).
+  const input = { brand: 'X', PK: 'WORKSPACE#other', SK: 'SPOOL#x', type: 'OTHER' } as unknown as Parameters<SpoolService['createSpool']>[2];
+  const result = await service.createSpool('ws-1', 'user-1', input);
+
+  expect(ddbMock.commandCalls(PutCommand)[0].args[0].input.Item).toMatchObject({
+    PK: 'WORKSPACE#ws-1',
+    SK: `SPOOL#${result.id}`,
+    type: 'SPOOL',
+  });
+});
+
+test('toSpoolInput keeps only known spool fields', () => {
+  const body = {
+    brand: 'Prusament', materialType: 'PLA', materialName: 'Galaxy Black', status: 'in_use',
+    netWeightG: 1000, remainingWeightG: 1000, filamentDiameterMm: 1.75, tags: [],
+    vendor: 'Prusa', PK: 'WORKSPACE#other', workspaceId: 'ws-other', addedBy: 'someone', id: 'x', updatedAt: 'y', extra: 1,
+  };
+
+  expect(Object.keys(service.toSpoolInput(body)).sort()).toEqual(
+    ['brand', 'filamentDiameterMm', 'materialName', 'materialType', 'netWeightG', 'remainingWeightG', 'status', 'tags', 'vendor'].sort(),
+  );
+});

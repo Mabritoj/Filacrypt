@@ -125,6 +125,9 @@ const ARRAY_UPDATE_KEYS: (keyof Spool)[] = ['tags', 'certifications'];
 
 const ALLOWED_UPDATE_KEYS: (keyof Spool)[] = [...NUMBER_UPDATE_KEYS, ...STRING_UPDATE_KEYS, ...ARRAY_UPDATE_KEYS];
 
+/** What a create request may set: the updatable fields plus the NFC tag record. */
+const CREATE_KEYS: (keyof Spool)[] = [...ALLOWED_UPDATE_KEYS, 'tag'];
+
 const spoolKey = (workspaceId: string, spoolId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `SPOOL#${spoolId}` });
 
 const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
@@ -152,8 +155,10 @@ export class SpoolService {
   }
 
   /**
-   * Validates a create request body. `workspaceId` and `addedBy` are
-   * server-derived, so they are dropped even though NewSpool includes them.
+   * Validates a create request body and keeps only known spool fields.
+   * Everything else is dropped: the server-derived `workspaceId`, `addedBy`,
+   * `id` and timestamps, and any key that isn't a Spool field -- including
+   * the table's own `PK`/`SK`/`type`, which would otherwise redirect the write.
    */
   toSpoolInput(body: Record<string, unknown>): SpoolInput {
     for (const field of REQUIRED_STRING_FIELDS) {
@@ -170,8 +175,7 @@ export class SpoolService {
       throw validationError('tags is required and must be an array');
     }
 
-    const { workspaceId: _ignoredWorkspaceId, addedBy: _ignoredAddedBy, ...rest } = body;
-    return rest as unknown as SpoolInput;
+    return Object.fromEntries(CREATE_KEYS.filter((key) => key in body).map((key) => [key, body[key]])) as unknown as SpoolInput;
   }
 
   async createSpool(workspaceId: string, addedBy: string, input: SpoolInput, correlationId?: string): Promise<Spool> {
@@ -180,8 +184,9 @@ export class SpoolService {
 
     const spool: Spool = { ...input, id, workspaceId, addedBy, createdAt: now, updatedAt: now };
 
+    // Keys last: nothing in the spool can override where the item is written.
     await this.table.put({
-      Item: { ...spoolKey(workspaceId, id), type: 'SPOOL', ...spool },
+      Item: { ...spool, ...spoolKey(workspaceId, id), type: 'SPOOL' },
       ConditionExpression: 'attribute_not_exists(PK)',
     });
     logger.info('Spool created', { workspaceId, spoolId: id, correlationId });

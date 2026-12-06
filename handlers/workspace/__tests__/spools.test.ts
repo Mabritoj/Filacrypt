@@ -90,6 +90,32 @@ describe('POST /workspaces/{workspaceId}/spools', () => {
     expect(ddbMock.commandCalls(PutCommand)[0].args[0].input.Item).toMatchObject({ workspaceId: 'ws-1', addedBy: 'user-1' });
   });
 
+  test('cannot redirect the write to another workspace by sending table keys in the body', async () => {
+    ddbMock.on(PutCommand).resolves({});
+
+    const result = await create({ ...VALID_BODY, PK: 'WORKSPACE#ws-victim', SK: 'SPOOL#planted', type: 'WORKSPACE' });
+
+    expect(result.statusCode).toBe(201);
+    const item = ddbMock.commandCalls(PutCommand)[0].args[0].input.Item!;
+    expect(item.PK).toBe('WORKSPACE#ws-1');
+    expect(item.SK).toBe(`SPOOL#${jsonBody(result).spool.id}`);
+    expect(item.type).toBe('SPOOL');
+  });
+
+  test('stores only known spool fields, dropping anything else in the body', async () => {
+    ddbMock.on(PutCommand).resolves({});
+    const tag = { uid: '04A1', standard: 'ISO15693', writeProtection: 'none', healthy: true };
+
+    const result = await create({ ...VALID_BODY, colorHex: '#000000', tag, id: 'chosen-id', createdAt: 'then', isAdmin: true });
+
+    const item = ddbMock.commandCalls(PutCommand)[0].args[0].input.Item!;
+    expect(item).toMatchObject({ colorHex: '#000000', tag });
+    expect(item).not.toHaveProperty('isAdmin');
+    expect(item.id).not.toBe('chosen-id');
+    expect(item.createdAt).not.toBe('then');
+    expect(jsonBody(result).spool).not.toHaveProperty('isAdmin');
+  });
+
   test.each([
     ['brand', { ...VALID_BODY, brand: undefined }, 'brand is required'],
     ['materialType', { ...VALID_BODY, materialType: undefined }, 'materialType is required'],
