@@ -54,14 +54,29 @@ export interface Table {
   transactWrite(operations: TransactOperation[]): Promise<void>;
   /**
    * Deletes every key, 25 per BatchWriteItem call, retrying the items DynamoDB
-   * reports as unprocessed. Throws if some are still unprocessed after
-   * MAX_UNPROCESSED_RETRIES attempts, rather than silently leaving them.
+   * reports as unprocessed with exponential backoff (unprocessed items mean
+   * throttling, so an immediate retry usually fails again). Throws if some are
+   * still unprocessed after MAX_UNPROCESSED_RETRIES attempts, rather than
+   * silently leaving them.
    */
   batchDelete(keys: ItemKey[]): Promise<void>;
 }
 
 const BATCH_WRITE_LIMIT = 25;
 const MAX_UNPROCESSED_RETRIES = 5;
+const RETRY_BASE_DELAY_MS = 50;
+
+/**
+ * The wait before retry number `retry` (1-based): 50, 100, 200, 400 ms...,
+ * with "equal jitter" -- a random point in the upper half of that window --
+ * so concurrent callers that were throttled together don't retry in lockstep.
+ */
+function retryDelayMs(retry: number): number {
+  const window = RETRY_BASE_DELAY_MS * 2 ** (retry - 1);
+  return Math.round(window / 2 + (Math.random() * window) / 2);
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 let client: DynamoDBDocumentClient | undefined;
 
@@ -107,6 +122,7 @@ function createTable(tableName: string): Table {
               `batchDelete: ${requests.length} item(s) still unprocessed after ${MAX_UNPROCESSED_RETRIES} retries`,
             );
           }
+          if (attempt > 0) await sleep(retryDelayMs(attempt));
           const result = await getClient().send(new BatchWriteCommand({ RequestItems: { [tableName]: requests } }));
           requests = (result.UnprocessedItems?.[tableName] ?? []) as typeof requests;
         }

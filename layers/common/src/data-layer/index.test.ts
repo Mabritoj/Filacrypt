@@ -120,6 +120,73 @@ describe('batchDelete', () => {
     await table.batchDelete([]);
     expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
   });
+
+  describe('backoff between retries', () => {
+    const UNPROCESSED = { UnprocessedItems: { 'test-table': [{ DeleteRequest: { Key: { PK: 'W', SK: 'S#0' } } }] } };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      // Jitter at its maximum, so each wait is exactly the doubling delay.
+      jest.spyOn(Math, 'random').mockReturnValue(1);
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    /** The ms values passed to setTimeout while `run` is in flight. */
+    async function waitsDuring(run: () => Promise<unknown>) {
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+      const outcome = run().then(
+        () => 'resolved',
+        (err: Error) => err.message,
+      );
+      await jest.runAllTimersAsync();
+      return { outcome: await outcome, waits: setTimeoutSpy.mock.calls.map(([, ms]) => ms) };
+    }
+
+    test('waits before each retry, doubling from 50 ms, and not before the first attempt', async () => {
+      ddbMock.on(BatchWriteCommand).resolves(UNPROCESSED);
+
+      const { outcome, waits } = await waitsDuring(() => table.batchDelete(keys(1)));
+
+      expect(outcome).toMatch(/still unprocessed after 5 retries/);
+      expect(waits).toEqual([50, 100, 200, 400]);
+      expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(5);
+    });
+
+    test('a write that is fully processed first time never waits', async () => {
+      ddbMock.on(BatchWriteCommand).resolves({});
+
+      const { outcome, waits } = await waitsDuring(() => table.batchDelete(keys(30)));
+
+      expect(outcome).toBe('resolved');
+      expect(waits).toEqual([]);
+    });
+
+    test('the backoff restarts for each chunk of 25', async () => {
+      ddbMock
+        .on(BatchWriteCommand)
+        .resolvesOnce(UNPROCESSED) // chunk 1, attempt 1
+        .resolvesOnce({}) //          chunk 1, attempt 2 (after 50 ms)
+        .resolvesOnce(UNPROCESSED) // chunk 2, attempt 1
+        .resolves({}); //             chunk 2, attempt 2 (after 50 ms again)
+
+      const { outcome, waits } = await waitsDuring(() => table.batchDelete(keys(26)));
+
+      expect(outcome).toBe('resolved');
+      expect(waits).toEqual([50, 50]);
+    });
+
+    test('jitter only ever shortens a wait, to no less than half', async () => {
+      (Math.random as jest.Mock).mockReturnValue(0);
+      ddbMock.on(BatchWriteCommand).resolvesOnce(UNPROCESSED).resolves({});
+
+      const { waits } = await waitsDuring(() => table.batchDelete(keys(1)));
+
+      expect(waits).toEqual([25]);
+    });
+  });
 });
 
 test('transactionCancellationCodes lists per-operation codes', () => {
