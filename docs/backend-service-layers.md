@@ -219,6 +219,13 @@ One ID per API call, owned by the backend. The website neither creates nor sends
   The client still gets a plain 403, and the token is never logged.
 - **API Gateway access logs** (`/aws/apigateway/<stack>-http-api-access`, 30 days): one JSON line per call, with `correlationId` set to the same request ID. They are the only record of calls that never reach a Lambda.
 
+**What a call logs.** Every call is visible, every change is visible, and plain reads aren't spelled out:
+
+- **Every call:** API Gateway's access line, the authorizer's decision (workspace routes), the handler's "Incoming request" (chat: "Incoming chat request"), and any warning or error with its reason.
+- **Every change:** the service that made it ("Spool created", "Member role updated", "Workspace ownership transferred", ...).
+- **Chat:** one "Chat tool called" line per tool the model uses (tool, input filters, spools returned, any error it reported), then "Chat answered" (rounds, tool calls), or a warning at the 5-round limit. The user's messages and the model's text are never logged.
+- **Not logged:** plain reads inside services (listing spools, reading a profile), to keep log volume down.
+
 **Finding one call everywhere.** In CloudWatch Logs Insights, select the access-log group and the function log groups, then run:
 
 ```

@@ -4,6 +4,7 @@ import { SpoolService, type SpoolFilters } from 'spool-service';
 import { WorkspaceService, WORKSPACE_DEFAULTS } from 'workspace-service';
 import { MAX_HISTORY_MESSAGES, MAX_TOOL_ITERATIONS, TOOL_DEFINITIONS } from '../util/tools.js';
 import type { NdjsonWriter } from '../util/stream.js';
+import { logger } from '../util/logger.js';
 import type { ChatMessage } from '../types.js';
 
 const memberService = new MemberService();
@@ -34,11 +35,16 @@ export async function handleChat(
   await memberService.assertFilamentPermission(userId, workspaceId, 'read');
 
   const messages: ModelMessage[] = history.slice(-MAX_HISTORY_MESSAGES);
+  // What every summary line records. Never the messages or the model's text:
+  // they're the user's private conversation, and large.
+  const call = { workspaceId, userId, historyMessages: history.length };
+  let toolCalls = 0;
 
   for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration += 1) {
     const turn = await assistantService.streamTurn(messages, TOOL_DEFINITIONS, (delta) => writer.text(delta));
 
     if (turn.stop_reason !== 'tool_use') {
+      logger.info('Chat answered', { ...call, rounds: iteration + 1, toolCalls, stopReason: turn.stop_reason });
       writer.done();
       return;
     }
@@ -48,7 +54,16 @@ export async function handleChat(
     const toolResults = [];
     for (const block of turn.content) {
       if (block.type !== 'tool_use') continue;
-      const outcome = await runTool(block.name!, block.input ?? {}, workspaceId);
+      const input = block.input ?? {};
+      const outcome = await runTool(block.name!, input, workspaceId);
+      toolCalls += 1;
+      logger.info('Chat tool called', {
+        tool: block.name,
+        input,
+        spools: outcome.spoolIds.length,
+        round: iteration + 1,
+        ...toolError(outcome),
+      });
       writer.spools(outcome.spoolIds);
       toolResults.push({
         type: 'tool_result',
@@ -60,8 +75,15 @@ export async function handleChat(
     messages.push({ role: 'user', content: toolResults });
   }
 
+  logger.warning('Chat stopped at the tool-round limit', { ...call, rounds: MAX_TOOL_ITERATIONS, toolCalls });
   writer.error('I could not finish that in a reasonable number of steps. Try a narrower question.');
   writer.done();
+}
+
+/** The error a tool reported back to the model (unknown tool, missing spool), for the log line. */
+function toolError(outcome: ToolOutcome): { error?: string } {
+  const error = (outcome.result as { error?: unknown } | null)?.error;
+  return typeof error === 'string' ? { error } : {};
 }
 
 /**
