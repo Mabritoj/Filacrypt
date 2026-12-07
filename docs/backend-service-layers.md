@@ -1,0 +1,222 @@
+# Backend service layers
+
+How the Lambda backend is organised after the service-layer refactor (epic IRB-1). It covers every shared package in the Lambda layer: what it is, what it owns, and who uses it. For the HTTP API itself (routes, request and response shapes) see [`api.md`](api.md).
+
+## The four tiers
+
+Every handler is split the same way, and calls only go downwards:
+
+```
+handlers/<name>/index.ts            1. Web layer: routing, auth context, one error-mapping catch
+        │
+handlers/<name>/orchestrators/      2. Orchestrators: one file per route or event; coordinate services
+        │
+layers/common/src/<x>-service       3. Domain services: business rules, validation, data shapes
+        │
+layers/common/src/data-layer, ...   4. Data tier: the only code that talks to AWS (DynamoDB, Cognito, Bedrock)
+```
+
+| Tier | Lives in | Rules |
+|---|---|---|
+| **Web layer** | `handlers/<name>/index.ts` | Reads the correlation ID (an incoming `x-correlation-id`, otherwise a new UUID), matches the route, makes exactly one `await handleX(...)` call, and maps errors in a single catch. No business logic, no data access. |
+| **Orchestrators** | `handlers/<name>/orchestrators/handleX.ts` | One exported async function per file, named after the file. Creates its services once, at module load. Coordinates across services (for example "check the spool belongs to this workspace, then read its usage"). Builds the response. Never imports the data tier or another orchestrator. |
+| **Domain services** | `layers/common/src/<x>-service/` | One class per domain. Owns that domain's keys, validation and rules. Throws `httpError(...)` for client-facing failures and never builds HTTP responses. Never calls another service; the one exception is a Domain Facade, which receives its services through its constructor. |
+| **Data tier** | `layers/common/src/data-layer`, `user-directory`, `assistant-model` | The only modules that create AWS SDK clients. Clients are created on first use, not at module load. |
+
+Pure helpers that need no AWS go in `handlers/<name>/util/` (for example request-body parsing, the chat tool schemas, the sign-in email template). Handlers with no domain data (Cognito triggers, health) have no service tier: just orchestrators and `util/`.
+
+Every handler's `__tests__/architecture.test.ts` enforces these rules, so a layering mistake fails the build rather than reaching review.
+
+## Single-table key layout
+
+All DynamoDB data is in one table (`TABLE_NAME`). The services below each own part of it:
+
+| Item | PK | SK | Owner |
+|---|---|---|---|
+| Workspace settings | `WORKSPACE#{workspaceId}` | `METADATA` | workspace-service |
+| Membership | `WORKSPACE#{workspaceId}` | `MEMBER#{userId}` | member-service |
+| Spool | `WORKSPACE#{workspaceId}` | `SPOOL#{spoolId}` | spool-service |
+| Usage event | `SPOOL#{spoolId}` | `EVENT#...` | usage-service |
+| User profile | `USER#{userId}` | `PROFILE` | user-service |
+| Username reservation | `USERNAME#{lowercased username}` | `RESERVATION` | user-service |
+
+Indexes:
+- **GSI1** maps a user to their workspaces (`GSI1PK = USER#{userId}`, `GSI1SK = WORKSPACE#{workspaceId}`). It is written on every membership.
+- **GSI2** finds a user by email (`GSI2PK = EMAIL#{lowercased email}`, `GSI2SK = PROFILE`). It is written on the profile.
+
+Usage events are keyed by spool, **outside** the workspace partition. Anything that reads or deletes them must first prove the spool belongs to the caller's workspace.
+
+---
+
+## Domain services
+
+### workspace-service
+
+**Workspace settings, ownership transfer and whole-workspace deletion.**
+
+- **Owns:** the `METADATA` item, and the default settings (`WORKSPACE_DEFAULTS`: low-stock threshold 200 g, diameter 1.75 mm, empty spool 215 g) that are filled in for older workspaces that predate them.
+- **Main methods:**
+  - `getWorkspace`, `getWorkspaceName`
+  - `toUpdateInput(body)`: validates a PATCH body. Unknown fields are a 400.
+  - `updateWorkspace`: with nothing to change, it is a plain read.
+  - `transferOwnership(workspaceId, newOwnerId)`: **one transaction** that sets `ownerId` and makes the new owner's membership `role: owner`. The two must never diverge, because the authorizer reads the membership, not `ownerId`.
+  - `loadPartition`, `deletePartition`: read and batch-delete every item under a workspace.
+- **Used by:** workspace (GET/PATCH workspace), chat (the low-stock threshold), account-service.
+
+### spool-service
+
+**Spool inventory: CRUD, validation, search and totals.**
+
+- **Owns:** `SPOOL#` items, the `Spool` type (it matches the website's), and the colour-family matching (`color-family.ts`: a hex colour becomes black, red, blue and so on).
+- **Main methods:**
+  - `listSpools`, `getSpool`: scoped to a workspace, so a spool from another workspace reads as not found.
+  - `toSpoolInput(body)`: validates a create body and keeps **only known spool fields**. Table keys and server-owned fields can never be set by the client.
+  - `createSpool`
+  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, and `updatedAt` is always bumped on a real write.
+  - `deleteSpool`
+  - `searchSpools(workspaceId, filters, lowStockThresholdG?)`:
+    - material type, status and tag are filtered in DynamoDB;
+    - colour, brand, name, location and diameter are filtered in code;
+    - low stock means strictly below the threshold.
+  - `summarizeSpools(workspaceId, lowStockThresholdG)`: spool count, grams remaining, brand count, low-stock count, and a count per material.
+- **Used by:** workspace (spool routes), chat (the `search_spools`, `get_spool_details` and `get_workspace_summary` tools).
+
+### member-service
+
+**Workspace membership, roles, filament permissions and the access rules.**
+
+- **Owns:** `MEMBER#` items, GSI1 (user to workspaces), GSI2 lookups (user by email), the `Role` and `FilamentPermissions` types, and the access rules.
+- **Access rules:** pure functions, shared by the authorizer and chat so each rule exists once:
+  - `isOwnerOrAdmin(member)`
+  - `hasFilamentPermission(member, action)`: owner and admin always have it; a `member` needs the flag set to exactly `true`.
+  - `isRemovable(target)`: anyone but the owner.
+- **Main methods:**
+  - `getMember`
+  - `assertFilamentPermission`: throws 403 `FORBIDDEN`.
+  - `listMembers`: joins each membership with its profile name and email, reading the profiles in **one batch** per 100 members.
+  - `listWorkspaceIdsForUser`, `listMemberRecords`
+  - `findUserByEmail`, `toInviteEmail`
+  - `addMember`: 409 `ALREADY_MEMBER` if the user is already a member.
+  - `toAssignableRole` and `updateMemberRole`: refuses to change the owner's role, with a 400.
+  - `toPermissionUpdates` and `updateMemberPermissions`
+  - `removeMember`: 404 when the target isn't a member.
+  - `removeMembership`: an unconditional delete, used when a user leaves.
+- **Used by:** workspace (member routes, and the caller's permissions on GET/PATCH workspace), permission-authorizer, chat, account-service.
+
+### usage-service
+
+**Print usage history per spool.**
+
+- **Owns:** `SPOOL#{spoolId}` / `EVENT#...` items.
+- **Main methods:**
+  - `listUsageEvents(spoolId)`
+  - `deleteForSpool(spoolId)`
+
+  Callers must confirm the spool belongs to the workspace first (see the key layout above).
+- **Used by:** workspace (GET spool usage; DELETE spool removes the spool's history too), account-service.
+
+### user-service
+
+**User profiles, preferences, sign-up and sign-in removal.**
+
+- **Owns:** `USER#` profile items, `USERNAME#` reservations, GSI2 (email index), and the default and allowed preference values.
+- **Main methods:**
+  - `getProfile(userId, { consistent })`, `getUsername`, `getDisplayName`
+  - `toPreferenceUpdates(body)` and `updatePreferences`: unknown preference keys are ignored; known ones must use allowed values.
+  - `ensureEmailIndex`: back-fills GSI2 for profiles created before it existed. Runs on every app load, and does nothing for a user who hasn't signed up.
+  - `toSetupInput`, `assertUsernameAvailable` (409 `USERNAME_TAKEN`)
+  - `provisionUser`: **one transaction** that creates the profile, the user's first workspace, their owner membership and the username reservation. It reports `alreadyProvisioned` if a concurrent sign-up won.
+  - `deleteSignIn`: removes the Cognito user, through user-directory.
+  - `deleteProfile`
+- **Used by:** identity, account-service.
+
+### account-service (Domain Facade)
+
+**Everything that spans a whole account: the user plus all their workspaces.**
+
+This is the one service allowed to use other services. member-service, workspace-service, usage-service and user-service are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
+
+- **Main methods:**
+  - `getUserAndWorkspaces(userId)`: the profile and the workspace IDs, read in parallel. It answers GET `/me` and sign-up.
+  - `getDeletionImpact(userId)`: the owned workspaces that have other members, and so need a "reassign or delete" decision before the account can go.
+  - `toResolutions(impact, body)`: checks those decisions. 400 `RESOLUTION_REQUIRED`, with the workspace IDs still missing one, or 400 for a bad `newOwnerId`.
+  - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
+- **Used by:** identity.
+
+### assistant-service
+
+**The chat assistant: which model answers, what it is told, how long it may answer.**
+
+- **Owns:** the Bedrock model ID (Claude Haiku 4.5, through the `us.` inference profile), the system prompt and the token limit (4096).
+- **The model ID is pinned in two places.** The ChatFunction IAM policy in `template.yaml` allows exactly this inference profile, so changing the model means changing both.
+- **Main method:** `streamTurn(messages, tools, onText)` streams one model turn and returns the finished turn. The model client is passed in through the constructor.
+- **Not here:** the conversation loop and the tool schemas live in the chat handler (`orchestrators/handleChat.ts`, `util/tools.ts`), because running a tool means coordinating spool-service and workspace-service.
+- **Used by:** chat.
+
+---
+
+## Data tier
+
+### data-layer
+
+**The only DynamoDB client.** `getMainTable()` returns a table accessor; callers never see the table name or an SDK command.
+
+- `get`, `put`, `update` (returns the `Attributes` the update produced), `delete`.
+- `query`: follows `LastEvaluatedKey` to the end, so results are never silently cut off at 1 MB.
+- `transactWrite(operations)`: an all-or-nothing write of up to 100 operations.
+- `batchGet(keys, options)`:
+  - reads 100 keys per call, each key once (DynamoDB rejects duplicates);
+  - retries unprocessed keys with backoff;
+  - never returns a silently partial result.
+- `batchDelete(keys)`: deletes 25 per call, retrying unprocessed items with exponential backoff (50, 100, 200, 400 ms with jitter). It throws rather than leave items behind.
+- Helpers:
+  - `isConditionalCheckFailed(err)`
+  - `transactionCancellationCodes(err)`: which operation of a cancelled transaction failed.
+
+### user-directory
+
+**The only Cognito client.** `deleteUser(userId)` removes a user from the user pool. `USER_POOL_ID` is read on first use, so functions that import it without deleting anyone don't need it set.
+
+### assistant-model
+
+**The only Bedrock client** and the only importer of `@anthropic-ai/bedrock-sdk`. `getAssistantModel().streamTurn(request, onText)` streams a turn, passing each text delta to `onText` and returning the complete turn. `AWS_REGION` is read on first use.
+
+The Bedrock SDK is about 2 MB and sits in the shared layer, even though only chat uses it. That was a deliberate choice: one layer is simpler, and only chat ever loads it. The layer's `package.json` pins the Bedrock SDK's AWS clients (`overrides`) to the same release as the DynamoDB and Cognito clients, so the layer ships one AWS SDK core. Check the layer lockfile when updating it.
+
+---
+
+## Shared utilities
+
+| Package | What it is |
+|---|---|
+| **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch maps it with `statusCodeFor`, `errorCodeFor`, `clientMessageFor` and `detailsFor`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
+| **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module; pass `correlationId` in each call's metadata. The older per-request `Logger` class is still exported, but no handler uses it any more. |
+| **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
+| **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
+| **event-utils** | `getPathParam(event, name)` and `getUserId(event)` (the JWT `sub`) for API Gateway events. |
+| **workspace-auth** | Cognito **ID-token verification only**: `verifyBearerToken(header)` returns the user ID, or throws `UnauthorizedError`. Used by the two functions that check tokens themselves: the permission authorizer and the chat Function URL. Membership and permission rules are in member-service. |
+| **http-responses** | `validationError(message)`. **Unused since the refactor**: still built into the layer, but no code imports it. A candidate for removal. |
+
+---
+
+## Which handler uses what
+
+| Handler | Entry point | Orchestrators | Services | Data tier (through services) |
+|---|---|---|---|---|
+| **workspace** | 13 API routes behind the permission authorizer | 13 | workspace, spool, member, usage | data-layer |
+| **identity** | `/me`, `/me/deletion-impact`, `/user/setup` (Cognito JWT authorizer) | 5 | account (facade), user | data-layer, user-directory |
+| **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
+| **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 1 (`handleAuthorize`) | member | data-layer |
+| **cognito-triggers** | Cognito `CustomMessage` trigger | 1 (`handleSignInCodeMessage`) | none | none |
+| **health** | `GET /health` (public) | 1 (`handleHealthCheck`) | none | none |
+
+## Adding a shared package
+
+A new package under `layers/common/src/<name>/` (`index.ts` plus a `package.json` whose `name` is the folder name and `main` is `index.js`) must be registered in **four places**, or it breaks at only one stage:
+
+1. **`layers/common/Makefile`**: a build target. Mark every other layer package it imports `--external:`.
+2. **`tsconfig.json`**: `paths`.
+3. **`jest.config.cjs`**: `moduleNameMapper`.
+4. **`template.yaml`**: the `External` list of every function that imports it. Otherwise esbuild bundles a second copy into that function.
+
+Then add it to the `SERVICE_LAYERS` (or data-tier) list in the architecture test of each handler that uses it.
