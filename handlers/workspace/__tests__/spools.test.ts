@@ -1,6 +1,7 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import {
   DynamoDBDocumentClient,
+  BatchWriteCommand,
   DeleteCommand,
   GetCommand,
   PutCommand,
@@ -9,6 +10,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { handler } from '../index.js';
 import { workspaceEvent, jsonBody, conditionalCheckFailed } from './helpers.js';
+import { logger } from '../util/logger.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 
@@ -257,6 +259,67 @@ describe('DELETE /workspaces/{workspaceId}/spools/{spoolId}', () => {
     const result = await handler(workspaceEvent('DELETE', '/workspaces/ws-1/spools/spool-1', single));
 
     expect(result.statusCode).toBe(404);
+  });
+
+  describe('usage history', () => {
+    const del = () => handler(workspaceEvent('DELETE', '/workspaces/ws-1/spools/spool-1', single));
+    const EVENTS = [
+      { PK: 'SPOOL#spool-1', SK: 'EVENT#1' },
+      { PK: 'SPOOL#spool-1', SK: 'EVENT#2' },
+    ];
+
+    test('deletes the spool, then every usage event under it', async () => {
+      ddbMock.on(DeleteCommand).resolves({});
+      ddbMock.on(QueryCommand).resolves({ Items: EVENTS });
+      ddbMock.on(BatchWriteCommand).resolves({});
+
+      const result = await del();
+
+      expect(result.statusCode).toBe(204);
+      expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input).toMatchObject({
+        KeyConditionExpression: 'PK = :pk',
+        ExpressionAttributeValues: { ':pk': 'SPOOL#spool-1' },
+      });
+      expect(ddbMock.commandCalls(BatchWriteCommand)[0].args[0].input.RequestItems!['test-table']).toEqual(
+        EVENTS.map((key) => ({ DeleteRequest: { Key: key } })),
+      );
+      // The spool's own (workspace-scoped, conditional) delete goes first.
+      const order = ddbMock.calls().map((call) => call.args[0].constructor.name);
+      expect(order.indexOf('DeleteCommand')).toBeLessThan(order.indexOf('QueryCommand'));
+    });
+
+    test('touches no usage events when the spool is not in this workspace', async () => {
+      ddbMock.on(DeleteCommand).rejects(conditionalCheckFailed());
+
+      const result = await del();
+
+      expect(result.statusCode).toBe(404);
+      expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
+      expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
+    });
+
+    test('a spool with no usage history needs no batch write', async () => {
+      ddbMock.on(DeleteCommand).resolves({});
+      ddbMock.on(QueryCommand).resolves({ Items: [] });
+
+      expect((await del()).statusCode).toBe(204);
+      expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
+    });
+
+    test('still 204 if the history cleanup fails -- the spool is gone -- and logs it for cleanup', async () => {
+      ddbMock.on(DeleteCommand).resolves({});
+      ddbMock.on(QueryCommand).rejects(new Error('throttled'));
+      const error = jest.spyOn(logger, 'error').mockImplementation(() => {});
+
+      const result = await del();
+
+      expect(result.statusCode).toBe(204);
+      expect(error).toHaveBeenCalledWith(
+        'Spool deleted but its usage events were not -- manual cleanup needed',
+        expect.objectContaining({ workspaceId: 'ws-1', spoolId: 'spool-1', error: 'throttled' }),
+      );
+      error.mockRestore();
+    });
   });
 });
 
