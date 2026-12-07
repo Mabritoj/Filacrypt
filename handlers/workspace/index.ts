@@ -19,8 +19,6 @@ import { handleUpdateMemberRole } from './orchestrators/handleUpdateMemberRole.j
 import { handleUpdateMemberPermissions } from './orchestrators/handleUpdateMemberPermissions.js';
 import { handleRemoveMember } from './orchestrators/handleRemoveMember.js';
 
-export type { WorkspaceEvent, WorkspaceAuthorizerContext } from './types.js';
-
 // API Gateway only forwards the routes declared in template.yaml, and
 // PermissionAuthorizer has already authorized the caller for this workspace
 // and route before the event gets here.
