@@ -13,7 +13,7 @@ export async function handleUpdateMemberPermissions(
   body: string | undefined,
 ): Promise<Response> {
   const updates = memberService.toPermissionUpdates(parseJsonBody(body));
-  const member = await memberService.updateMemberPermissions(workspaceId, userId, updates, correlationId);
+  const member = await memberService.updateMemberPermissions(workspaceId, userId, updates);
   if (!member) return requestError(404, 'NOT_FOUND', 'Member not found', correlationId);
   return success(200, { member }, correlationId);
 }

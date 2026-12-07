@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { CustomMessageTriggerEvent } from 'aws-lambda';
+import { runWithCorrelationId } from 'logger';
 import { handleSignInCodeMessage } from './orchestrators/handleSignInCodeMessage.js';
 import { logger } from './util/logger.js';
 
@@ -9,10 +10,15 @@ import { logger } from './util/logger.js';
  * unchanged, so Cognito sends its default message. An error is logged and
  * re-thrown, which makes Cognito fail the flow.
  */
-export const handler = async (event: CustomMessageTriggerEvent): Promise<CustomMessageTriggerEvent> => {
-  // Triggers carry no request headers, so there is no incoming ID to honour.
+export const handler = (event: CustomMessageTriggerEvent): Promise<CustomMessageTriggerEvent> => {
+  // Cognito trigger events carry no request ID (and no headers), so each
+  // invocation gets a new one. Every log line of the invocation carries it.
   const correlationId = randomUUID();
-  logger.info('Cognito trigger received', { correlationId, triggerSource: event.triggerSource });
+  return runWithCorrelationId(correlationId, () => dispatch(correlationId, event));
+};
+
+async function dispatch(correlationId: string, event: CustomMessageTriggerEvent): Promise<CustomMessageTriggerEvent> {
+  logger.info('Cognito trigger received', { triggerSource: event.triggerSource });
 
   try {
     if (event.triggerSource === 'CustomMessage_Authentication') {
@@ -20,17 +26,15 @@ export const handler = async (event: CustomMessageTriggerEvent): Promise<CustomM
     }
 
     logger.info('No custom handling for trigger source, using Cognito default', {
-      correlationId,
       triggerSource: event.triggerSource,
     });
     return event;
   } catch (err) {
     logger.error('Cognito trigger failed', {
-      correlationId,
       triggerSource: event.triggerSource,
       errorName: (err as Error)?.name,
       errorMessage: (err as Error)?.message,
     });
     throw err;
   }
-};
+}

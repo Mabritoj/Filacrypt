@@ -20,7 +20,7 @@ export async function handleInviteMember(correlationId: string, workspaceId: str
   const user = await memberService.findUserByEmail(email);
   if (!user) return requestError(404, 'NOT_FOUND', 'No Filacrypt user with that email', correlationId);
 
-  const membership = await memberService.addMember(workspaceId, user.id, correlationId);
+  const membership = await memberService.addMember(workspaceId, user.id);
 
   const member: WorkspaceMember = { userId: user.id, name: user.name, email: user.email, ...membership };
   return success(201, { member }, correlationId);

@@ -152,18 +152,17 @@ export class AccountService {
   async deleteAccountData(
     userId: string,
     resolutions: Record<string, WorkspaceResolution> = {},
-    correlationId?: string,
   ): Promise<boolean> {
     const username = await this.users.getUsername(userId);
     if (username === null) return false;
 
     const workspaceIds = await this.members.listWorkspaceIdsForUser(userId);
     for (const workspaceId of workspaceIds) {
-      await this.leaveWorkspace(userId, workspaceId, resolutions[workspaceId], correlationId);
+      await this.leaveWorkspace(userId, workspaceId, resolutions[workspaceId]);
     }
 
-    await this.users.deleteProfile(userId, username, correlationId);
-    logger.info('Account data deleted', { userId, workspaces: workspaceIds.length, correlationId });
+    await this.users.deleteProfile(userId, username);
+    logger.info('Account data deleted', { userId, workspaces: workspaceIds.length });
     return true;
   }
 
@@ -177,12 +176,11 @@ export class AccountService {
     userId: string,
     workspaceId: string,
     resolution: WorkspaceResolution | undefined,
-    correlationId?: string,
   ): Promise<void> {
     const members = await this.members.listMemberRecords(workspaceId);
 
     if (members.length <= 1) {
-      await this.deleteWorkspace(workspaceId, correlationId);
+      await this.deleteWorkspace(workspaceId);
       return;
     }
 
@@ -195,21 +193,21 @@ export class AccountService {
         throw new Error(`No resolution supplied for owned workspace ${workspaceId}`);
       }
       if (resolution.action === 'delete') {
-        await this.deleteWorkspace(workspaceId, correlationId);
+        await this.deleteWorkspace(workspaceId);
         return;
       }
-      await this.workspaces.transferOwnership(workspaceId, resolution.newOwnerId, correlationId);
+      await this.workspaces.transferOwnership(workspaceId, resolution.newOwnerId);
     }
 
-    await this.members.removeMembership(workspaceId, userId, correlationId);
+    await this.members.removeMembership(workspaceId, userId);
   }
 
   /** Usage events first (they live outside the workspace partition), then the partition itself. */
-  private async deleteWorkspace(workspaceId: string, correlationId?: string): Promise<void> {
+  private async deleteWorkspace(workspaceId: string): Promise<void> {
     const partition = await this.workspaces.loadPartition(workspaceId);
     for (const spoolId of partition.spoolIds) {
-      await this.usage.deleteForSpool(spoolId, correlationId);
+      await this.usage.deleteForSpool(spoolId);
     }
-    await this.workspaces.deletePartition(partition, correlationId);
+    await this.workspaces.deletePartition(partition);
   }
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 
 interface EventWithPathParameters {
@@ -28,4 +29,23 @@ export function getUserId(event: APIGatewayProxyEventV2WithJWTAuthorizer): strin
     throw new Error('Missing sub claim on authorizer JWT');
   }
   return sub;
+}
+
+/** Any event that may carry API Gateway's (or a Function URL's) request context. */
+interface EventWithRequestContext {
+  requestContext?: { requestId?: string };
+  /** Present on API events, and deliberately not read (see correlationIdFor). */
+  headers?: Record<string, string | undefined>;
+}
+
+/**
+ * The correlation ID for this request: API Gateway's request ID. API Gateway
+ * assigns it once per inbound call and gives the same value to the Lambda
+ * authorizer and the integration, so both log under one ID, and it returns it
+ * to the caller as `apigw-requestid`. An incoming `x-correlation-id` header is
+ * deliberately ignored: the backend owns the ID. A new UUID only when there is
+ * no request ID (Cognito triggers, hand-built test events).
+ */
+export function correlationIdFor(event: EventWithRequestContext): string {
+  return event.requestContext?.requestId || randomUUID();
 }

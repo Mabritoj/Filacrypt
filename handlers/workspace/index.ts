@@ -1,7 +1,7 @@
-import { randomUUID } from 'crypto';
-import { getPathParam } from 'event-utils';
+import { correlationIdFor, getPathParam } from 'event-utils';
 import { statusCodeFor, errorCodeFor, clientMessageFor } from 'domain-errors';
 import { requestError } from './response.js';
+import { runWithCorrelationId } from 'logger';
 import { logger } from './util/logger.js';
 import type { WorkspaceEvent, Response } from './types.js';
 
@@ -35,8 +35,18 @@ const ROUTE = {
 
 const KNOWN_PATHS = Object.values(ROUTE);
 
-export const handler = async (event: WorkspaceEvent): Promise<Response> => {
-  const correlationId = event.headers?.['x-correlation-id'] || randomUUID();
+/**
+ * One correlation ID per API call: API Gateway's request ID, shared with the
+ * permission authorizer. Every log line written while the request runs, by any
+ * orchestrator or service, carries it; the response returns it as
+ * X-Correlation-Id.
+ */
+export const handler = (event: WorkspaceEvent): Promise<Response> => {
+  const correlationId = correlationIdFor(event);
+  return runWithCorrelationId(correlationId, () => route(event, correlationId));
+};
+
+async function route(event: WorkspaceEvent, correlationId: string): Promise<Response> {
   const method = event.requestContext.http.method;
   const path = event.rawPath;
   const caller = event.requestContext.authorizer.lambda;
@@ -44,7 +54,7 @@ export const handler = async (event: WorkspaceEvent): Promise<Response> => {
   const spoolId = () => getPathParam(event, 'spoolId');
   const userId = () => getPathParam(event, 'userId');
 
-  logger.info('Incoming request', { method, path, correlationId });
+  logger.info('Incoming request', { method, path });
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.
@@ -122,19 +132,19 @@ export const handler = async (event: WorkspaceEvent): Promise<Response> => {
 
     // A known resource with an unsupported method is a 405; anything else a 404.
     if (KNOWN_PATHS.some((pattern) => pattern.test(path))) {
-      logger.warning('Method not allowed', { method, path, correlationId });
+      logger.warning('Method not allowed', { method, path });
       return requestError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', correlationId);
     }
 
-    logger.warning('No route matched', { method, path, correlationId });
+    logger.warning('No route matched', { method, path });
     return requestError(404, 'NOT_FOUND', 'Not found', correlationId);
   } catch (err) {
     const statusCode = statusCodeFor(err, 500);
     if (statusCode >= 500) {
-      logger.error('Workspace request failed', { method, path, correlationId, error: (err as Error)?.message });
+      logger.error('Workspace request failed', { method, path, error: (err as Error)?.message });
     } else {
-      logger.warning('Workspace request rejected', { method, path, statusCode, reason: (err as Error)?.message, correlationId });
+      logger.warning('Workspace request rejected', { method, path, statusCode, reason: (err as Error)?.message });
     }
     return requestError(statusCode, errorCodeFor(err), clientMessageFor(err, failure), correlationId);
   }
-};
+}

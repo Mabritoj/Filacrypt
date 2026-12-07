@@ -24,15 +24,14 @@ export async function handleDeleteMe(correlationId: string, userId: string, body
   const impact = await accountService.getDeletionImpact(userId);
   const resolutions = accountService.toResolutions(impact, request);
 
-  const deleted = await accountService.deleteAccountData(userId, resolutions, correlationId);
+  const deleted = await accountService.deleteAccountData(userId, resolutions);
   if (!deleted) return requestError(404, 'NOT_FOUND', 'User not found', correlationId);
 
   try {
-    await userService.deleteSignIn(userId, correlationId);
+    await userService.deleteSignIn(userId);
   } catch (err) {
     logger.error('Account data deleted but Cognito user deletion failed -- manual cleanup needed', {
       userId,
-      correlationId,
       error: (err as Error).message,
     });
   }

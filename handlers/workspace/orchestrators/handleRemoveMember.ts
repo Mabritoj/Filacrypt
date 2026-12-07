@@ -6,7 +6,7 @@ const memberService = new MemberService();
 
 /** DELETE /workspaces/{workspaceId}/members/{userId} */
 export async function handleRemoveMember(correlationId: string, workspaceId: string, userId: string): Promise<Response> {
-  const removed = await memberService.removeMember(workspaceId, userId, correlationId);
+  const removed = await memberService.removeMember(workspaceId, userId);
   if (!removed) return requestError(404, 'NOT_FOUND', 'Member not found', correlationId);
   return noContent(correlationId);
 }

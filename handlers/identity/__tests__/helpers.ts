@@ -6,17 +6,20 @@ interface EventOptions {
   userId?: string;
   email?: string;
   headers?: Record<string, string>;
+  /** API Gateway's request ID (the correlation ID); omitted, the handler generates one. */
+  requestId?: string;
 }
 
 /** An HTTP API v2 event as the Cognito JWT authorizer hands it to the identity function. */
 export function identityEvent(method: string, rawPath: string, options: EventOptions = {}): IdentityEvent {
-  const { body, rawBody, userId = 'user-1', email = 'jonathan@example.com', headers = {} } = options;
+  const { body, rawBody, userId = 'user-1', email = 'jonathan@example.com', headers = {}, requestId } = options;
   return {
     rawPath,
     headers,
     requestContext: {
       http: { method },
       authorizer: { jwt: { claims: { sub: userId, email, email_verified: 'true' }, scopes: null } },
+      ...(requestId ? { requestId } : {}),
     },
     body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)),
   } as unknown as IdentityEvent;

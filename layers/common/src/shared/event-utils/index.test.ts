@@ -1,4 +1,4 @@
-import { getPathParam, getUserId } from './index.js';
+import { correlationIdFor, getPathParam, getUserId } from './index.js';
 
 describe('getPathParam', () => {
   test('returns the named path parameter when present', () => {
@@ -30,5 +30,30 @@ describe('getUserId', () => {
 
   test('throws when the sub claim is missing', () => {
     expect(() => getUserId(jwtEvent(undefined))).toThrow(/sub/i);
+  });
+});
+
+describe('correlationIdFor', () => {
+  test("is API Gateway's request ID", () => {
+    expect(correlationIdFor({ requestContext: { requestId: 'apigw-123' } })).toBe('apigw-123');
+  });
+
+  test('ignores an incoming x-correlation-id: the backend owns the ID', () => {
+    // Real events carry headers too; the helper only ever reads the request ID.
+    const withRequestId = { headers: { 'x-correlation-id': 'chosen-by-caller' }, requestContext: { requestId: 'apigw-123' } };
+    const withoutRequestId = { headers: { 'x-correlation-id': 'chosen-by-caller' } };
+
+    expect(correlationIdFor(withRequestId)).toBe('apigw-123');
+    expect(correlationIdFor(withoutRequestId)).not.toBe('chosen-by-caller');
+  });
+
+  test.each([
+    ['no requestContext', {}],
+    ['no requestId', { requestContext: {} }],
+    ['an empty requestId', { requestContext: { requestId: '' } }],
+  ])('falls back to a new UUID with %s', (_case, event) => {
+    const first = correlationIdFor(event);
+    expect(first).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(correlationIdFor(event)).not.toBe(first);
   });
 });

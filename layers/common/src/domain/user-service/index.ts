@@ -160,7 +160,6 @@ export class UserService {
   async updatePreferences(
     userId: string,
     updates: Partial<UserPreferences>,
-    correlationId?: string,
   ): Promise<UserProfile | null> {
     const keys = Object.keys(updates) as (keyof UserPreferences)[];
     if (keys.length === 0) return this.getProfile(userId);
@@ -174,7 +173,7 @@ export class UserService {
         ConditionExpression: 'attribute_exists(PK)',
         ReturnValues: 'ALL_NEW',
       });
-      logger.info('Preferences updated', { userId, keys, correlationId });
+      logger.info('Preferences updated', { userId, keys });
       return toUserProfile(attributes!);
     } catch (err) {
       if (isConditionalCheckFailed(err)) return null;
@@ -189,14 +188,14 @@ export class UserService {
    * Does nothing for a user with no profile yet, so it is safe to run before
    * knowing whether the user exists.
    */
-  async ensureEmailIndex(userId: string, email: string, correlationId?: string): Promise<void> {
+  async ensureEmailIndex(userId: string, email: string): Promise<void> {
     const expectedGsi2Pk = `EMAIL#${email.toLowerCase()}`;
 
     const item = await this.table.get({ Key: profileKey(userId) });
     if (!item) return;
     if (item.GSI2PK === expectedGsi2Pk && item.GSI2SK === 'PROFILE') return;
 
-    logger.info('Backfilling missing/stale GSI2 email index for existing user', { userId, correlationId });
+    logger.info('Backfilling missing/stale GSI2 email index for existing user', { userId });
     await this.table.update({
       Key: profileKey(userId),
       UpdateExpression: 'SET GSI2PK = :gsi2pk, GSI2SK = :gsi2sk',
@@ -216,10 +215,10 @@ export class UserService {
   }
 
   /** 409 USERNAME_TAKEN when the username is reserved (case-insensitively). */
-  async assertUsernameAvailable(username: string, correlationId?: string): Promise<void> {
+  async assertUsernameAvailable(username: string): Promise<void> {
     const item = await this.table.get({ Key: reservationKey(username) });
     if (item) {
-      logger.info('Username already taken', { username, correlationId });
+      logger.info('Username already taken', { username });
       throw usernameTaken();
     }
   }
@@ -237,7 +236,7 @@ export class UserService {
    * `alreadyProvisioned`; a username taken concurrently loses on [3] and is
    * a 409 USERNAME_TAKEN.
    */
-  async provisionUser(newUser: NewUser, correlationId?: string): Promise<ProvisionResult> {
+  async provisionUser(newUser: NewUser): Promise<ProvisionResult> {
     const { userId, email, emailVerified, name, username } = newUser;
     const workspaceId = randomUUID();
     const now = new Date().toISOString();
@@ -298,30 +297,30 @@ export class UserService {
     } catch (err) {
       const codes = transactionCancellationCodes(err);
       if (codes[0] === 'ConditionalCheckFailed') {
-        logger.info('User already provisioned (concurrent request)', { userId, correlationId });
+        logger.info('User already provisioned (concurrent request)', { userId });
         return { status: 'alreadyProvisioned' };
       }
       if (codes[3] === 'ConditionalCheckFailed') {
-        logger.info('Username taken (concurrent request)', { userId, username, correlationId });
+        logger.info('Username taken (concurrent request)', { userId, username });
         throw usernameTaken();
       }
       throw err;
     }
 
-    logger.info('Provisioned new user', { userId, workspaceId, correlationId });
+    logger.info('Provisioned new user', { userId, workspaceId });
     return { status: 'created', user: toUserProfile(profile), workspaceId };
   }
 
   /** Removes the user's sign-in (their Cognito user), so they can no longer authenticate. */
-  async deleteSignIn(userId: string, correlationId?: string): Promise<void> {
+  async deleteSignIn(userId: string): Promise<void> {
     await this.directory.deleteUser(userId);
-    logger.info('Sign-in deleted', { userId, correlationId });
+    logger.info('Sign-in deleted', { userId });
   }
 
   /** Deletes the profile, then the username reservation. */
-  async deleteProfile(userId: string, username: string, correlationId?: string): Promise<void> {
+  async deleteProfile(userId: string, username: string): Promise<void> {
     await this.table.delete({ Key: profileKey(userId) });
     await this.table.delete({ Key: reservationKey(username) });
-    logger.info('User profile deleted', { userId, correlationId });
+    logger.info('User profile deleted', { userId });
   }
 }

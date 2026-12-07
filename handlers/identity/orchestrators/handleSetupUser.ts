@@ -29,17 +29,17 @@ export async function handleSetupUser(
   // for a user who has no profile yet.
   const [existing] = await Promise.all([
     accountService.getUserAndWorkspaces(userId),
-    userService.ensureEmailIndex(userId, email, correlationId),
+    userService.ensureEmailIndex(userId, email),
   ]);
   if (existing) {
-    logger.info('User already set up, returning existing data', { userId, correlationId });
+    logger.info('User already set up, returning existing data', { userId });
     return success(200, existing, correlationId);
   }
 
   const input = userService.toSetupInput(parseJsonBody(body));
-  await userService.assertUsernameAvailable(input.username, correlationId);
+  await userService.assertUsernameAvailable(input.username);
 
-  const outcome = await userService.provisionUser({ userId, email, emailVerified, ...input }, correlationId);
+  const outcome = await userService.provisionUser({ userId, email, emailVerified, ...input });
   if (outcome.status === 'alreadyProvisioned') {
     // The winning request's profile was committed moments ago: only a
     // consistent read is guaranteed to see it.

@@ -13,7 +13,7 @@ export async function handleUpdateSpool(
   body: string | undefined,
 ): Promise<Response> {
   const updates = spoolService.toSpoolUpdate(parseJsonBody(body));
-  const spool = await spoolService.updateSpool(workspaceId, spoolId, updates, correlationId);
+  const spool = await spoolService.updateSpool(workspaceId, spoolId, updates);
   if (!spool) return requestError(404, 'NOT_FOUND', 'Spool not found', correlationId);
   return success(200, { spool }, correlationId);
 }

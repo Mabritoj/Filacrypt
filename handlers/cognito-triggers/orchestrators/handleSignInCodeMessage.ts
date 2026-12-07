@@ -14,7 +14,7 @@ export async function handleSignInCodeMessage(
   correlationId: string,
   event: CustomMessageTriggerEvent,
 ): Promise<CustomMessageTriggerEvent> {
-  logger.info('Building branded sign-in code email', { correlationId });
+  logger.info('Building branded sign-in code email');
 
   event.response.emailSubject = SIGN_IN_CODE_SUBJECT;
   event.response.emailMessage = buildSignInCodeEmail(event.request.codeParameter);

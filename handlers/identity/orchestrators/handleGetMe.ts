@@ -9,7 +9,7 @@ const accountService = new AccountService();
 export async function handleGetMe(correlationId: string, userId: string): Promise<Response> {
   const result = await accountService.getUserAndWorkspaces(userId);
   if (!result) {
-    logger.warning('User not provisioned yet', { userId, correlationId });
+    logger.warning('User not provisioned yet', { userId });
     return requestError(404, 'NOT_FOUND', 'User not found', correlationId);
   }
   return success(200, result, correlationId);

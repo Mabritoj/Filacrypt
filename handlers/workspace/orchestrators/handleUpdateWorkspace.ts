@@ -23,7 +23,7 @@ export async function handleUpdateWorkspace(
   const updates = workspaceService.toUpdateInput(parseJsonBody(body));
 
   const [workspace, member] = await Promise.all([
-    workspaceService.updateWorkspace(workspaceId, updates, correlationId),
+    workspaceService.updateWorkspace(workspaceId, updates),
     memberService.getMember(caller.userId, workspaceId),
   ]);
   if (!workspace) return requestError(404, 'NOT_FOUND', 'Workspace not found', correlationId);

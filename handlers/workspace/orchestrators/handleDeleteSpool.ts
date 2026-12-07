@@ -18,16 +18,15 @@ const usageService = new UsageService();
  *    204 and is logged for cleanup (the events are unreachable, not wrong).
  */
 export async function handleDeleteSpool(correlationId: string, workspaceId: string, spoolId: string): Promise<Response> {
-  const deleted = await spoolService.deleteSpool(workspaceId, spoolId, correlationId);
+  const deleted = await spoolService.deleteSpool(workspaceId, spoolId);
   if (!deleted) return requestError(404, 'NOT_FOUND', 'Spool not found', correlationId);
 
   try {
-    await usageService.deleteForSpool(spoolId, correlationId);
+    await usageService.deleteForSpool(spoolId);
   } catch (err) {
     logger.error('Spool deleted but its usage events were not -- manual cleanup needed', {
       workspaceId,
       spoolId,
-      correlationId,
       error: (err as Error)?.message,
     });
   }

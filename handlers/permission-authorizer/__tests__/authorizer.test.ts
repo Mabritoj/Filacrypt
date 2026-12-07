@@ -27,8 +27,13 @@ function given(caller: Record<string, unknown> | undefined, target?: Record<stri
   ddbMock.on(GetCommand, memberKey('target')).resolves({ Item: target && { ...memberKey('target').Key, ...target } });
 }
 
-function event(routeKey: string, pathParameters: Record<string, string> = { workspaceId: 'ws-1', userId: 'target' }, headers: Record<string, string> = { authorization: 'Bearer good' }) {
-  return { routeKey, pathParameters, headers };
+function event(
+  routeKey: string,
+  pathParameters: Record<string, string> = { workspaceId: 'ws-1', userId: 'target' },
+  headers: Record<string, string> = { authorization: 'Bearer good' },
+  requestId = 'req-1',
+) {
+  return { routeKey, pathParameters, headers, requestContext: { requestId } };
 }
 
 const ALLOW = (role: string) => ({ isAuthorized: true, context: { userId: 'caller', role } });
@@ -193,23 +198,114 @@ describe('before any membership read', () => {
 });
 
 describe('unexpected errors', () => {
-  test('a DynamoDB failure is logged with a correlation ID and re-thrown (API Gateway answers 500)', async () => {
+  test('a DynamoDB failure is logged under the request ID and re-thrown (API Gateway answers 500)', async () => {
     ddbMock.on(GetCommand).rejects(Object.assign(new Error('Rate exceeded'), { name: 'ThrottlingException' }));
-    const error = jest.spyOn(logger, 'error');
+    const lines = captureLogs();
 
-    await expect(handler(event('GET /workspaces/{workspaceId}', undefined, { authorization: 'Bearer good', 'x-correlation-id': 'corr-9' }))).rejects.toThrow('Rate exceeded');
+    await expect(handler(event('GET /workspaces/{workspaceId}', undefined, undefined, 'req-9'))).rejects.toThrow('Rate exceeded');
 
-    expect(error).toHaveBeenCalledWith('Authorizer failed', {
-      correlationId: 'corr-9',
-      routeKey: 'GET /workspaces/{workspaceId}',
-      errorName: 'ThrottlingException',
-      errorMessage: 'Rate exceeded',
-    });
+    expect(lines().filter((line) => line.level === 'ERROR')).toEqual([
+      expect.objectContaining({
+        message: 'Authorizer failed',
+        correlationId: 'req-9',
+        routeKey: 'GET /workspaces/{workspaceId}',
+        errorName: 'ThrottlingException',
+        errorMessage: 'Rate exceeded',
+      }),
+    ]);
   });
 
   test('a token-verifier failure that is not an UnauthorizedError is re-thrown, not denied', async () => {
     mockVerify.mockRejectedValue(new Error('JWKS unreachable'));
 
     await expect(handler(event('GET /workspaces/{workspaceId}'))).rejects.toThrow('JWKS unreachable');
+  });
+});
+
+/** Captures every structured log line written from now on. */
+function captureLogs() {
+  const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+  return () => logSpy.mock.calls.map(([line]) => JSON.parse(line as string) as Record<string, unknown>);
+}
+
+describe('every decision is logged once, under the request ID', () => {
+  const VIEW = 'GET /workspaces/{workspaceId}';
+  const SETTINGS = 'PATCH /workspaces/{workspaceId}';
+  const ROLE = 'PATCH /workspaces/{workspaceId}/members/{userId}/role';
+  const DELETE_SPOOL = 'DELETE /workspaces/{workspaceId}/spools/{spoolId}';
+  const REMOVE = 'DELETE /workspaces/{workspaceId}/members/{userId}';
+  const decisions = (lines: Record<string, unknown>[]) => lines.filter((line) => line.message !== 'Incoming request');
+
+  test('an allow is one info line with the role', async () => {
+    given({ role: 'admin' });
+    const lines = captureLogs();
+
+    await handler(event(SETTINGS));
+
+    expect(decisions(lines())).toEqual([
+      expect.objectContaining({
+        level: 'INFO',
+        message: 'Request authorized',
+        service: 'permission-authorizer',
+        correlationId: 'req-1',
+        routeKey: SETTINGS,
+        workspaceId: 'ws-1',
+        userId: 'caller',
+        role: 'admin',
+      }),
+    ]);
+  });
+
+  test.each([
+    ['INVALID_TOKEN', VIEW, undefined, () => mockVerify.mockRejectedValue(new UnauthorizedError('Invalid token')), { detail: 'Invalid token' }],
+    ['MISSING_WORKSPACE', VIEW, {}, () => given({ role: 'owner' }), {}],
+    ['UNKNOWN_ROUTE', 'GET /nonexistent/{id}', { workspaceId: 'ws-1' }, () => given({ role: 'owner' }), {}],
+    ['NOT_A_MEMBER', VIEW, undefined, () => given(undefined), {}],
+    ['ROLE_REQUIRED', SETTINGS, undefined, () => given({ role: 'member', filamentPermissions: NONE }), { role: 'member', required: 'owner or admin' }],
+    ['ROLE_REQUIRED', ROLE, undefined, () => given({ role: 'admin' }), { role: 'admin', required: 'owner' }],
+    [
+      'FILAMENT_PERMISSION_MISSING',
+      DELETE_SPOOL,
+      { workspaceId: 'ws-1', spoolId: 's-1' },
+      () => given({ role: 'member', filamentPermissions: NONE }),
+      { role: 'member', action: 'delete' },
+    ],
+    ['MISSING_TARGET_USER', REMOVE, { workspaceId: 'ws-1' }, () => given({ role: 'owner' }), {}],
+    ['CANNOT_REMOVE_OWNER', REMOVE, undefined, () => given({ role: 'admin' }, { role: 'owner' }), { targetUserId: 'target' }],
+  ] as const)('%s: one warning line, with the reason (%s)', async (reason, routeKey, pathParameters, arrange, details) => {
+    arrange();
+    const lines = captureLogs();
+
+    await expect(handler(event(routeKey, pathParameters as Record<string, string> | undefined))).resolves.toEqual(DENY);
+
+    expect(decisions(lines())).toEqual([
+      expect.objectContaining({ level: 'WARN', message: 'Request denied', correlationId: 'req-1', routeKey, reason, ...details }),
+    ]);
+  });
+
+  test('no log line ever contains the bearer token', async () => {
+    const token = 'Bearer eyJhbGciOiJSUzI1NiJ9.secret-payload.signature';
+    const lines = captureLogs();
+
+    mockVerify.mockRejectedValueOnce(new UnauthorizedError('Invalid token'));
+    await handler(event(VIEW, undefined, { authorization: token }));
+    given({ role: 'owner' });
+    await handler(event(VIEW, undefined, { authorization: token }));
+
+    expect(lines()).toHaveLength(2);
+    expect(JSON.stringify(lines())).not.toContain('secret-payload');
+  });
+
+  test("shares the correlation ID with the handler that serves the same request", async () => {
+    // API Gateway gives the authorizer and the integration the same requestId;
+    // both derive their correlation ID from it, so their lines line up.
+    given({ role: 'owner' });
+    const lines = captureLogs();
+    const { correlationIdFor } = jest.requireActual('event-utils') as typeof import('event-utils');
+    const workspaceEvent = { requestContext: { requestId: 'req-shared', http: { method: 'GET' } } };
+
+    await handler(event(VIEW, undefined, undefined, 'req-shared'));
+
+    expect(decisions(lines())[0].correlationId).toBe(correlationIdFor(workspaceEvent));
   });
 });

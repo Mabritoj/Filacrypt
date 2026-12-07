@@ -8,6 +8,6 @@ import { logger } from '../util/logger.js';
  * checks no dependency.
  */
 export async function handleHealthCheck(correlationId: string): Promise<APIGatewayProxyStructuredResultV2> {
-  logger.info('Health check OK', { correlationId });
+  logger.info('Health check OK');
   return { statusCode: 200, body: JSON.stringify({ status: 'ok' }) };
 }
