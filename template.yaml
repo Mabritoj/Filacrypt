@@ -143,7 +143,6 @@ Resources:
           - 'js=import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);'
         External:
           - logger
-          - env-config
 
   CognitoTriggersFunction:
     Type: AWS::Serverless::Function
@@ -423,11 +422,7 @@ Resources:
           - 'js=import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);'
         External:
           - logger
-          - env-config
           - workspace-auth
-          - domain-errors
-          - dynamo-utils
-          - data-layer
           - member-service
 
   PermissionAuthorizerInvokePermission:
@@ -511,16 +506,12 @@ Resources:
           - 'js=import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);'
         External:
           - logger
-          - env-config
           - workspace-auth
-          - dynamo-utils
           - domain-errors
-          - data-layer
           - member-service
           - spool-service
           - workspace-service
           - assistant-service
-          - assistant-model
         EntryPoints:
           - index.ts
 

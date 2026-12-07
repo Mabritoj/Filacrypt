@@ -10,7 +10,6 @@ module.exports = {
     '^env-config$': '<rootDir>/layers/common/src/config/index.ts',
     '^workspace-auth$': '<rootDir>/layers/common/src/workspace-auth/index.ts',
     '^dynamo-utils$': '<rootDir>/layers/common/src/dynamo-utils/index.ts',
-    '^http-responses$': '<rootDir>/layers/common/src/http-responses/index.ts',
     '^event-utils$': '<rootDir>/layers/common/src/event-utils/index.ts',
     '^domain-errors$': '<rootDir>/layers/common/src/domain-errors/index.ts',
     '^data-layer$': '<rootDir>/layers/common/src/data-layer/index.ts',

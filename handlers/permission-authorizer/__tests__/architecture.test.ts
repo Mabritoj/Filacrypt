@@ -158,7 +158,6 @@ describe('service layer', () => {
   it.each(serviceSources)('%s does not shape HTTP responses', (_file, src) => {
     // Services raise domain errors; only orchestrators build HTTP responses.
     expect(src).not.toMatch(importOf(String.raw`[^'"]*/response(?:\.js)?`));
-    expect(src).not.toMatch(importOf('http-responses'));
     expect(src).not.toMatch(/statusCode:\s*\d{3}/);
   });
 

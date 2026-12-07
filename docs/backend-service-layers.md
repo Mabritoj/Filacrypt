@@ -190,12 +190,11 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch maps it with `statusCodeFor`, `errorCodeFor`, `clientMessageFor` and `detailsFor`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
-| **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module; pass `correlationId` in each call's metadata. The older per-request `Logger` class is still exported, but no handler uses it any more. |
+| **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module; pass `correlationId` in each call's metadata. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
 | **event-utils** | `getPathParam(event, name)` and `getUserId(event)` (the JWT `sub`) for API Gateway events. |
 | **workspace-auth** | Cognito **ID-token verification only**: `verifyBearerToken(header)` returns the user ID, or throws `UnauthorizedError`. Used by the two functions that check tokens themselves: the permission authorizer and the chat Function URL. Membership and permission rules are in member-service. |
-| **http-responses** | `validationError(message)`. **Unused since the refactor**: still built into the layer, but no code imports it. A candidate for removal. |
 
 ---
 
