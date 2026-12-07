@@ -1,7 +1,13 @@
-import { CustomMessageTriggerEvent } from 'aws-lambda';
-import { Logger } from 'logger';
+/**
+ * The branded sign-in code email. Pure: Cognito substitutes the real code for
+ * `codePlaceholder` (its `{####}` codeParameter) when it sends the message.
+ *
+ * Inline styles and hex colours are deliberate: email clients ignore
+ * stylesheets and can't read the app's CSS variables.
+ */
+export const SIGN_IN_CODE_SUBJECT = 'Your Filacrypt sign-in code';
 
-function buildEmailHtml(codePlaceholder: string): string {
+export function buildSignInCodeEmail(codePlaceholder: string): string {
   return `
     <div style="background-color:#faf8f3;padding:40px 20px;font-family:'Hanken Grotesk',Arial,sans-serif;">
       <div style="max-width:420px;margin:0 auto;background-color:#ffffff;border-radius:16px;padding:40px 32px;text-align:center;">
@@ -14,15 +20,3 @@ function buildEmailHtml(codePlaceholder: string): string {
     </div>
   `.trim();
 }
-
-export const handler = async (
-  event: CustomMessageTriggerEvent,
-  logger: Logger
-): Promise<CustomMessageTriggerEvent> => {
-  logger.info('Building branded sign-in code email');
-
-  event.response.emailSubject = 'Your Filacrypt sign-in code';
-  event.response.emailMessage = buildEmailHtml(event.request.codeParameter);
-
-  return event;
-};
