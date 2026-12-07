@@ -11,8 +11,8 @@ const userService = new UserService();
 /**
  * POST /user/setup -- first-time sign-up; idempotent, and called on every app load.
  *
- * 1. Already provisioned: self-heal the email index and return the existing
- *    account (200), whatever the body says.
+ * 1. Already provisioned: return the existing account (200), whatever the
+ *    body says. The email index is self-healed in the same parallel round.
  * 2. Otherwise validate the name and username, and check the username is free (409).
  * 3. Provision the account in one transaction and answer 201 from what it
  *    wrote. Losing a race against a concurrent sign-up of the same user
@@ -25,10 +25,14 @@ export async function handleSetupUser(
 ): Promise<Response> {
   const { userId, email, emailVerified } = claims;
 
-  const existing = await accountService.getUserAndWorkspaces(userId);
+  // One parallel round on every app load. The email-index check does nothing
+  // for a user who has no profile yet.
+  const [existing] = await Promise.all([
+    accountService.getUserAndWorkspaces(userId),
+    userService.ensureEmailIndex(userId, email, correlationId),
+  ]);
   if (existing) {
     logger.info('User already set up, returning existing data', { userId, correlationId });
-    await userService.ensureEmailIndex(userId, email, correlationId);
     return success(200, existing, correlationId);
   }
 

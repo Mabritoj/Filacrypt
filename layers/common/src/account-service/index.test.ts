@@ -86,14 +86,16 @@ describe('getUserAndWorkspaces', () => {
     expect(result?.workspaceIds).toEqual(['ws-1', 'ws-2']);
   });
 
-  test('returns null for an unknown user, without querying memberships', async () => {
+  test('returns null for an unknown user, even if memberships come back', async () => {
+    // The membership query runs in parallel with the profile read, so it is
+    // issued (and its result discarded) for a user who hasn't signed up.
     ddbMock.on(GetCommand).resolves({ Item: undefined });
+    ddbMock.on(QueryCommand).resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] });
 
     const result = await service.getUserAndWorkspaces('unknown-user');
 
     expect(result).toBeNull();
     expect(ddbMock.commandCalls(GetCommand)[0].args[0].input.Key).toEqual({ PK: 'USER#unknown-user', SK: 'PROFILE' });
-    expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
   });
 });
 

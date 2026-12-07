@@ -57,9 +57,13 @@ export class AccountService {
     userId: string,
     { consistentProfile = false }: { consistentProfile?: boolean } = {},
   ): Promise<UserAndWorkspaces | null> {
-    const user = await this.users.getProfile(userId, { consistent: consistentProfile });
+    // In parallel: this runs on every app load. The workspace query is wasted
+    // only for a user who hasn't signed up yet, which happens once.
+    const [user, workspaceIds] = await Promise.all([
+      this.users.getProfile(userId, { consistent: consistentProfile }),
+      this.members.listWorkspaceIdsForUser(userId),
+    ]);
     if (!user) return null;
-    const workspaceIds = await this.members.listWorkspaceIdsForUser(userId);
     return { user, workspaceIds };
   }
 

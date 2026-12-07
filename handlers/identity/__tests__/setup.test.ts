@@ -1,7 +1,7 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { handler } from '../index.js';
-import { identityEvent, jsonBody, profileItem, userJson, MEMBERSHIPS_BY_USER } from './helpers.js';
+import { identityEvent, jsonBody, profileItem, userJson, callTimeline, MEMBERSHIPS_BY_USER } from './helpers.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 
@@ -24,6 +24,15 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('a new user', () => {
+  test('the email-index check writes nothing for a user who has no profile yet', async () => {
+    ddbMock.on(TransactWriteCommand).resolves({});
+
+    const result = await setup({ name: 'Jonathan', username: 'jmabrito' });
+
+    expect(result.statusCode).toBe(201);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
   test('is provisioned in one transaction when the username is available, returning 201', async () => {
     ddbMock.on(TransactWriteCommand).resolves({});
 
@@ -183,6 +192,22 @@ describe('an already-provisioned user', () => {
     const result = await setup(undefined, { rawBody: '{not json' });
 
     expect(result.statusCode).toBe(200);
+  });
+
+  test('makes every read of an app-load sign-up in one parallel round', async () => {
+    const timeline = callTimeline();
+    ddbMock.on(GetCommand).callsFake(timeline.timed('profile', () => ({ Item: profileItem() }), true));
+    ddbMock.on(QueryCommand).callsFake(timeline.timed('workspaces', () => ({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] })));
+
+    const result = await setup({});
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result)).toEqual({ user: userJson(), workspaceIds: ['ws-1'] });
+    // Both profile reads (the account, and the email-index check) and the
+    // workspace query all start before the first profile read finishes.
+    expect(timeline.startedBefore('profile', 'profile')).toBe(2);
+    expect(timeline.startedBefore('workspaces', 'profile')).toBe(1);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
   test('backfills a missing GSI2 email index onto a profile that predates it', async () => {
