@@ -1,6 +1,7 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import {
   DynamoDBDocumentClient,
+  BatchGetCommand,
   BatchWriteCommand,
   DeleteCommand,
   GetCommand,
@@ -60,9 +61,24 @@ export interface Table {
    * silently leaving them.
    */
   batchDelete(keys: ItemKey[]): Promise<void>;
+  /**
+   * Reads every key, 100 per BatchGetItem call (each key once: DynamoDB
+   * rejects duplicates), retrying unprocessed keys with the same backoff as
+   * batchDelete. Items come back in no particular order, and a key that
+   * doesn't exist is simply absent. Throws rather than return a partial result.
+   */
+  batchGet(keys: ItemKey[], options?: BatchGetOptions): Promise<Item[]>;
+}
+
+/** Applied to every key of a batchGet. */
+export interface BatchGetOptions {
+  ProjectionExpression?: string;
+  ExpressionAttributeNames?: Record<string, string>;
+  ConsistentRead?: boolean;
 }
 
 const BATCH_WRITE_LIMIT = 25;
+const BATCH_GET_LIMIT = 100;
 const MAX_UNPROCESSED_RETRIES = 5;
 const RETRY_BASE_DELAY_MS = 50;
 
@@ -126,6 +142,27 @@ function createTable(tableName: string): Table {
         ),
       ) as TransactItem[];
       await getClient().send(new TransactWriteCommand({ TransactItems }));
+    },
+    async batchGet(keys, options = {}) {
+      const unique = [...new Map(keys.map((key) => [JSON.stringify([key.PK, key.SK]), { PK: key.PK, SK: key.SK }])).values()];
+      const items: Item[] = [];
+
+      for (let i = 0; i < unique.length; i += BATCH_GET_LIMIT) {
+        let pending: ItemKey[] = unique.slice(i, i + BATCH_GET_LIMIT);
+
+        for (let attempt = 0; pending.length > 0; attempt++) {
+          if (attempt >= MAX_UNPROCESSED_RETRIES) {
+            throw new Error(`batchGet: ${pending.length} key(s) still unprocessed after ${MAX_UNPROCESSED_RETRIES} retries`);
+          }
+          if (attempt > 0) await sleep(retryDelayMs(attempt));
+          const result = await getClient().send(
+            new BatchGetCommand({ RequestItems: { [tableName]: { Keys: pending, ...options } } }),
+          );
+          items.push(...(result.Responses?.[tableName] ?? []));
+          pending = (result.UnprocessedKeys?.[tableName]?.Keys ?? []) as ItemKey[];
+        }
+      }
+      return items;
     },
     async batchDelete(keys) {
       for (let i = 0; i < keys.length; i += BATCH_WRITE_LIMIT) {
