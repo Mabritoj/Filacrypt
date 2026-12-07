@@ -64,6 +64,25 @@ export class MemberService {
     return { role: item.role as Role, filamentPermissions: item.filamentPermissions as FilamentPermissions | undefined };
   }
 
+  /**
+   * Throws a 403 unless the user may perform `action` on this workspace's
+   * filament. Owner and admin have implicit full access (the design spec's
+   * Roles section); only a `member` is checked against the granted flag.
+   */
+  async assertFilamentPermission(
+    userId: string,
+    workspaceId: string,
+    action: keyof FilamentPermissions,
+  ): Promise<Member> {
+    const member = await this.getMember(userId, workspaceId);
+    if (!member) throw httpError(403, 'FORBIDDEN', 'Not a member of this workspace');
+    if (member.role === 'owner' || member.role === 'admin') return member;
+    if (!member.filamentPermissions?.[action]) {
+      throw httpError(403, 'FORBIDDEN', `Missing filament:${action} permission in this workspace`);
+    }
+    return member;
+  }
+
   async listMembers(workspaceId: string): Promise<WorkspaceMember[]> {
     const items = await this.table.query({
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',

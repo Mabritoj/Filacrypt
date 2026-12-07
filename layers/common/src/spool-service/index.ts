@@ -3,6 +3,9 @@ import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { omitDynamoKeys } from 'dynamo-utils';
 import { createLogger } from 'logger';
+import { colorFamily, type ColorFamily } from './color-family.js';
+
+export { COLOR_FAMILIES, colorFamily, type ColorFamily } from './color-family.js';
 
 const logger = createLogger('spool-service');
 
@@ -131,6 +134,103 @@ const CREATE_KEYS: (keyof Spool)[] = [...ALLOWED_UPDATE_KEYS, 'tag'];
 const spoolKey = (workspaceId: string, spoolId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `SPOOL#${spoolId}` });
 
 const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
+
+/** Search filters; all optional, combined with AND. */
+export interface SpoolFilters {
+  colorFamily?: ColorFamily;
+  materialType?: string;
+  tag?: string;
+  brand?: string;
+  nameContains?: string;
+  diameterMm?: number;
+  storageLocation?: string;
+  status?: string;
+  lowStockOnly?: boolean;
+}
+
+/** The fields a search returns: enough to describe a spool, not every column. */
+export interface SpoolSummary {
+  id: string;
+  brand: string;
+  materialType: string;
+  materialName: string;
+  colorHex?: string;
+  tags: string[];
+  filamentDiameterMm: number;
+  remainingWeightG: number;
+  netWeightG: number;
+  status: string;
+  storageLocation?: string;
+}
+
+/** Totals across every spool in a workspace. */
+export interface InventorySummary {
+  spoolCount: number;
+  totalRemainingG: number;
+  brandCount: number;
+  lowStockCount: number;
+  byMaterial: Record<string, number>;
+}
+
+const DIAMETER_TOLERANCE_MM = 0.05;
+
+function toSummary(spool: Spool): SpoolSummary {
+  return {
+    id: spool.id,
+    brand: spool.brand,
+    materialType: spool.materialType,
+    materialName: spool.materialName,
+    colorHex: spool.colorHex,
+    tags: spool.tags ?? [],
+    filamentDiameterMm: spool.filamentDiameterMm,
+    remainingWeightG: spool.remainingWeightG,
+    netWeightG: spool.netWeightG,
+    status: spool.status,
+    storageLocation: spool.storageLocation,
+  };
+}
+
+function includesCI(haystack: string | undefined, needle: string): boolean {
+  return (haystack ?? '').toLowerCase().includes(needle.toLowerCase());
+}
+
+/**
+ * Only materialType, status and tag can push into DynamoDB. The rest need
+ * behaviour a FilterExpression cannot express: hue arithmetic, case-insensitive
+ * substrings (DynamoDB's contains() is case-sensitive), numeric tolerance, and
+ * a threshold that lives on the workspace record rather than the spool.
+ */
+function pushdownFilter(filters: SpoolFilters): {
+  FilterExpression?: string;
+  ExpressionAttributeNames?: Record<string, string>;
+  values: Record<string, unknown>;
+} {
+  const clauses: string[] = [];
+  const names: Record<string, string> = {};
+  const values: Record<string, unknown> = {};
+
+  if (filters.materialType) {
+    clauses.push('materialType = :materialType');
+    values[':materialType'] = filters.materialType;
+  }
+  if (filters.status) {
+    // `status` is a DynamoDB reserved word.
+    clauses.push('#status = :status');
+    names['#status'] = 'status';
+    values[':status'] = filters.status;
+  }
+  if (filters.tag) {
+    clauses.push('contains(tags, :tag)');
+    values[':tag'] = filters.tag;
+  }
+
+  if (clauses.length === 0) return { values };
+  return {
+    FilterExpression: clauses.join(' AND '),
+    ...(Object.keys(names).length > 0 ? { ExpressionAttributeNames: names } : {}),
+    values,
+  };
+}
 
 export class SpoolService {
   private readonly table: Table;
@@ -268,5 +368,67 @@ export class SpoolService {
       if (isConditionalCheckFailed(err)) return false;
       throw err;
     }
+  }
+
+  /**
+   * Filters the workspace's spools. `lowStockThresholdG` is the workspace's
+   * setting, which the caller reads from workspace-service; it is required
+   * only when `filters.lowStockOnly` is set.
+   */
+  async searchSpools(workspaceId: string, filters: SpoolFilters, lowStockThresholdG?: number): Promise<SpoolSummary[]> {
+    if (filters.lowStockOnly && lowStockThresholdG === undefined) {
+      throw new Error('searchSpools: lowStockOnly needs the workspace low-stock threshold');
+    }
+
+    let spools = await this.querySpools(workspaceId, filters);
+
+    if (filters.colorFamily) {
+      spools = spools.filter((s) => colorFamily(s.colorHex) === filters.colorFamily);
+    }
+    if (filters.brand) {
+      spools = spools.filter((s) => includesCI(s.brand, filters.brand!));
+    }
+    if (filters.nameContains) {
+      spools = spools.filter((s) => includesCI(s.materialName, filters.nameContains!));
+    }
+    if (filters.storageLocation) {
+      spools = spools.filter((s) => includesCI(s.storageLocation, filters.storageLocation!));
+    }
+    if (filters.diameterMm !== undefined) {
+      spools = spools.filter((s) => Math.abs(s.filamentDiameterMm - filters.diameterMm!) <= DIAMETER_TOLERANCE_MM);
+    }
+    if (filters.lowStockOnly) {
+      spools = spools.filter((s) => s.remainingWeightG < lowStockThresholdG!);
+    }
+
+    return spools.map(toSummary);
+  }
+
+  /** Totals across every spool; "low" means strictly below the threshold. */
+  async summarizeSpools(workspaceId: string, lowStockThresholdG: number): Promise<InventorySummary> {
+    const spools = await this.querySpools(workspaceId, {});
+
+    const byMaterial: Record<string, number> = {};
+    for (const spool of spools) {
+      byMaterial[spool.materialType] = (byMaterial[spool.materialType] ?? 0) + 1;
+    }
+
+    return {
+      spoolCount: spools.length,
+      totalRemainingG: spools.reduce((sum, s) => sum + s.remainingWeightG, 0),
+      brandCount: new Set(spools.map((s) => s.brand)).size,
+      lowStockCount: spools.filter((s) => s.remainingWeightG < lowStockThresholdG).length,
+      byMaterial,
+    };
+  }
+
+  private async querySpools(workspaceId: string, filters: SpoolFilters): Promise<Spool[]> {
+    const { values, ...pushdown } = pushdownFilter(filters);
+    const items = await this.table.query({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+      ...pushdown,
+      ExpressionAttributeValues: { ':pk': `WORKSPACE#${workspaceId}`, ':skPrefix': 'SPOOL#', ...values },
+    });
+    return items.map((item) => omitDynamoKeys<Spool>(item));
   }
 }

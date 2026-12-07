@@ -102,3 +102,9 @@ build-CommonLayer:
 	  --external:user-service \
 	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/account-service/index.js"
 	cp src/account-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/account-service/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/assistant-model"
+	npx esbuild src/assistant-model/index.ts --bundle --platform=node --format=esm 	  --external:env-config 	  --banner:js='import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);' 	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/assistant-model/index.js"
+	cp src/assistant-model/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/assistant-model/package.json"
+	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/assistant-service"
+	npx esbuild src/assistant-service/index.ts --bundle --platform=node --format=esm 	  --external:assistant-model 	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/assistant-service/index.js"
+	cp src/assistant-service/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/assistant-service/package.json"

@@ -271,3 +271,61 @@ describe('request parsing', () => {
     );
   });
 });
+
+describe('assertFilamentPermission', () => {
+  const forbidden = (message: string) => expect.objectContaining({ statusCode: 403, code: 'FORBIDDEN', message });
+
+  test.each(['owner', 'admin'])('%s passes regardless of filamentPermissions', async (role) => {
+    ddbMock.on(GetCommand).resolves({ Item: { role } });
+
+    await expect(service.assertFilamentPermission('user-1', 'ws-1', 'delete')).resolves.toEqual({
+      role,
+      filamentPermissions: undefined,
+    });
+  });
+
+  test('reads the caller membership in the given workspace', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: { role: 'owner' } });
+
+    await service.assertFilamentPermission('user-1', 'ws-1', 'read');
+
+    expect(ddbMock.commandCalls(GetCommand)[0].args[0].input).toEqual({
+      TableName: config.tableName,
+      Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' },
+    });
+  });
+
+  test('member passes when the specific permission is granted', async () => {
+    ddbMock.on(GetCommand).resolves({
+      Item: { role: 'member', filamentPermissions: { create: false, read: true, update: false, delete: false } },
+    });
+
+    await expect(service.assertFilamentPermission('user-1', 'ws-1', 'read')).resolves.toMatchObject({ role: 'member' });
+  });
+
+  test('member is denied when the specific permission is not granted', async () => {
+    ddbMock.on(GetCommand).resolves({
+      Item: { role: 'member', filamentPermissions: { create: true, read: false, update: true, delete: true } },
+    });
+
+    await expect(service.assertFilamentPermission('user-1', 'ws-1', 'read')).rejects.toEqual(
+      forbidden('Missing filament:read permission in this workspace'),
+    );
+  });
+
+  test('member with no filamentPermissions field at all is denied', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: { role: 'member' } });
+
+    await expect(service.assertFilamentPermission('user-1', 'ws-1', 'read')).rejects.toEqual(
+      forbidden('Missing filament:read permission in this workspace'),
+    );
+  });
+
+  test('non-member is denied before any permission is considered', async () => {
+    ddbMock.on(GetCommand).resolves({});
+
+    await expect(service.assertFilamentPermission('user-1', 'ws-1', 'read')).rejects.toEqual(
+      forbidden('Not a member of this workspace'),
+    );
+  });
+});

@@ -1,12 +1,19 @@
-import {
-  searchSpools,
-  getWorkspaceSummary,
-  getSpoolById,
-  type SpoolFilters,
-} from './spool-search.js';
-import { COLOR_FAMILIES } from './color-family.js';
+import { COLOR_FAMILIES } from 'spool-service';
 import { MATERIAL_TYPES, MATERIAL_TAGS, SPOOL_STATUSES } from './vocabularies.js';
 
+/**
+ * The inventory tools the assistant may call, and the conversation limits.
+ * Pure data: handleChat runs each tool, and assistant-service owns the model,
+ * prompt and token limit.
+ */
+
+export const MAX_TOOL_ITERATIONS = 5;
+export const MAX_HISTORY_MESSAGES = 20;
+
+/**
+ * No schema accepts a workspaceId: the workspace always comes from the
+ * membership-checked request, never from the model.
+ */
 export const TOOL_DEFINITIONS = [
   {
     name: 'search_spools',
@@ -74,39 +81,3 @@ export const TOOL_DEFINITIONS = [
     input_schema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
   },
 ];
-
-export interface ToolOutcome {
-  result: unknown;
-  spoolIds: string[];
-}
-
-/**
- * workspaceId comes from the already-membership-checked path value, never from
- * the model. Any workspaceId in `input` is dropped on the floor.
- */
-export async function dispatchTool(
-  name: string,
-  input: Record<string, unknown>,
-  workspaceId: string,
-): Promise<ToolOutcome> {
-  if (name === 'search_spools') {
-    const { workspaceId: _ignored, ...filters } = input;
-    const spools = await searchSpools(workspaceId, filters as SpoolFilters);
-    return { result: spools, spoolIds: spools.map((s) => s.id) };
-  }
-
-  if (name === 'get_spool_details') {
-    const spoolId = String(input.spoolId ?? '');
-    const spool = await getSpoolById(workspaceId, spoolId);
-    if (!spool) {
-      return { result: { error: `Spool ${spoolId} not found in this workspace.` }, spoolIds: [] };
-    }
-    return { result: spool, spoolIds: [spool.id] };
-  }
-
-  if (name === 'get_workspace_summary') {
-    return { result: await getWorkspaceSummary(workspaceId), spoolIds: [] };
-  }
-
-  return { result: { error: `Unknown tool: ${name}` }, spoolIds: [] };
-}

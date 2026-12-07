@@ -79,7 +79,8 @@ describe('web layer (index.ts)', () => {
 it('finds every file set it checks', () => {
   expect(orchestratorFiles.length).toBeGreaterThan(0);
   expect(utilFiles.length).toBeGreaterThan(1);
-  expect(SERVICE_LAYERS.flatMap(layerSources).length).toBe(SERVICE_LAYERS.length);
+  // Every service has source to check; a package may span several files.
+  expect(SERVICE_LAYERS.filter((name) => layerSources(name).length === 0)).toEqual([]);
 });
 
 describe('orchestration layer', () => {

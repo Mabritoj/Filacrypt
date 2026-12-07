@@ -1,6 +1,10 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { searchSpools, getWorkspaceSummary } from './spool-search.js';
+import { config } from 'env-config';
+import { SpoolService } from './index.js';
+
+const service = new SpoolService();
+const searchSpools = service.searchSpools.bind(service);
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 
@@ -15,13 +19,6 @@ function spool(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
-
-const WORKSPACE_ITEM = {
-  PK: 'WORKSPACE#ws-1', SK: 'METADATA',
-  id: 'ws-1', name: 'Shop', ownerId: 'user-1', lowStockThresholdG: 200,
-  defaultDiameterMm: 1.75, defaultEmptySpoolWeightG: 215,
-  createdAt: '2026-01-01T00:00:00.000Z',
-};
 
 beforeEach(() => ddbMock.reset());
 
@@ -102,15 +99,51 @@ test('searchSpools matches diameter within tolerance', async () => {
   expect(result.map((s) => s.id)).toEqual(['a']);
 });
 
-test('searchSpools compares lowStockOnly against the workspace threshold', async () => {
-  ddbMock.on(GetCommand).resolves({ Item: WORKSPACE_ITEM });
+test('searchSpools keeps spools strictly below the given low-stock threshold', async () => {
   ddbMock.on(QueryCommand).resolves({
-    Items: [spool({ id: 'low', remainingWeightG: 150 }), spool({ id: 'fine', remainingWeightG: 800 })],
+    Items: [
+      spool({ id: 'low', remainingWeightG: 150 }),
+      spool({ id: 'at', remainingWeightG: 200 }),
+      spool({ id: 'fine', remainingWeightG: 800 }),
+    ],
   });
 
-  const result = await searchSpools('ws-1', { lowStockOnly: true });
+  const result = await searchSpools('ws-1', { lowStockOnly: true }, 200);
 
   expect(result.map((s) => s.id)).toEqual(['low']);
+  // The threshold comes from the caller; the service reads no workspace record.
+  expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+});
+
+test('searchSpools ignores the threshold unless lowStockOnly is set', async () => {
+  ddbMock.on(QueryCommand).resolves({ Items: [spool({ remainingWeightG: 10 })] });
+
+  expect(await searchSpools('ws-1', {}, 200)).toHaveLength(1);
+});
+
+test('searchSpools refuses lowStockOnly without a threshold', async () => {
+  ddbMock.on(QueryCommand).resolves({ Items: [] });
+
+  await expect(searchSpools('ws-1', { lowStockOnly: true })).rejects.toThrow(/threshold/);
+});
+
+test('searchSpools queries the workspace partition for SPOOL# items', async () => {
+  ddbMock.on(QueryCommand).resolves({ Items: [] });
+
+  await searchSpools('ws-1', { status: 'stored' });
+
+  expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input).toMatchObject({
+    TableName: config.tableName,
+    KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+    ExpressionAttributeValues: { ':pk': 'WORKSPACE#ws-1', ':skPrefix': 'SPOOL#', ':status': 'stored' },
+  });
+});
+
+test('searchSpools treats a missing tags list as empty', async () => {
+  const { tags: _tags, ...untagged } = spool();
+  ddbMock.on(QueryCommand).resolves({ Items: [untagged] });
+
+  expect((await searchSpools('ws-1', {}))[0].tags).toEqual([]);
 });
 
 test('searchSpools reads every page', async () => {
@@ -124,8 +157,7 @@ test('searchSpools reads every page', async () => {
   expect(result.map((s) => s.id)).toEqual(['a', 'b']);
 });
 
-test('getWorkspaceSummary aggregates across all spools', async () => {
-  ddbMock.on(GetCommand).resolves({ Item: WORKSPACE_ITEM });
+test('summarizeSpools aggregates across all spools', async () => {
   ddbMock.on(QueryCommand).resolves({
     Items: [
       spool({ id: 'a', brand: 'Prusament', materialType: 'PLA', remainingWeightG: 100 }),
@@ -134,7 +166,7 @@ test('getWorkspaceSummary aggregates across all spools', async () => {
     ],
   });
 
-  const result = await getWorkspaceSummary('ws-1');
+  const result = await service.summarizeSpools('ws-1', 200);
 
   expect(result).toEqual({
     spoolCount: 3,
@@ -142,5 +174,28 @@ test('getWorkspaceSummary aggregates across all spools', async () => {
     brandCount: 2,
     lowStockCount: 1,
     byMaterial: { PLA: 2, PETG: 1 },
+  });
+});
+
+test('summarizeSpools counts low stock strictly below the given threshold, with no filters', async () => {
+  ddbMock.on(QueryCommand).resolves({
+    Items: [spool({ id: 'a', remainingWeightG: 499 }), spool({ id: 'b', remainingWeightG: 500 })],
+  });
+
+  const result = await service.summarizeSpools('ws-1', 500);
+
+  expect(result.lowStockCount).toBe(1);
+  expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.FilterExpression).toBeUndefined();
+});
+
+test('summarizeSpools of an empty workspace is all zeros', async () => {
+  ddbMock.on(QueryCommand).resolves({ Items: [] });
+
+  await expect(service.summarizeSpools('ws-1', 200)).resolves.toEqual({
+    spoolCount: 0,
+    totalRemainingG: 0,
+    brandCount: 0,
+    lowStockCount: 0,
+    byMaterial: {},
   });
 });
