@@ -6,19 +6,19 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { allPackages, packageDir, packagesIn } from '../../__tests__/layer-packages.js';
 
 const ROOT = path.join(__dirname, '..');
 const ORCHESTRATORS = path.join(ROOT, 'orchestrators');
 
-// Shared packages live in the common layer, one folder per package name.
-const SHARED_ROOT = path.join(ROOT, '..', '..', 'layers', 'common', 'src');
+// Shared packages live in the common layer: layers/common/src/<tier>/<package>/.
 
 // Domain services this handler depends on.
 const SERVICE_LAYERS = ['member-service'];
 
-// Only services may import these: DynamoDB, the Cognito sign-in directory, and
-// the Bedrock (Claude) model.
-const DATA_LAYER_PACKAGES = ['data-layer', 'user-directory', 'assistant-model'];
+// Only services may import these: the data tier (layers/common/src/data/),
+// the only packages that create AWS clients.
+const DATA_LAYER_PACKAGES = packagesIn('data');
 
 // Services a service may depend on. member-service has none.
 const ALLOWED_SERVICE_DEPS: Record<string, string[]> = {};
@@ -42,7 +42,7 @@ const tsFiles = (dir: string) =>
     : [];
 
 const layerSources = (name: string): [string, string][] =>
-  tsFiles(path.join(SHARED_ROOT, name)).map((file) => [`${name}/${file}`, read(path.join(SHARED_ROOT, name, file))]);
+  tsFiles(packageDir(name)).map((file) => [`${name}/${file}`, read(path.join(packageDir(name), file))]);
 
 const orchestratorFiles = tsFiles(ORCHESTRATORS);
 const utilFiles = tsFiles(path.join(ROOT, 'util'));
@@ -134,16 +134,20 @@ describe('service layer', () => {
     }
   });
 
+  it('every service this handler uses lives in the domain tier', () => {
+    expect(SERVICE_LAYERS.filter((name) => !packagesIn('domain').includes(name))).toEqual([]);
+  });
+
   it.each(SERVICE_LAYERS)('%s resolves by package name and exports a surface', (name) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- resolves through jest's moduleNameMapper
     expect(Object.keys(require(name)).length).toBeGreaterThan(0);
   });
 
   it.each(SERVICE_LAYERS)('%s is a layer package named after its folder', (name) => {
-    const pkg = JSON.parse(read(path.join(SHARED_ROOT, name, 'package.json')));
+    const pkg = JSON.parse(read(path.join(packageDir(name), 'package.json')));
     expect(pkg.name).toBe(name);
     expect(pkg.main).toBe('index.js');
-    expect(fs.existsSync(path.join(SHARED_ROOT, name, 'index.ts'))).toBe(true);
+    expect(fs.existsSync(path.join(packageDir(name), 'index.ts'))).toBe(true);
   });
 
   it.each(serviceSources)('%s never depends on a handler', (_file, src) => {

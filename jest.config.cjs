@@ -1,3 +1,23 @@
+const fs = require('fs');
+const path = require('path');
+
+/**
+ * Every shared layer package, found from its folder: layers/common/src/<tier>/<package>/.
+ * Maps the bare import name (e.g. 'member-service') to its source, so adding a
+ * package needs no change here.
+ */
+function layerPackageMappings() {
+  const src = path.join(__dirname, 'layers', 'common', 'src');
+  const mappings = {};
+  for (const tier of ['domain', 'data', 'shared']) {
+    for (const entry of fs.readdirSync(path.join(src, tier), { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      mappings[`^${entry.name}$`] = `<rootDir>/layers/common/src/${tier}/${entry.name}/index.ts`;
+    }
+  }
+  return mappings;
+}
+
 module.exports = {
   testEnvironment: 'node',
   transform: {
@@ -6,22 +26,7 @@ module.exports = {
   testMatch: ['**/*.test.ts'],
   testPathIgnorePatterns: ['/node_modules/', '/website/', '/.aws-sam/'],
   moduleNameMapper: {
-    '^logger$': '<rootDir>/layers/common/src/logger/index.ts',
-    '^env-config$': '<rootDir>/layers/common/src/config/index.ts',
-    '^workspace-auth$': '<rootDir>/layers/common/src/workspace-auth/index.ts',
-    '^dynamo-utils$': '<rootDir>/layers/common/src/dynamo-utils/index.ts',
-    '^event-utils$': '<rootDir>/layers/common/src/event-utils/index.ts',
-    '^domain-errors$': '<rootDir>/layers/common/src/domain-errors/index.ts',
-    '^data-layer$': '<rootDir>/layers/common/src/data-layer/index.ts',
-    '^workspace-service$': '<rootDir>/layers/common/src/workspace-service/index.ts',
-    '^spool-service$': '<rootDir>/layers/common/src/spool-service/index.ts',
-    '^member-service$': '<rootDir>/layers/common/src/member-service/index.ts',
-    '^usage-service$': '<rootDir>/layers/common/src/usage-service/index.ts',
-    '^user-directory$': '<rootDir>/layers/common/src/user-directory/index.ts',
-    '^user-service$': '<rootDir>/layers/common/src/user-service/index.ts',
-    '^account-service$': '<rootDir>/layers/common/src/account-service/index.ts',
-    '^assistant-model$': '<rootDir>/layers/common/src/assistant-model/index.ts',
-    '^assistant-service$': '<rootDir>/layers/common/src/assistant-service/index.ts',
+    ...layerPackageMappings(),
     // Handler folders and layers/common/ each get their own independent `npm install`
     // (see CLAUDE.md), so '@aws-sdk/lib-dynamodb'/'@aws-sdk/client-dynamodb' resolve to
     // physically distinct copies per folder. aws-sdk-client-mock's `.on(Command)` matches

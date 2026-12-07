@@ -11,22 +11,25 @@
     "types": ["node", "jest"],
     "baseUrl": ".",
     "paths": {
-      "logger": ["layers/common/src/logger/index.ts"],
-      "env-config": ["layers/common/src/config/index.ts"],
-      "workspace-auth": ["layers/common/src/workspace-auth/index.ts"],
-      "dynamo-utils": ["layers/common/src/dynamo-utils/index.ts"],
-      "event-utils": ["layers/common/src/event-utils/index.ts"],
-      "domain-errors": ["layers/common/src/domain-errors/index.ts"],
-      "data-layer": ["layers/common/src/data-layer/index.ts"],
-      "workspace-service": ["layers/common/src/workspace-service/index.ts"],
-      "spool-service": ["layers/common/src/spool-service/index.ts"],
-      "member-service": ["layers/common/src/member-service/index.ts"],
-      "usage-service": ["layers/common/src/usage-service/index.ts"],
-      "user-directory": ["layers/common/src/user-directory/index.ts"],
-      "user-service": ["layers/common/src/user-service/index.ts"],
-      "account-service": ["layers/common/src/account-service/index.ts"],
-      "assistant-model": ["layers/common/src/assistant-model/index.ts"],
-      "assistant-service": ["layers/common/src/assistant-service/index.ts"]
+      // data tier: layers/common/src/data/
+      "assistant-model": ["layers/common/src/data/assistant-model/index.ts"],
+      "data-layer": ["layers/common/src/data/data-layer/index.ts"],
+      "user-directory": ["layers/common/src/data/user-directory/index.ts"],
+      // domain tier: layers/common/src/domain/
+      "account-service": ["layers/common/src/domain/account-service/index.ts"],
+      "assistant-service": ["layers/common/src/domain/assistant-service/index.ts"],
+      "member-service": ["layers/common/src/domain/member-service/index.ts"],
+      "spool-service": ["layers/common/src/domain/spool-service/index.ts"],
+      "usage-service": ["layers/common/src/domain/usage-service/index.ts"],
+      "user-service": ["layers/common/src/domain/user-service/index.ts"],
+      "workspace-service": ["layers/common/src/domain/workspace-service/index.ts"],
+      // shared tier: layers/common/src/shared/
+      "domain-errors": ["layers/common/src/shared/domain-errors/index.ts"],
+      "dynamo-utils": ["layers/common/src/shared/dynamo-utils/index.ts"],
+      "env-config": ["layers/common/src/shared/env-config/index.ts"],
+      "event-utils": ["layers/common/src/shared/event-utils/index.ts"],
+      "logger": ["layers/common/src/shared/logger/index.ts"],
+      "workspace-auth": ["layers/common/src/shared/workspace-auth/index.ts"]
     }
   },
   "include": ["handlers/**/*.ts", "layers/common/src/**/*.ts"]

@@ -11,17 +11,21 @@ handlers/<name>/index.ts            1. Web layer: routing, auth context, one err
         │
 handlers/<name>/orchestrators/      2. Orchestrators: one file per route or event; coordinate services
         │
-layers/common/src/<x>-service       3. Domain services: business rules, validation, data shapes
+layers/common/src/domain/<x>-service   3. Domain services: business rules, validation, data shapes
         │
-layers/common/src/data-layer, ...   4. Data tier: the only code that talks to AWS (DynamoDB, Cognito, Bedrock)
+layers/common/src/data/<package>       4. Data tier: the only code that talks to AWS (DynamoDB, Cognito, Bedrock)
 ```
 
 | Tier | Lives in | Rules |
 |---|---|---|
 | **Web layer** | `handlers/<name>/index.ts` | Reads the correlation ID (an incoming `x-correlation-id`, otherwise a new UUID), matches the route, makes exactly one `await handleX(...)` call, and maps errors in a single catch. No business logic, no data access. |
 | **Orchestrators** | `handlers/<name>/orchestrators/handleX.ts` | One exported async function per file, named after the file. Creates its services once, at module load. Coordinates across services (for example "check the spool belongs to this workspace, then read its usage"). Builds the response. Never imports the data tier or another orchestrator. |
-| **Domain services** | `layers/common/src/<x>-service/` | One class per domain. Owns that domain's keys, validation and rules. Throws `httpError(...)` for client-facing failures and never builds HTTP responses. Never calls another service; the one exception is a Domain Facade, which receives its services through its constructor. |
-| **Data tier** | `layers/common/src/data-layer`, `user-directory`, `assistant-model` | The only modules that create AWS SDK clients. Clients are created on first use, not at module load. |
+| **Domain services** | `layers/common/src/domain/<x>-service/` | One class per domain. Owns that domain's keys, validation and rules. Throws `httpError(...)` for client-facing failures and never builds HTTP responses. Never calls another service; the one exception is a Domain Facade, which receives its services through its constructor. |
+| **Data tier** | `layers/common/src/data/`: `data-layer`, `user-directory`, `assistant-model` | The only modules that create AWS SDK clients. Clients are created on first use, not at module load. |
+
+Utilities any tier may use (errors, logging, config, token checks) are in `layers/common/src/shared/`.
+
+The tier folder is source organisation only. Every package is published as `nodejs/node_modules/<package>/` and imported by its bare name (`from 'member-service'`), wherever its folder is, so package names must be unique across tiers.
 
 Pure helpers that need no AWS go in `handlers/<name>/util/` (for example request-body parsing, the chat tool schemas, the sign-in email template). Handlers with no domain data (Cognito triggers, health) have no service tier: just orchestrators and `util/`.
 
@@ -211,11 +215,16 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 
 ## Adding a shared package
 
-A new package under `layers/common/src/<name>/` (`index.ts` plus a `package.json` whose `name` is the folder name and `main` is `index.js`) must be registered in **four places**, or it breaks at only one stage:
+Create `layers/common/src/<tier>/<name>/` with an `index.ts` and a `package.json` whose `name` is the folder name and `main` is `index.js`. Pick the tier by what the package does: `domain/` for a domain service, `data/` if it creates an AWS client, `shared/` for a utility.
 
-1. **`layers/common/Makefile`**: a build target. Mark every other layer package it imports `--external:`.
-2. **`tsconfig.json`**: `paths`.
-3. **`jest.config.cjs`**: `moduleNameMapper`.
-4. **`template.yaml`**: the `External` list of every function that imports it. Otherwise esbuild bundles a second copy into that function.
+Two things find it automatically:
 
-Then add it to the `SERVICE_LAYERS` (or data-tier) list in the architecture test of each handler that uses it.
+- **`layers/common/Makefile`** builds every `src/<tier>/<package>/index.ts` into `nodejs/node_modules/<package>/`, with every other layer package marked external (so no package carries a copy of another), and fails the build if two tiers use the same package name.
+- **`jest.config.cjs`** maps every package's bare name to its source the same way.
+
+Two places still need editing:
+
+1. **`tsconfig.json`**: `paths` (TypeScript can't compute these; they're grouped by tier).
+2. **`template.yaml`**: the `External` list of every function that **directly** imports it. Otherwise esbuild bundles a second copy into that function. Packages reached only through another layer package don't need listing.
+
+The architecture tests read each package's tier from its folder (`handlers/__tests__/layer-packages.ts`): anything in `data/` may only be imported by services, and each handler's `SERVICE_LAYERS` must all be in `domain/`. A handler that starts using a new service still adds it to its own `SERVICE_LAYERS`.
