@@ -138,6 +138,14 @@ describe('POST /workspaces/{workspaceId}/spools', () => {
 
     expect(result.statusCode).toBe(400);
   });
+
+  test.each(['null', '"a string"', '42', 'true', '[]'])('returns 400, not 500, for a JSON body that is not an object: %s', async (rawBody) => {
+    const result = await create(undefined, { rawBody });
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Request body must be a JSON object' } });
+    expect(ddbMock.commandCalls(PutCommand)).toHaveLength(0);
+  });
 });
 
 describe('GET /workspaces/{workspaceId}/spools/{spoolId}', () => {
@@ -220,6 +228,14 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
     const result = await update(undefined, { rawBody: '{not-json' });
 
     expect(result.statusCode).toBe(400);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  test.each(['null', '"a string"', '[{"brand":"X"}]'])('returns 400 for a JSON body that is not an object: %s', async (rawBody) => {
+    const result = await update(undefined, { rawBody });
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result).error.message).toBe('Request body must be a JSON object');
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 });

@@ -84,6 +84,14 @@ describe('PATCH /me', () => {
     expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Request body must be valid JSON' } });
   });
 
+  test.each(['null', '"dark"', '7', '[]'])('returns 400, not 500, for a JSON body that is not an object: %s', async (rawBody) => {
+    const result = await patch(undefined, { rawBody });
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Request body must be a JSON object' } });
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
   test('returns 500 with the route message when the update throws', async () => {
     ddbMock.on(UpdateCommand).rejects(new Error('boom'));
 

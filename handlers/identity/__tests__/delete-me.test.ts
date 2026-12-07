@@ -140,3 +140,11 @@ test('returns 400 for a malformed JSON body, before touching anything', async ()
   expect(result.statusCode).toBe(400);
   expect(ddbMock.calls()).toHaveLength(0);
 });
+
+test.each(['null', '"delete"', '[]'])('returns 400, not 500, for a JSON body that is not an object (%s), before touching anything', async (rawBody) => {
+  const result = await handler(identityEvent('DELETE', '/me', { rawBody }));
+
+  expect(result.statusCode).toBe(400);
+  expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Request body must be a JSON object' } });
+  expect(ddbMock.calls()).toHaveLength(0);
+});
