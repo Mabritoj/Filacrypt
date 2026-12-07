@@ -1,12 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
-import {
-  DynamoDBDocumentClient,
-  DeleteCommand,
-  GetCommand,
-  PutCommand,
-  QueryCommand,
-  UpdateCommand,
-} from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, BatchGetCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { handler } from '../index.js';
 import { workspaceEvent, jsonBody, conditionalCheckFailed } from './helpers.js';
 
@@ -30,7 +23,7 @@ describe('GET /workspaces/{workspaceId}/members', () => {
     ddbMock.on(QueryCommand).resolves({
       Items: [{ PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-2', role: 'admin', joinedAt: '2026-01-01T00:00:00.000Z' }],
     });
-    ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolves({ Item: { name: 'Grace', email: 'grace@example.com' } });
+    ddbMock.on(BatchGetCommand).resolves({ Responses: { 'test-table': [{ PK: 'USER#user-2', name: 'Grace', email: 'grace@example.com' }] } });
 
     const result = await handler(workspaceEvent('GET', '/workspaces/ws-1/members', collection));
 

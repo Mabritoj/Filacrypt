@@ -1,6 +1,7 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import {
   DynamoDBDocumentClient,
+  BatchGetCommand,
   BatchWriteCommand,
   TransactWriteCommand,
   DeleteCommand,
@@ -216,4 +217,84 @@ test('transactionCancellationCodes lists per-operation codes', () => {
 
   expect(transactionCancellationCodes(err)).toEqual(['None', 'ConditionalCheckFailed', undefined]);
   expect(transactionCancellationCodes(new Error('x'))).toEqual([]);
+});
+
+describe('batchGet', () => {
+  const keys = (n: number) => Array.from({ length: n }, (_, i) => ({ PK: `USER#${i}`, SK: 'PROFILE' }));
+  const found = (items: Record<string, unknown>[]) => ({ Responses: { 'test-table': items } });
+
+  test('reads up to 100 keys per call, with the table name and projection, and returns every item', async () => {
+    ddbMock.on(BatchGetCommand).callsFake((input) =>
+      found(input.RequestItems['test-table'].Keys.map((key: { PK: string }) => ({ PK: key.PK, name: key.PK }))),
+    );
+
+    const items = await table.batchGet(keys(101), { ProjectionExpression: 'PK, #n', ExpressionAttributeNames: { '#n': 'name' } });
+
+    const calls = ddbMock.commandCalls(BatchGetCommand);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].args[0].input.RequestItems!['test-table']).toEqual({
+      Keys: keys(100),
+      ProjectionExpression: 'PK, #n',
+      ExpressionAttributeNames: { '#n': 'name' },
+    });
+    expect(calls[1].args[0].input.RequestItems!['test-table'].Keys).toEqual([{ PK: 'USER#100', SK: 'PROFILE' }]);
+    expect(items).toHaveLength(101);
+  });
+
+  test('sends each key once -- DynamoDB rejects a batch with duplicate keys', async () => {
+    ddbMock.on(BatchGetCommand).resolves(found([]));
+
+    await table.batchGet([...keys(2), ...keys(2), { PK: 'USER#0', SK: 'PROFILE', extra: 'x' } as never]);
+
+    expect(ddbMock.commandCalls(BatchGetCommand)[0].args[0].input.RequestItems!['test-table'].Keys).toEqual(keys(2));
+  });
+
+  test('a missing key is simply absent from the result', async () => {
+    ddbMock.on(BatchGetCommand).resolves(found([{ PK: 'USER#0' }]));
+
+    await expect(table.batchGet(keys(2))).resolves.toEqual([{ PK: 'USER#0' }]);
+  });
+
+  test('does nothing for no keys', async () => {
+    await expect(table.batchGet([])).resolves.toEqual([]);
+    expect(ddbMock.commandCalls(BatchGetCommand)).toHaveLength(0);
+  });
+
+  describe('unprocessed keys', () => {
+    const UNPROCESSED = { Responses: { 'test-table': [] }, UnprocessedKeys: { 'test-table': { Keys: [{ PK: 'USER#0', SK: 'PROFILE' }] } } };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.spyOn(Math, 'random').mockReturnValue(1);
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    });
+
+    test('are retried after a backoff, and their items collected', async () => {
+      ddbMock.on(BatchGetCommand).resolvesOnce(UNPROCESSED).resolves(found([{ PK: 'USER#0' }]));
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+
+      const pending = table.batchGet(keys(1));
+      await jest.runAllTimersAsync();
+
+      await expect(pending).resolves.toEqual([{ PK: 'USER#0' }]);
+      expect(setTimeoutSpy.mock.calls.map(([, ms]) => ms)).toEqual([50]);
+      expect(ddbMock.commandCalls(BatchGetCommand)[1].args[0].input.RequestItems!['test-table'].Keys).toEqual(keys(1));
+    });
+
+    test('throw after 5 attempts rather than returning a silently partial result', async () => {
+      ddbMock.on(BatchGetCommand).resolves(UNPROCESSED);
+
+      const pending = table.batchGet(keys(1)).then(
+        () => 'resolved',
+        (err: Error) => err.message,
+      );
+      await jest.runAllTimersAsync();
+
+      await expect(pending).resolves.toMatch(/batchGet: 1 key\(s\) still unprocessed after 5 retries/);
+      expect(ddbMock.commandCalls(BatchGetCommand)).toHaveLength(5);
+    });
+  });
 });

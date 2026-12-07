@@ -72,6 +72,23 @@ export function isRemovable(target: Member | null): boolean {
 }
 
 const memberKey = (workspaceId: string, userId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `MEMBER#${userId}` });
+const profileKey = (userId: string) => ({ PK: `USER#${userId}`, SK: 'PROFILE' });
+
+/** A MEMBER# item joined with its user's profile (which may be missing). */
+function toWorkspaceMember(
+  userId: string,
+  item: Record<string, unknown>,
+  profile: Record<string, unknown> | undefined,
+): WorkspaceMember {
+  return {
+    userId,
+    name: (profile?.name as string) ?? 'Unknown user',
+    email: (profile?.email as string) ?? '',
+    role: item.role as Role,
+    filamentPermissions: item.filamentPermissions as FilamentPermissions | undefined,
+    joinedAt: item.joinedAt as string,
+  };
+}
 
 const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
 
@@ -111,7 +128,17 @@ export class MemberService {
       ExpressionAttributeValues: { ':pk': `WORKSPACE#${workspaceId}`, ':skPrefix': 'MEMBER#' },
     });
 
-    return Promise.all(items.map((item) => this.hydrateMember((item.SK as string).replace('MEMBER#', ''), item)));
+    if (items.length === 0) return [];
+
+    // One BatchGetItem per 100 members instead of a GetItem per member.
+    const userIds = items.map((item) => (item.SK as string).replace('MEMBER#', ''));
+    const profiles = await this.table.batchGet(
+      userIds.map((userId) => profileKey(userId)),
+      { ProjectionExpression: 'PK, #name, email', ExpressionAttributeNames: { '#name': 'name' } },
+    );
+    const profileByPk = new Map(profiles.map((profile) => [profile.PK as string, profile]));
+
+    return items.map((item, i) => toWorkspaceMember(userIds[i], item, profileByPk.get(profileKey(userIds[i]).PK)));
   }
 
   /** The ids of every workspace the user belongs to (GSI1: USER#id -> WORKSPACE#id). */
@@ -313,20 +340,13 @@ export class MemberService {
   }
 
   /**
-   * Joins a raw MEMBER# item (from a Query, or the ALL_NEW result of an
-   * Update) with its USER# profile for the name/email fields, so a write can
+   * Joins one MEMBER# item (the ALL_NEW result of an Update, or a read) with
+   * its USER# profile for the name/email fields, so a write can
    * return the updated member directly instead of re-querying the roster
    * (an eventually-consistent Query that can race the write itself).
    */
   private async hydrateMember(userId: string, item: Record<string, unknown>): Promise<WorkspaceMember> {
-    const profile = await this.table.get({ Key: { PK: `USER#${userId}`, SK: 'PROFILE' } });
-    return {
-      userId,
-      name: (profile?.name as string) ?? 'Unknown user',
-      email: (profile?.email as string) ?? '',
-      role: item.role as Role,
-      filamentPermissions: item.filamentPermissions as FilamentPermissions | undefined,
-      joinedAt: item.joinedAt as string,
-    };
+    const profile = await this.table.get({ Key: profileKey(userId) });
+    return toWorkspaceMember(userId, item, profile);
   }
 }

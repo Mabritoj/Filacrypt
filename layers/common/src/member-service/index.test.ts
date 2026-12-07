@@ -1,5 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
-import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, BatchGetCommand, GetCommand, PutCommand, QueryCommand, DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
 import { MemberService, hasFilamentPermission, isOwnerOrAdmin, isRemovable, type Member } from './index.js';
 
@@ -16,7 +16,7 @@ describe('listMembers', () => {
         { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1', role: 'owner', joinedAt: '2026-01-01T00:00:00.000Z' },
       ],
     });
-    ddbMock.on(GetCommand).resolves({ Item: { name: 'Ada', email: 'ada@example.com' } });
+    ddbMock.on(BatchGetCommand).resolves({ Responses: { [config.tableName]: [{ PK: 'USER#user-1', name: 'Ada', email: 'ada@example.com' }] } });
 
     await expect(service.listMembers('ws-1')).resolves.toEqual([
       {
@@ -41,11 +41,44 @@ describe('listMembers', () => {
     ddbMock.on(QueryCommand).resolves({
       Items: [{ PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1', role: 'member', joinedAt: '2026-01-01T00:00:00.000Z' }],
     });
-    ddbMock.on(GetCommand).resolves({ Item: undefined });
+    ddbMock.on(BatchGetCommand).resolves({ Responses: { [config.tableName]: [] } });
 
     const [member] = await service.listMembers('ws-1');
     expect(member.name).toBe('Unknown user');
     expect(member.email).toBe('');
+  });
+
+  test('reads every member profile in one batch, not one read per member, keeping roster order', async () => {
+    const members = ['u1', 'u2', 'u3'];
+    ddbMock.on(QueryCommand).resolves({
+      Items: members.map((id) => ({ PK: 'WORKSPACE#ws-1', SK: `MEMBER#${id}`, role: 'member', joinedAt: 't' })),
+    });
+    // Batch results come back in any order.
+    ddbMock.on(BatchGetCommand).resolves({
+      Responses: { [config.tableName]: [...members].reverse().map((id) => ({ PK: `USER#${id}`, name: id.toUpperCase(), email: `${id}@x` })) },
+    });
+
+    const result = await service.listMembers('ws-1');
+
+    expect(result.map((m) => [m.userId, m.name, m.email])).toEqual([
+      ['u1', 'U1', 'u1@x'],
+      ['u2', 'U2', 'u2@x'],
+      ['u3', 'U3', 'u3@x'],
+    ]);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+    expect(ddbMock.commandCalls(BatchGetCommand)).toHaveLength(1);
+    expect(ddbMock.commandCalls(BatchGetCommand)[0].args[0].input.RequestItems![config.tableName]).toEqual({
+      Keys: members.map((id) => ({ PK: `USER#${id}`, SK: 'PROFILE' })),
+      ProjectionExpression: 'PK, #name, email',
+      ExpressionAttributeNames: { '#name': 'name' },
+    });
+  });
+
+  test('an empty workspace needs no profile reads', async () => {
+    ddbMock.on(QueryCommand).resolves({ Items: [] });
+
+    await expect(service.listMembers('ws-1')).resolves.toEqual([]);
+    expect(ddbMock.commandCalls(BatchGetCommand)).toHaveLength(0);
   });
 });
 
