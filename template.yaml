@@ -465,7 +465,7 @@ Resources:
           COGNITO_USER_POOL_ID: !GetAtt CognitoStack.Outputs.UserPoolId
           COGNITO_CLIENT_ID: !GetAtt CognitoStack.Outputs.UserPoolClientId
           # No BEDROCK_MODEL_ID here -- the model is hardcoded in
-          # layers/common/src/assistant-service/index.ts. See the comment on ChatFunction's IAM
+          # layers/common/src/domain/assistant-service/index.ts. See the comment on ChatFunction's IAM
           # policy below for why an env var isn't good enough here.
       Policies:
         - DynamoDBReadPolicy:

@@ -5,6 +5,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { packagesIn } from '../../__tests__/layer-packages.js';
 
 const ROOT = path.join(__dirname, '..');
 const ORCHESTRATORS = path.join(ROOT, 'orchestrators');
@@ -13,8 +14,8 @@ const ORCHESTRATORS = path.join(ROOT, 'orchestrators');
 const importOf = (module: string) =>
   new RegExp(String.raw`(?:from\s+|import\s*\(?\s*|require\(\s*)['"]${module}['"]`);
 
-const dataLayerPattern = importOf('(?:/opt/nodejs/)?(?:data-layer|user-directory|assistant-model)');
-const servicePattern = importOf('[a-z0-9-]+-service');
+const dataLayerPattern = importOf(`(?:/opt/nodejs/)?(?:${packagesIn('data').join('|')})`);
+const servicePattern = importOf(`(?:${packagesIn('domain').join('|')})`);
 // `import type` from aws-lambda is types only and allowed.
 const sdkPattern = importOf('@(?:aws-sdk|anthropic-ai)/[^\'"]+');
 
