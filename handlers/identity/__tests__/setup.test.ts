@@ -117,6 +117,30 @@ describe('a new user', () => {
     expect(jsonBody(result)).toEqual({ user: { ...userJson(), name: 'Someone Else', username: 'someone' }, workspaceIds: ['ws-2'] });
   });
 
+  test('after a lost race, re-reads the winner with a consistent read, so it is never missed', async () => {
+    ddbMock.on(TransactWriteCommand).rejects(cancelled('ConditionalCheckFailed', 'None', 'None', 'None'));
+    const winner = profileItem('user-1', { name: 'Someone Else', username: 'someone' });
+    // An eventually consistent read can still miss the item the winner just wrote.
+    ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolves({});
+    ddbMock.on(GetCommand, { Key: PROFILE_KEY, ConsistentRead: true }).resolves({ Item: winner });
+    ddbMock.on(QueryCommand, MEMBERSHIPS_BY_USER).resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-2' }] });
+
+    const result = await setup({ name: 'Jonathan', username: 'jmabrito' });
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result).user).toMatchObject({ name: 'Someone Else', username: 'someone' });
+  });
+
+  test('never answers 200 with an empty body after a lost race', async () => {
+    ddbMock.on(TransactWriteCommand).rejects(cancelled('ConditionalCheckFailed', 'None', 'None', 'None'));
+    ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolves({});
+
+    const result = await setup({ name: 'Jonathan', username: 'jmabrito' });
+
+    expect(result.statusCode).toBe(500);
+    expect(jsonBody(result)).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Failed to set up user' } });
+  });
+
   test('treats a lost race on the username reservation as username taken', async () => {
     ddbMock.on(TransactWriteCommand).rejects(cancelled('None', 'None', 'None', 'ConditionalCheckFailed'));
 
