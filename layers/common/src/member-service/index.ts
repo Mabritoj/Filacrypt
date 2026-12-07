@@ -1,11 +1,16 @@
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { createLogger } from 'logger';
-import type { Role, FilamentPermissions } from 'workspace-auth';
-
 const logger = createLogger('member-service');
 
-export type { Role, FilamentPermissions };
+export type Role = 'owner' | 'admin' | 'member';
+
+export interface FilamentPermissions {
+  create: boolean;
+  read: boolean;
+  update: boolean;
+  delete: boolean;
+}
 
 /** A caller's own membership: what authorization decisions need. */
 export interface Member {
@@ -47,6 +52,25 @@ const DEFAULT_FILAMENT_PERMISSIONS: FilamentPermissions = {
   delete: false,
 };
 
+/**
+ * Access rules, as pure functions of a membership so the authorizer (per
+ * route) and chat (per request) apply the same rule. Owner and admin have
+ * implicit full filament access, per the design spec's Roles section; only a
+ * `member` is checked against the granted flag.
+ */
+export function isOwnerOrAdmin(member: Member): boolean {
+  return member.role === 'owner' || member.role === 'admin';
+}
+
+export function hasFilamentPermission(member: Member, action: keyof FilamentPermissions): boolean {
+  return isOwnerOrAdmin(member) || member.filamentPermissions?.[action] === true;
+}
+
+/** Anyone but the owner can be removed from a workspace (by an owner or admin). */
+export function isRemovable(target: Member | null): boolean {
+  return target?.role !== 'owner';
+}
+
 const memberKey = (workspaceId: string, userId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `MEMBER#${userId}` });
 
 const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
@@ -66,8 +90,7 @@ export class MemberService {
 
   /**
    * Throws a 403 unless the user may perform `action` on this workspace's
-   * filament. Owner and admin have implicit full access (the design spec's
-   * Roles section); only a `member` is checked against the granted flag.
+   * filament (see hasFilamentPermission).
    */
   async assertFilamentPermission(
     userId: string,
@@ -76,8 +99,7 @@ export class MemberService {
   ): Promise<Member> {
     const member = await this.getMember(userId, workspaceId);
     if (!member) throw httpError(403, 'FORBIDDEN', 'Not a member of this workspace');
-    if (member.role === 'owner' || member.role === 'admin') return member;
-    if (!member.filamentPermissions?.[action]) {
+    if (!hasFilamentPermission(member, action)) {
       throw httpError(403, 'FORBIDDEN', `Missing filament:${action} permission in this workspace`);
     }
     return member;

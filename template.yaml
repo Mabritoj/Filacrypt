@@ -425,6 +425,10 @@ Resources:
           - logger
           - env-config
           - workspace-auth
+          - domain-errors
+          - dynamo-utils
+          - data-layer
+          - member-service
 
   PermissionAuthorizerInvokePermission:
     Type: AWS::Lambda::Permission

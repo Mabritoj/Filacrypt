@@ -1,0 +1,215 @@
+/**
+ * The authorizer, driven through `handler` against mocked DynamoDB: every
+ * route's rule for every kind of caller, and the token / event / error paths.
+ */
+import { mockClient } from 'aws-sdk-client-mock';
+import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { verifyBearerToken, UnauthorizedError } from 'workspace-auth';
+
+jest.mock('workspace-auth', () => ({
+  ...jest.requireActual('workspace-auth'),
+  verifyBearerToken: jest.fn(),
+}));
+
+import { handler } from '../index.js';
+import { ROUTE_REQUIREMENTS } from '../util/routeRequirements.js';
+import { logger } from '../util/logger.js';
+
+const ddbMock = mockClient(DynamoDBDocumentClient);
+const mockVerify = verifyBearerToken as jest.Mock;
+
+const NONE = { create: false, read: false, update: false, delete: false };
+const memberKey = (userId: string) => ({ Key: { PK: 'WORKSPACE#ws-1', SK: `MEMBER#${userId}` } });
+
+/** Stores the caller's membership (undefined = not a member) and, optionally, a removal target's. */
+function given(caller: Record<string, unknown> | undefined, target?: Record<string, unknown>) {
+  ddbMock.on(GetCommand, memberKey('caller')).resolves({ Item: caller && { ...memberKey('caller').Key, ...caller } });
+  ddbMock.on(GetCommand, memberKey('target')).resolves({ Item: target && { ...memberKey('target').Key, ...target } });
+}
+
+function event(routeKey: string, pathParameters: Record<string, string> = { workspaceId: 'ws-1', userId: 'target' }, headers: Record<string, string> = { authorization: 'Bearer good' }) {
+  return { routeKey, pathParameters, headers };
+}
+
+const ALLOW = (role: string) => ({ isAuthorized: true, context: { userId: 'caller', role } });
+const DENY = { isAuthorized: false };
+
+beforeEach(() => {
+  jest.restoreAllMocks();
+  ddbMock.reset();
+  ddbMock.on(GetCommand).resolves({});
+  mockVerify.mockReset();
+  mockVerify.mockResolvedValue('caller');
+});
+
+describe('decision matrix', () => {
+  // Callers: owner, admin, a member with every filament flag, a member with none, a non-member.
+  const OWNER = { role: 'owner' };
+  const ADMIN = { role: 'admin' };
+  const FULL_MEMBER = { role: 'member', filamentPermissions: { create: true, read: true, update: true, delete: true } };
+  const BARE_MEMBER = { role: 'member', filamentPermissions: NONE };
+
+  // [routeKey, owner, admin, member with all flags, member with none]; a non-member is always denied.
+  const MATRIX: [string, boolean, boolean, boolean, boolean][] = [
+    ['GET /workspaces/{workspaceId}', true, true, true, true],
+    ['PATCH /workspaces/{workspaceId}', true, true, false, false],
+    ['GET /workspaces/{workspaceId}/spools', true, true, true, false],
+    ['POST /workspaces/{workspaceId}/spools', true, true, true, false],
+    ['GET /workspaces/{workspaceId}/spools/{spoolId}', true, true, true, false],
+    ['PATCH /workspaces/{workspaceId}/spools/{spoolId}', true, true, true, false],
+    ['DELETE /workspaces/{workspaceId}/spools/{spoolId}', true, true, true, false],
+    ['GET /workspaces/{workspaceId}/spools/{spoolId}/usage', true, true, true, false],
+    ['GET /workspaces/{workspaceId}/members', true, true, true, true],
+    ['POST /workspaces/{workspaceId}/members', true, true, false, false],
+    ['PATCH /workspaces/{workspaceId}/members/{userId}/role', true, false, false, false],
+    ['PATCH /workspaces/{workspaceId}/members/{userId}/permissions', true, true, false, false],
+    ['DELETE /workspaces/{workspaceId}/members/{userId}', true, true, false, false],
+  ];
+
+  test('covers every route in the table', () => {
+    expect(MATRIX.map(([routeKey]) => routeKey).sort()).toEqual(Object.keys(ROUTE_REQUIREMENTS).sort());
+  });
+
+  describe.each(MATRIX)('%s', (routeKey, owner, admin, full, bare) => {
+    test.each([
+      ['owner', OWNER, owner],
+      ['admin', ADMIN, admin],
+      ['member with every flag', FULL_MEMBER, full],
+      ['member with no flags', BARE_MEMBER, bare],
+    ] as const)('%s', async (_who, caller, allowed) => {
+      given(caller, { role: 'member' });
+
+      await expect(handler(event(routeKey))).resolves.toEqual(allowed ? ALLOW(caller.role) : DENY);
+    });
+
+    test('non-member is denied', async () => {
+      given(undefined, { role: 'member' });
+
+      await expect(handler(event(routeKey))).resolves.toEqual(DENY);
+    });
+  });
+});
+
+describe('filament routes check the specific action', () => {
+  test.each([
+    ['GET /workspaces/{workspaceId}/spools', 'read'],
+    ['POST /workspaces/{workspaceId}/spools', 'create'],
+    ['PATCH /workspaces/{workspaceId}/spools/{spoolId}', 'update'],
+    ['DELETE /workspaces/{workspaceId}/spools/{spoolId}', 'delete'],
+    ['GET /workspaces/{workspaceId}/spools/{spoolId}/usage', 'read'],
+  ])('%s needs filament:%s and nothing else', async (routeKey, action) => {
+    given({ role: 'member', filamentPermissions: { ...NONE, [action]: true } });
+    await expect(handler(event(routeKey))).resolves.toEqual(ALLOW('member'));
+
+    const allOthers = { create: true, read: true, update: true, delete: true, [action]: false };
+    given({ role: 'member', filamentPermissions: allOthers });
+    await expect(handler(event(routeKey))).resolves.toEqual(DENY);
+  });
+
+  test('a member without a filamentPermissions field is denied', async () => {
+    given({ role: 'member' });
+
+    await expect(handler(event('GET /workspaces/{workspaceId}/spools'))).resolves.toEqual(DENY);
+  });
+});
+
+describe('removing a member', () => {
+  const REMOVE = 'DELETE /workspaces/{workspaceId}/members/{userId}';
+
+  test('nobody can remove the owner, not even an admin', async () => {
+    given({ role: 'admin' }, { role: 'owner' });
+
+    await expect(handler(event(REMOVE))).resolves.toEqual(DENY);
+    expect(ddbMock.commandCalls(GetCommand).map((c) => c.args[0].input.Key)).toEqual([memberKey('caller').Key, memberKey('target').Key]);
+  });
+
+  test('an admin can remove another admin', async () => {
+    given({ role: 'admin' }, { role: 'admin' });
+
+    await expect(handler(event(REMOVE))).resolves.toEqual(ALLOW('admin'));
+  });
+
+  test('a target who is not a member is let through (the handler then 404s)', async () => {
+    given({ role: 'owner' }, undefined);
+
+    await expect(handler(event(REMOVE))).resolves.toEqual(ALLOW('owner'));
+  });
+
+  test('the owner cannot remove themselves', async () => {
+    given({ role: 'owner' });
+
+    await expect(handler(event(REMOVE, { workspaceId: 'ws-1', userId: 'caller' }))).resolves.toEqual(DENY);
+  });
+
+  test('denied without a userId path parameter, before reading a target', async () => {
+    given({ role: 'owner' });
+
+    await expect(handler(event(REMOVE, { workspaceId: 'ws-1' }))).resolves.toEqual(DENY);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(1);
+  });
+
+  test('a plain member is denied before the target is read', async () => {
+    given({ role: 'member', filamentPermissions: NONE }, { role: 'member' });
+
+    await expect(handler(event(REMOVE))).resolves.toEqual(DENY);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(1);
+  });
+});
+
+describe('before any membership read', () => {
+  test('a token that does not verify is denied', async () => {
+    mockVerify.mockRejectedValue(new UnauthorizedError('Invalid token'));
+
+    await expect(handler(event('GET /workspaces/{workspaceId}'))).resolves.toEqual(DENY);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+  });
+
+  test('a missing workspaceId is denied', async () => {
+    await expect(handler(event('GET /workspaces/{workspaceId}', {}))).resolves.toEqual(DENY);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+  });
+
+  test('an unknown routeKey is denied', async () => {
+    await expect(handler(event('GET /nonexistent/{id}', { workspaceId: 'ws-1' }))).resolves.toEqual(DENY);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+  });
+
+  test('the Authorization header is read in either case', async () => {
+    given({ role: 'owner' });
+
+    await handler(event('GET /workspaces/{workspaceId}', undefined, { Authorization: 'Bearer upper' }));
+    await handler(event('GET /workspaces/{workspaceId}', undefined, { authorization: 'Bearer lower' }));
+
+    expect(mockVerify.mock.calls).toEqual([['Bearer upper'], ['Bearer lower']]);
+  });
+
+  test('reads the caller membership in the path workspace', async () => {
+    given({ role: 'owner' });
+
+    await handler(event('GET /workspaces/{workspaceId}'));
+
+    expect(ddbMock.commandCalls(GetCommand)[0].args[0].input).toMatchObject(memberKey('caller'));
+  });
+});
+
+describe('unexpected errors', () => {
+  test('a DynamoDB failure is logged with a correlation ID and re-thrown (API Gateway answers 500)', async () => {
+    ddbMock.on(GetCommand).rejects(Object.assign(new Error('Rate exceeded'), { name: 'ThrottlingException' }));
+    const error = jest.spyOn(logger, 'error');
+
+    await expect(handler(event('GET /workspaces/{workspaceId}', undefined, { authorization: 'Bearer good', 'x-correlation-id': 'corr-9' }))).rejects.toThrow('Rate exceeded');
+
+    expect(error).toHaveBeenCalledWith('Authorizer failed', {
+      correlationId: 'corr-9',
+      routeKey: 'GET /workspaces/{workspaceId}',
+      errorName: 'ThrottlingException',
+      errorMessage: 'Rate exceeded',
+    });
+  });
+
+  test('a token-verifier failure that is not an UnauthorizedError is re-thrown, not denied', async () => {
+    mockVerify.mockRejectedValue(new Error('JWKS unreachable'));
+
+    await expect(handler(event('GET /workspaces/{workspaceId}'))).rejects.toThrow('JWKS unreachable');
+  });
+});

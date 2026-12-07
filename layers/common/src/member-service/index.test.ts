@@ -1,7 +1,7 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
-import { MemberService } from './index.js';
+import { MemberService, hasFilamentPermission, isOwnerOrAdmin, isRemovable, type Member } from './index.js';
 
 const service = new MemberService();
 
@@ -327,5 +327,32 @@ describe('assertFilamentPermission', () => {
     await expect(service.assertFilamentPermission('user-1', 'ws-1', 'read')).rejects.toEqual(
       forbidden('Not a member of this workspace'),
     );
+  });
+});
+
+describe('access rules', () => {
+  const NONE = { create: false, read: false, update: false, delete: false };
+  const owner: Member = { role: 'owner' };
+  const admin: Member = { role: 'admin' };
+  const member = (granted: Partial<typeof NONE> = {}): Member => ({ role: 'member', filamentPermissions: { ...NONE, ...granted } });
+
+  test('isOwnerOrAdmin', () => {
+    expect([owner, admin, member()].map(isOwnerOrAdmin)).toEqual([true, true, false]);
+  });
+
+  test.each(['create', 'read', 'update', 'delete'] as const)('hasFilamentPermission(%s): owner/admin implicit, member only when granted', (action) => {
+    expect(hasFilamentPermission(owner, action)).toBe(true);
+    expect(hasFilamentPermission(admin, action)).toBe(true);
+    expect(hasFilamentPermission(member({ [action]: true }), action)).toBe(true);
+    expect(hasFilamentPermission(member(), action)).toBe(false);
+    expect(hasFilamentPermission({ role: 'member' }, action)).toBe(false);
+  });
+
+  test('hasFilamentPermission checks only the requested action', () => {
+    expect(hasFilamentPermission(member({ read: true }), 'delete')).toBe(false);
+  });
+
+  test('isRemovable: everyone but the owner, including a non-member', () => {
+    expect([owner, admin, member(), null].map(isRemovable)).toEqual([false, true, true, true]);
   });
 });
