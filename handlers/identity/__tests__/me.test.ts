@@ -1,7 +1,7 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { handler } from '../index.js';
-import { identityEvent, jsonBody, profileItem, userJson, PREFERENCES, MEMBERSHIPS_BY_USER, MEMBERS_OF_WORKSPACE } from './helpers.js';
+import { identityEvent, jsonBody, profileItem, userJson, callTimeline, PREFERENCES, MEMBERSHIPS_BY_USER, MEMBERS_OF_WORKSPACE } from './helpers.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 
@@ -13,6 +13,18 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('GET /me', () => {
+  test('reads the profile and the workspace list in parallel', async () => {
+    const timeline = callTimeline();
+    ddbMock.on(GetCommand).callsFake(timeline.timed('profile', () => ({ Item: profileItem() }), true));
+    ddbMock.on(QueryCommand).callsFake(timeline.timed('workspaces', () => ({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] })));
+
+    const result = await handler(identityEvent('GET', '/me'));
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result)).toEqual({ user: userJson(), workspaceIds: ['ws-1'] });
+    expect(timeline.startedBefore('workspaces', 'profile')).toBe(1);
+  });
+
   test('returns the profile and workspace ids for a known user', async () => {
     ddbMock.on(GetCommand).resolves({ Item: profileItem() });
     ddbMock.on(QueryCommand, MEMBERSHIPS_BY_USER).resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] });
@@ -26,6 +38,7 @@ describe('GET /me', () => {
 
   test('returns 404 when the user has not been provisioned yet', async () => {
     ddbMock.on(GetCommand).resolves({});
+    ddbMock.on(QueryCommand).resolves({ Items: [] });
 
     const result = await handler(identityEvent('GET', '/me'));
 

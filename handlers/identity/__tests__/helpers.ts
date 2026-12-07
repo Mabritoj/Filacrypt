@@ -59,3 +59,22 @@ export const userJson = (userId = 'user-1') => ({
 /** Query matchers, by the index / key condition each read uses. */
 export const MEMBERSHIPS_BY_USER = { IndexName: 'GSI1' };
 export const MEMBERS_OF_WORKSPACE = { KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)' };
+
+/**
+ * Records when mocked DynamoDB calls start and finish, to prove which ones
+ * overlap. `slow` calls take a few ms, so a call that starts before a slow one
+ * finishes really did run in parallel with it.
+ */
+export function callTimeline() {
+  const events: string[] = [];
+  const timed = (name: string, result: () => unknown, slow = false) => async () => {
+    events.push(`${name}:start`);
+    if (slow) await new Promise((resolve) => setTimeout(resolve, 5));
+    events.push(`${name}:end`);
+    return result();
+  };
+  /** How many calls named `name` had started before the first call named `before` ended. */
+  const startedBefore = (name: string, before: string) =>
+    events.slice(0, events.indexOf(`${before}:end`)).filter((event) => event === `${name}:start`).length;
+  return { events, timed, startedBefore };
+}

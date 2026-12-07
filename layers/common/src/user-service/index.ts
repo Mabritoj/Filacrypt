@@ -186,12 +186,15 @@ export class UserService {
    * GSI2 (the email index invite-by-email relies on) is only written at
    * sign-up, so users provisioned before that feature have none. Sign-up is
    * hit on every app load, so it self-heals here instead of in a migration.
+   * Does nothing for a user with no profile yet, so it is safe to run before
+   * knowing whether the user exists.
    */
   async ensureEmailIndex(userId: string, email: string, correlationId?: string): Promise<void> {
     const expectedGsi2Pk = `EMAIL#${email.toLowerCase()}`;
 
     const item = await this.table.get({ Key: profileKey(userId) });
-    if (item?.GSI2PK === expectedGsi2Pk && item?.GSI2SK === 'PROFILE') return;
+    if (!item) return;
+    if (item.GSI2PK === expectedGsi2Pk && item.GSI2SK === 'PROFILE') return;
 
     logger.info('Backfilling missing/stale GSI2 email index for existing user', { userId, correlationId });
     await this.table.update({
