@@ -5,6 +5,7 @@ import {
   DeleteCommand,
   GetCommand,
   PutCommand,
+  QueryCommand,
   TransactWriteCommand,
   UpdateCommand,
   type DeleteCommandInput,
@@ -15,7 +16,6 @@ import {
   type UpdateCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
-import { queryAll } from 'dynamo-utils';
 
 type Item = Record<string, unknown>;
 type WithoutTable<T> = Omit<T, 'TableName'>;
@@ -85,6 +85,21 @@ function getClient(): DynamoDBDocumentClient {
   return client;
 }
 
+/**
+ * Runs a Query to exhaustion. DynamoDB returns at most 1MB per call and signals
+ * more data with LastEvaluatedKey; ignoring it silently truncates the result.
+ */
+async function queryAll(input: QueryCommandInput): Promise<Item[]> {
+  const items: Item[] = [];
+  let cursor: Record<string, unknown> | undefined;
+  do {
+    const result = await getClient().send(new QueryCommand({ ...input, ExclusiveStartKey: cursor }));
+    items.push(...(result.Items ?? []));
+    cursor = result.LastEvaluatedKey;
+  } while (cursor);
+  return items;
+}
+
 function createTable(tableName: string): Table {
   return {
     async get(params) {
@@ -102,7 +117,7 @@ function createTable(tableName: string): Table {
       await getClient().send(new DeleteCommand({ ...params, TableName: tableName }));
     },
     query(params) {
-      return queryAll(getClient(), { ...params, TableName: tableName });
+      return queryAll({ ...params, TableName: tableName });
     },
     async transactWrite(operations) {
       const TransactItems = operations.map((operation) =>

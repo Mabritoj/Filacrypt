@@ -15,7 +15,6 @@ build-CommonLayer:
 	cp src/workspace-auth/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/workspace-auth/package.json"
 	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/dynamo-utils"
 	npx esbuild src/dynamo-utils/index.ts --bundle --platform=node --format=esm \
-	  --banner:js='import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);' \
 	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/dynamo-utils/index.js"
 	cp src/dynamo-utils/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/dynamo-utils/package.json"
 	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/http-responses"
@@ -33,7 +32,6 @@ build-CommonLayer:
 	mkdir -p "$(ARTIFACTS_DIR)/nodejs/node_modules/data-layer"
 	npx esbuild src/data-layer/index.ts --bundle --platform=node --format=esm \
 	  --external:env-config \
-	  --external:dynamo-utils \
 	  --banner:js='import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);' \
 	  --outfile="$(ARTIFACTS_DIR)/nodejs/node_modules/data-layer/index.js"
 	cp src/data-layer/package.json "$(ARTIFACTS_DIR)/nodejs/node_modules/data-layer/package.json"

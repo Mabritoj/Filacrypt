@@ -59,6 +59,25 @@ test('query follows LastEvaluatedKey to exhaustion', async () => {
   expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.TableName).toBe('test-table');
 });
 
+test('query passes the previous LastEvaluatedKey as ExclusiveStartKey, none on the first page', async () => {
+  ddbMock
+    .on(QueryCommand)
+    .resolvesOnce({ Items: [], LastEvaluatedKey: { PK: 'p', SK: 's1' } })
+    .resolvesOnce({ Items: [], LastEvaluatedKey: { PK: 'p', SK: 's2' } })
+    .resolves({ Items: [] });
+
+  await table.query({ KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': 'X' } });
+
+  const starts = ddbMock.commandCalls(QueryCommand).map((call) => call.args[0].input.ExclusiveStartKey);
+  expect(starts).toEqual([undefined, { PK: 'p', SK: 's1' }, { PK: 'p', SK: 's2' }]);
+});
+
+test('query returns an empty array when a page has no Items', async () => {
+  ddbMock.on(QueryCommand).resolves({ Items: undefined });
+
+  await expect(table.query({ KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': 'X' } })).resolves.toEqual([]);
+});
+
 test('isConditionalCheckFailed recognises only the conditional-check error', () => {
   expect(isConditionalCheckFailed(Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' }))).toBe(true);
   expect(isConditionalCheckFailed(new Error('x'))).toBe(false);
