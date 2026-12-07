@@ -16,7 +16,7 @@ const userService = new UserService();
  * 2. Otherwise validate the name and username, and check the username is free (409).
  * 3. Provision the account in one transaction and answer 201 from what it
  *    wrote. Losing a race against a concurrent sign-up of the same user
- *    returns the winner (200).
+ *    returns the winner (200), read consistently.
  */
 export async function handleSetupUser(
   correlationId: string,
@@ -37,7 +37,10 @@ export async function handleSetupUser(
 
   const outcome = await userService.provisionUser({ userId, email, emailVerified, ...input }, correlationId);
   if (outcome.status === 'alreadyProvisioned') {
-    const winner = await accountService.getUserAndWorkspaces(userId);
+    // The winning request's profile was committed moments ago: only a
+    // consistent read is guaranteed to see it.
+    const winner = await accountService.getUserAndWorkspaces(userId, { consistentProfile: true });
+    if (!winner) throw new Error('Lost the sign-up race, but the winning profile is not readable');
     return success(200, winner, correlationId);
   }
 

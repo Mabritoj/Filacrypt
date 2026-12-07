@@ -111,9 +111,12 @@ export class UserService {
     this.directory = directory ?? { deleteUser: deleteDirectoryUser };
   }
 
-  /** Null until the user has completed sign-up. */
-  async getProfile(userId: string): Promise<UserProfile | null> {
-    const item = await this.table.get({ Key: profileKey(userId) });
+  /**
+   * Null until the user has completed sign-up. `consistent` forces a strongly
+   * consistent read, for when the profile may have been written moments ago.
+   */
+  async getProfile(userId: string, { consistent = false }: { consistent?: boolean } = {}): Promise<UserProfile | null> {
+    const item = await this.table.get({ Key: profileKey(userId), ...(consistent ? { ConsistentRead: true } : {}) });
     return item ? toUserProfile(item) : null;
   }
 

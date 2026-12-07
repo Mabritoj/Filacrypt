@@ -47,9 +47,17 @@ export class AccountService {
     this.users = userService ?? new UserService();
   }
 
-  /** The profile plus every workspace the user belongs to; null until sign-up is complete. */
-  async getUserAndWorkspaces(userId: string): Promise<UserAndWorkspaces | null> {
-    const user = await this.users.getProfile(userId);
+  /**
+   * The profile plus every workspace the user belongs to; null until sign-up
+   * is complete. `consistentProfile` reads the profile strongly consistently
+   * (the workspace list comes from GSI1, which can only be read eventually
+   * consistently).
+   */
+  async getUserAndWorkspaces(
+    userId: string,
+    { consistentProfile = false }: { consistentProfile?: boolean } = {},
+  ): Promise<UserAndWorkspaces | null> {
+    const user = await this.users.getProfile(userId, { consistent: consistentProfile });
     if (!user) return null;
     const workspaceIds = await this.members.listWorkspaceIdsForUser(userId);
     return { user, workspaceIds };
