@@ -234,7 +234,8 @@ describe('every decision is logged once, under the request ID', () => {
   const ROLE = 'PATCH /workspaces/{workspaceId}/members/{userId}/role';
   const DELETE_SPOOL = 'DELETE /workspaces/{workspaceId}/spools/{spoolId}';
   const REMOVE = 'DELETE /workspaces/{workspaceId}/members/{userId}';
-  const decisions = (lines: Record<string, unknown>[]) => lines.filter((line) => line.message !== 'Incoming request');
+  // The decision lines, without the entry/finish trace lines every layer writes.
+  const decisions = (lines: Record<string, unknown>[]) => lines.filter((line) => line.phase === undefined);
 
   test('an allow is one info line with the role', async () => {
     given({ role: 'admin' });
@@ -292,7 +293,7 @@ describe('every decision is logged once, under the request ID', () => {
     given({ role: 'owner' });
     await handler(event(VIEW, undefined, { authorization: token }));
 
-    expect(lines()).toHaveLength(2);
+    expect(decisions(lines())).toHaveLength(2);
     expect(JSON.stringify(lines())).not.toContain('secret-payload');
   });
 

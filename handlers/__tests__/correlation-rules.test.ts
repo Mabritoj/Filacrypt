@@ -76,3 +76,36 @@ describe('below the web layer, the ID is never passed around for logging', () =>
     expect(read(file)).not.toMatch(/logger\.(info|warning|error)\([^;]*\bcorrelationId\b/s);
   });
 });
+
+describe('every layer writes an entry and a finish line', () => {
+  it.each(handlerNames)('%s web layer brackets each request with traceRequest', (name) => {
+    expect(read(path.join(HANDLERS, name, 'index.ts'))).toMatch(/\btraceRequest\(logger,/);
+  });
+
+  const orchestrators = handlerNames.flatMap((name) => {
+    const dir = path.join(HANDLERS, name, 'orchestrators');
+    return fs.existsSync(dir)
+      ? fs.readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => [`${name}/${f}`, path.join(dir, f)])
+      : [];
+  });
+
+  it('finds the orchestrators', () => {
+    expect(orchestrators.length).toBeGreaterThanOrEqual(22);
+  });
+
+  it.each(orchestrators)('orchestrator %s is wrapped in traceAsync under its own name', (_rel, file) => {
+    const name = path.basename(file, '.ts');
+    expect(read(file)).toContain(`export const ${name} = traceAsync(logger, 'orchestrator', '${name}',`);
+  });
+
+  it.each(packagesIn('domain'))('service %s traces every method of its class', (name) => {
+    const src = read(path.join(packageDir(name), 'index.ts'));
+    const classes = [...src.matchAll(/^export class (\w+)/gm)].map((m) => m[1]);
+    expect(classes.length).toBeGreaterThan(0);
+    for (const cls of classes) expect(src).toContain(`traceMethods(${cls}, logger, '${cls}');`);
+  });
+
+  it.each(packagesIn('data'))('data-tier package %s traces its AWS calls', (name) => {
+    expect(read(path.join(packageDir(name), 'index.ts'))).toMatch(/\btraceAsync\(logger, 'data',/);
+  });
+});

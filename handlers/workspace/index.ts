@@ -1,7 +1,7 @@
 import { correlationIdFor, getPathParam } from 'event-utils';
 import { statusCodeFor, errorCodeFor, clientMessageFor } from 'domain-errors';
 import { requestError } from './response.js';
-import { runWithCorrelationId } from 'logger';
+import { runWithCorrelationId, traceRequest } from 'logger';
 import { logger } from './util/logger.js';
 import type { WorkspaceEvent, Response } from './types.js';
 
@@ -43,8 +43,17 @@ const KNOWN_PATHS = Object.values(ROUTE);
  */
 export const handler = (event: WorkspaceEvent): Promise<Response> => {
   const correlationId = correlationIdFor(event);
-  return runWithCorrelationId(correlationId, () => route(event, correlationId));
+  const request = { method: event.requestContext.http.method, path: event.rawPath };
+  return runWithCorrelationId(correlationId, () =>
+    traceRequest(logger, request, () => route(event, correlationId), statusSummary),
+  );
 };
+
+/** "Request completed" records the status; a 5xx is an error outcome. */
+const statusSummary = (response: { statusCode?: number }) => ({
+  status: response.statusCode,
+  ...((response.statusCode ?? 200) >= 500 ? { outcome: 'error' } : {}),
+});
 
 async function route(event: WorkspaceEvent, correlationId: string): Promise<Response> {
   const method = event.requestContext.http.method;
@@ -54,7 +63,6 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
   const spoolId = () => getPathParam(event, 'spoolId');
   const userId = () => getPathParam(event, 'userId');
 
-  logger.info('Incoming request', { method, path });
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.

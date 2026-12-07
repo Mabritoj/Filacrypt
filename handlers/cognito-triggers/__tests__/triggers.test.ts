@@ -58,15 +58,19 @@ describe('CustomMessage_Authentication (the sign-in code)', () => {
     expect(result.response.smsMessage).toBeNull();
   });
 
-  test('logs the trigger and the email build', async () => {
+  test('traces the trigger end to end around the email build', async () => {
     const info = jest.spyOn(logger, 'info');
 
     await handler(triggerEvent('CustomMessage_Authentication'));
 
     expect(info.mock.calls.map(([message]) => message)).toEqual([
-      'Cognito trigger received',
+      'Request started',
+      'handleSignInCodeMessage started',
       'Building branded sign-in code email',
+      'handleSignInCodeMessage finished',
+      'Request completed',
     ]);
+    expect(info.mock.calls[0][1]).toMatchObject({ triggerSource: 'CustomMessage_Authentication', layer: 'web' });
   });
 });
 

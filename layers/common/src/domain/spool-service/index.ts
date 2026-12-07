@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { omitDynamoKeys } from 'dynamo-utils';
-import { createLogger } from 'logger';
+import { createLogger, traceMethods } from 'logger';
 import { colorFamily, type ColorFamily } from './color-family.js';
 
 export { COLOR_FAMILIES, colorFamily, type ColorFamily } from './color-family.js';
@@ -431,3 +431,6 @@ export class SpoolService {
     return items.map((item) => omitDynamoKeys<Spool>(item));
   }
 }
+
+// Every method writes an entry and a finish line (layer "service", step "SpoolService.<method>").
+traceMethods(SpoolService, logger, 'SpoolService');

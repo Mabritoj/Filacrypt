@@ -3,6 +3,7 @@ import { UsageService } from 'usage-service';
 import { noContent, requestError } from '../response.js';
 import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
+import { traceAsync } from 'logger';
 
 const spoolService = new SpoolService();
 const usageService = new UsageService();
@@ -17,7 +18,7 @@ const usageService = new UsageService();
  *    The spool is already gone at this point, so a failure here still answers
  *    204 and is logged for cleanup (the events are unreachable, not wrong).
  */
-export async function handleDeleteSpool(correlationId: string, workspaceId: string, spoolId: string): Promise<Response> {
+export const handleDeleteSpool = traceAsync(logger, 'orchestrator', 'handleDeleteSpool', async (correlationId: string, workspaceId: string, spoolId: string): Promise<Response> => {
   const deleted = await spoolService.deleteSpool(workspaceId, spoolId);
   if (!deleted) return requestError(404, 'NOT_FOUND', 'Spool not found', correlationId);
 
@@ -32,4 +33,4 @@ export async function handleDeleteSpool(correlationId: string, workspaceId: stri
   }
 
   return noContent(correlationId);
-}
+});

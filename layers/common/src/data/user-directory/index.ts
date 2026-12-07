@@ -1,5 +1,8 @@
 import { CognitoIdentityProviderClient, AdminDeleteUserCommand } from '@aws-sdk/client-cognito-identity-provider';
 import { requireEnv } from 'env-config';
+import { createLogger, traceAsync } from 'logger';
+
+const logger = createLogger('user-directory');
 
 /**
  * The only Cognito client. Everything is created on first use, not at module
@@ -19,7 +22,7 @@ function getUserPoolId(): string {
   return userPoolId;
 }
 
-/** Deletes the Cognito user whose username is `userId` (the JWT `sub`). */
-export async function deleteUser(userId: string): Promise<void> {
+/** Deletes the Cognito user whose username is `userId` (the JWT `sub`). Traced as "cognito.adminDeleteUser". */
+export const deleteUser = traceAsync(logger, 'data', 'cognito.adminDeleteUser', async (userId: string): Promise<void> => {
   await getClient().send(new AdminDeleteUserCommand({ UserPoolId: getUserPoolId(), Username: userId }));
-}
+});

@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { CustomMessageTriggerEvent } from 'aws-lambda';
-import { runWithCorrelationId } from 'logger';
+import { runWithCorrelationId, traceRequest } from 'logger';
 import { handleSignInCodeMessage } from './orchestrators/handleSignInCodeMessage.js';
 import { logger } from './util/logger.js';
 
@@ -14,12 +14,12 @@ export const handler = (event: CustomMessageTriggerEvent): Promise<CustomMessage
   // Cognito trigger events carry no request ID (and no headers), so each
   // invocation gets a new one. Every log line of the invocation carries it.
   const correlationId = randomUUID();
-  return runWithCorrelationId(correlationId, () => dispatch(correlationId, event));
+  return runWithCorrelationId(correlationId, () =>
+    traceRequest(logger, { triggerSource: event.triggerSource }, () => dispatch(correlationId, event)),
+  );
 };
 
 async function dispatch(correlationId: string, event: CustomMessageTriggerEvent): Promise<CustomMessageTriggerEvent> {
-  logger.info('Cognito trigger received', { triggerSource: event.triggerSource });
-
   try {
     if (event.triggerSource === 'CustomMessage_Authentication') {
       return await handleSignInCodeMessage(correlationId, event);

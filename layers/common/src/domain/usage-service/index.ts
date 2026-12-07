@@ -1,6 +1,6 @@
 import { getMainTable, type Table } from 'data-layer';
 import { omitDynamoKeys } from 'dynamo-utils';
-import { createLogger } from 'logger';
+import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('usage-service');
 
@@ -46,3 +46,6 @@ export class UsageService {
     logger.info('Spool usage events deleted', { spoolId, count: items.length });
   }
 }
+
+// Every method writes an entry and a finish line (layer "service", step "UsageService.<method>").
+traceMethods(UsageService, logger, 'UsageService');

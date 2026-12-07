@@ -2,6 +2,8 @@ import { MemberService, hasFilamentPermission, isOwnerOrAdmin, isRemovable } fro
 import { ROUTE_REQUIREMENTS } from '../util/routeRequirements.js';
 import { allow, deny } from '../util/decision.js';
 import type { AuthorizerResult } from '../types.js';
+import { traceAsync } from 'logger';
+import { logger } from '../util/logger.js';
 
 const memberService = new MemberService();
 
@@ -15,13 +17,13 @@ const memberService = new MemberService();
  * because the owner can never be removed. Every outcome is logged once, with
  * its reason (util/decision.ts).
  */
-export async function handleAuthorize(
+export const handleAuthorize = traceAsync(logger, 'orchestrator', 'handleAuthorize', async (
   correlationId: string,
   userId: string,
   workspaceId: string,
   routeKey: string,
   targetUserId: string | undefined,
-): Promise<AuthorizerResult> {
+): Promise<AuthorizerResult> => {
   const request = { routeKey, workspaceId, userId };
 
   const requirement = ROUTE_REQUIREMENTS[routeKey];
@@ -58,4 +60,4 @@ export async function handleAuthorize(
       return isRemovable(target) ? allow(request, member.role) : deny(request, 'CANNOT_REMOVE_OWNER', { targetUserId });
     }
   }
-}
+});

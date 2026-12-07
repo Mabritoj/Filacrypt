@@ -2,6 +2,8 @@ import { MemberService, type WorkspaceMember } from 'member-service';
 import { success, requestError } from '../response.js';
 import { parseJsonBody } from '../util/http.js';
 import type { Response } from '../types.js';
+import { traceAsync } from 'logger';
+import { logger } from '../util/logger.js';
 
 const memberService = new MemberService();
 
@@ -14,7 +16,7 @@ const memberService = new MemberService();
  *    write set -- no listMembers() re-query, since a fresh member wouldn't
  *    reliably show up yet on that eventually-consistent Query.
  */
-export async function handleInviteMember(correlationId: string, workspaceId: string, body: string | undefined): Promise<Response> {
+export const handleInviteMember = traceAsync(logger, 'orchestrator', 'handleInviteMember', async (correlationId: string, workspaceId: string, body: string | undefined): Promise<Response> => {
   const email = memberService.toInviteEmail(parseJsonBody(body));
 
   const user = await memberService.findUserByEmail(email);
@@ -24,4 +26,4 @@ export async function handleInviteMember(correlationId: string, workspaceId: str
 
   const member: WorkspaceMember = { userId: user.id, name: user.name, email: user.email, ...membership };
   return success(201, { member }, correlationId);
-}
+});

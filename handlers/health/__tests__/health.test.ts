@@ -39,10 +39,17 @@ test('generates an ID for an event with no request context', async () => {
   expect(result.headers!['X-Correlation-Id']).toMatch(/^[0-9a-f-]{36}$/);
 });
 
-test('logs one info line per check, tagged with the correlation ID automatically', async () => {
+test('logs the check, bracketed by the web and orchestrator trace lines, all under the correlation ID', async () => {
   await handler(SAMPLE);
 
-  expect(logLines()).toEqual([expect.objectContaining({ level: 'INFO', message: 'Health check OK', service: 'health', correlationId: REQUEST_ID })]);
+  expect(logLines().map((line) => [line.message, line.correlationId])).toEqual([
+    ['Request started', REQUEST_ID],
+    ['handleHealthCheck started', REQUEST_ID],
+    ['Health check OK', REQUEST_ID],
+    ['handleHealthCheck finished', REQUEST_ID],
+    ['Request completed', REQUEST_ID],
+  ]);
+  expect(logLines().at(-1)).toMatchObject({ status: 200, outcome: 'ok' });
 });
 
 test('an unexpected error becomes a generic 500, still carrying the correlation ID in the header and the log', async () => {
@@ -53,7 +60,8 @@ test('an unexpected error becomes a generic 500, still carrying the correlation 
   expect(result.statusCode).toBe(500);
   expect(JSON.parse(result.body as string)).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Health check failed' } });
   expect(result.headers).toEqual({ 'X-Correlation-Id': REQUEST_ID });
-  expect(logLines()).toEqual([
+  expect(logLines().filter((line) => line.phase === undefined)).toEqual([
     expect.objectContaining({ level: 'ERROR', message: 'Health check failed', error: 'boom', correlationId: REQUEST_ID }),
   ]);
+  expect(logLines().at(-1)).toMatchObject({ message: 'Request completed', status: 500, outcome: 'error' });
 });

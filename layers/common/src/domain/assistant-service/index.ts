@@ -1,4 +1,7 @@
 import { getAssistantModel, type AssistantModel, type ModelMessage, type ModelTurn } from 'assistant-model';
+import { createLogger, traceMethods } from 'logger';
+
+const logger = createLogger('assistant-service');
 
 /**
  * The Filacrypt inventory assistant: which model answers, what it is told, and
@@ -55,3 +58,6 @@ export class AssistantService {
     );
   }
 }
+
+// Every method writes an entry and a finish line (layer "service", step "AssistantService.<method>").
+traceMethods(AssistantService, logger, 'AssistantService');

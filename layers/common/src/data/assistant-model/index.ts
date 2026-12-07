@@ -1,5 +1,8 @@
 import AnthropicBedrock from '@anthropic-ai/bedrock-sdk';
 import { requireEnv } from 'env-config';
+import { createLogger, traceAsync } from 'logger';
+
+const logger = createLogger('assistant-model');
 
 /**
  * The only Bedrock (Claude) client. It sits in the data tier beside data-layer
@@ -49,20 +52,20 @@ export interface AssistantModel {
 }
 
 export function createAssistantModel(getClient: () => BedrockClient): AssistantModel {
-  return {
-    async streamTurn(request, onText) {
-      const stream = getClient().messages.stream(request as never);
+  // Traced as "bedrock.streamTurn": one entry and finish line per model turn.
+  const streamTurn = traceAsync(logger, 'data', 'bedrock.streamTurn', async (request: ModelRequest, onText: (delta: string) => void) => {
+    const stream = getClient().messages.stream(request as never);
 
-      for await (const event of stream) {
-        const e = event as { type: string; delta?: { type: string; text?: string } };
-        if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') {
-          onText(e.delta.text ?? '');
-        }
+    for await (const event of stream) {
+      const e = event as { type: string; delta?: { type: string; text?: string } };
+      if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') {
+        onText(e.delta.text ?? '');
       }
+    }
 
-      return (await stream.finalMessage()) as ModelTurn;
-    },
-  };
+    return (await stream.finalMessage()) as ModelTurn;
+  });
+  return { streamTurn };
 }
 
 /**

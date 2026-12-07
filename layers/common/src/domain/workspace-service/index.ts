@@ -1,7 +1,7 @@
 import { getMainTable, isConditionalCheckFailed, type ItemKey, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { omitDynamoKeys } from 'dynamo-utils';
-import { createLogger } from 'logger';
+import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('workspace-service');
 
@@ -169,3 +169,6 @@ export class WorkspaceService {
     }
   }
 }
+
+// Every method writes an entry and a finish line (layer "service", step "WorkspaceService.<method>").
+traceMethods(WorkspaceService, logger, 'WorkspaceService');

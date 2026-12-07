@@ -1,6 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { correlationIdFor } from 'event-utils';
-import { runWithCorrelationId } from 'logger';
+import { runWithCorrelationId, traceRequest } from 'logger';
 import { handleHealthCheck } from './orchestrators/handleHealthCheck.js';
 import { logger } from './util/logger.js';
 
@@ -11,8 +11,17 @@ import { logger } from './util/logger.js';
  */
 export const handler = (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStructuredResultV2> => {
   const correlationId = correlationIdFor(event);
-  return runWithCorrelationId(correlationId, () => respond(correlationId));
+  const request = { method: event.requestContext?.http?.method, path: event.rawPath };
+  return runWithCorrelationId(correlationId, () =>
+    traceRequest(logger, request, () => respond(correlationId), statusSummary),
+  );
 };
+
+/** "Request completed" records the status; a 5xx is an error outcome. */
+const statusSummary = (response: { statusCode?: number }) => ({
+  status: response.statusCode,
+  ...((response.statusCode ?? 200) >= 500 ? { outcome: 'error' } : {}),
+});
 
 async function respond(correlationId: string): Promise<APIGatewayProxyStructuredResultV2> {
   let result: APIGatewayProxyStructuredResultV2;
