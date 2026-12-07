@@ -1,12 +1,36 @@
 import { SpoolService } from 'spool-service';
+import { UsageService } from 'usage-service';
 import { noContent, requestError } from '../response.js';
+import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
 
 const spoolService = new SpoolService();
+const usageService = new UsageService();
 
-/** DELETE /workspaces/{workspaceId}/spools/{spoolId} */
+/**
+ * DELETE /workspaces/{workspaceId}/spools/{spoolId}
+ *
+ * 1. Delete the spool. The delete is conditional and scoped to this
+ *    workspace, so it doubles as the ownership check: usage events are keyed
+ *    by spool alone, and must never be deleted for another workspace's spool.
+ * 2. Delete its usage events, which live outside the workspace partition.
+ *    The spool is already gone at this point, so a failure here still answers
+ *    204 and is logged for cleanup (the events are unreachable, not wrong).
+ */
 export async function handleDeleteSpool(correlationId: string, workspaceId: string, spoolId: string): Promise<Response> {
   const deleted = await spoolService.deleteSpool(workspaceId, spoolId, correlationId);
   if (!deleted) return requestError(404, 'NOT_FOUND', 'Spool not found', correlationId);
+
+  try {
+    await usageService.deleteForSpool(spoolId, correlationId);
+  } catch (err) {
+    logger.error('Spool deleted but its usage events were not -- manual cleanup needed', {
+      workspaceId,
+      spoolId,
+      correlationId,
+      error: (err as Error)?.message,
+    });
+  }
+
   return noContent(correlationId);
 }
