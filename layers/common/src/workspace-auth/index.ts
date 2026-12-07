@@ -1,72 +1,17 @@
-import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
-import { config, requireEnv } from 'env-config';
+import { requireEnv } from 'env-config';
 
-const ddbClient = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-
-export class ForbiddenError extends Error {
-  constructor(message = 'Not a member of this workspace') {
-    super(message);
-    this.name = 'ForbiddenError';
-  }
-}
+/**
+ * Cognito ID-token verification for the functions that check tokens
+ * themselves (the permission authorizer and the chat Function URL). Workspace
+ * membership and permission rules live in member-service.
+ */
 
 export class UnauthorizedError extends Error {
   constructor(message = 'Unauthorized') {
     super(message);
     this.name = 'UnauthorizedError';
   }
-}
-
-export type Role = 'owner' | 'admin' | 'member';
-
-export interface FilamentPermissions {
-  create: boolean;
-  read: boolean;
-  update: boolean;
-  delete: boolean;
-}
-
-export interface Member {
-  role: Role;
-  filamentPermissions?: FilamentPermissions;
-}
-
-export async function getMember(userId: string, workspaceId: string): Promise<Member | null> {
-  const result = await ddbClient.send(
-    new GetCommand({
-      TableName: config.tableName,
-      Key: { PK: `WORKSPACE#${workspaceId}`, SK: `MEMBER#${userId}` },
-    }),
-  );
-
-  if (!result.Item) return null;
-  return { role: result.Item.role as Role, filamentPermissions: result.Item.filamentPermissions };
-}
-
-export async function assertWorkspaceMember(userId: string, workspaceId: string): Promise<Member> {
-  const member = await getMember(userId, workspaceId);
-  if (!member) throw new ForbiddenError();
-  return member;
-}
-
-/**
- * Owner and admin bypass filamentPermissions entirely -- their filament
- * access is implicit-full, per the design spec's Roles section. Only a
- * `member`-role caller is actually checked against the granted permission.
- */
-export async function assertFilamentPermission(
-  userId: string,
-  workspaceId: string,
-  action: keyof FilamentPermissions,
-): Promise<Member> {
-  const member = await assertWorkspaceMember(userId, workspaceId);
-  if (member.role === 'owner' || member.role === 'admin') return member;
-  if (!member.filamentPermissions?.[action]) {
-    throw new ForbiddenError(`Missing filament:${action} permission in this workspace`);
-  }
-  return member;
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * Executable form of the four-tier layering rules for the identity handler:
+ * Executable form of the four-tier layering rules for the chat handler:
  * web layer (index.ts) -> orchestrators/ -> domain services (layers/common)
  * -> data layer. Structural, not behavioural: these fail when a change breaks
  * a layering rule, so drift is caught in review rather than in production.

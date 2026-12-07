@@ -1,0 +1,17 @@
+/** The REQUEST authorizer event fields this function reads (payload format 2.0). */
+export interface AuthorizerEvent {
+  routeKey: string;
+  pathParameters?: Record<string, string | undefined>;
+  headers?: Record<string, string | undefined>;
+}
+
+/** Passed to the workspace function as `requestContext.authorizer.lambda`. */
+export interface AuthorizerContext {
+  userId: string;
+  role: string;
+}
+
+/** A simple response (EnableSimpleResponses: true). */
+export type AuthorizerResult = { isAuthorized: true; context: AuthorizerContext } | { isAuthorized: false };
+
+export const DENY: AuthorizerResult = { isAuthorized: false };

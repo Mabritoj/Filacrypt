@@ -1,0 +1,30 @@
+import type { FilamentPermissions } from 'member-service';
+
+export type RouteRequirement =
+  | { kind: 'member' }
+  | { kind: 'ownerOrAdmin' }
+  | { kind: 'ownerOnly' }
+  | { kind: 'filament'; action: keyof FilamentPermissions }
+  | { kind: 'removeMember' };
+
+/**
+ * Keyed by the exact HTTP API routeKey ("{METHOD} {path-with-braces}", e.g.
+ * "GET /workspaces/{workspaceId}"). Add an entry in the same commit as the
+ * template.yaml route and the handler that serves it; __tests__/routes.test.ts
+ * fails until the two match. An unknown routeKey is denied.
+ */
+export const ROUTE_REQUIREMENTS: Record<string, RouteRequirement> = {
+  'GET /workspaces/{workspaceId}': { kind: 'member' },
+  'PATCH /workspaces/{workspaceId}': { kind: 'ownerOrAdmin' },
+  'GET /workspaces/{workspaceId}/spools': { kind: 'filament', action: 'read' },
+  'POST /workspaces/{workspaceId}/spools': { kind: 'filament', action: 'create' },
+  'GET /workspaces/{workspaceId}/spools/{spoolId}': { kind: 'filament', action: 'read' },
+  'PATCH /workspaces/{workspaceId}/spools/{spoolId}': { kind: 'filament', action: 'update' },
+  'DELETE /workspaces/{workspaceId}/spools/{spoolId}': { kind: 'filament', action: 'delete' },
+  'GET /workspaces/{workspaceId}/spools/{spoolId}/usage': { kind: 'filament', action: 'read' },
+  'GET /workspaces/{workspaceId}/members': { kind: 'member' },
+  'POST /workspaces/{workspaceId}/members': { kind: 'ownerOrAdmin' },
+  'PATCH /workspaces/{workspaceId}/members/{userId}/role': { kind: 'ownerOnly' },
+  'PATCH /workspaces/{workspaceId}/members/{userId}/permissions': { kind: 'ownerOrAdmin' },
+  'DELETE /workspaces/{workspaceId}/members/{userId}': { kind: 'removeMember' },
+};
