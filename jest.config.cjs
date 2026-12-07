@@ -21,6 +21,8 @@ module.exports = {
     '^user-directory$': '<rootDir>/layers/common/src/user-directory/index.ts',
     '^user-service$': '<rootDir>/layers/common/src/user-service/index.ts',
     '^account-service$': '<rootDir>/layers/common/src/account-service/index.ts',
+    '^assistant-model$': '<rootDir>/layers/common/src/assistant-model/index.ts',
+    '^assistant-service$': '<rootDir>/layers/common/src/assistant-service/index.ts',
     // Handler folders and layers/common/ each get their own independent `npm install`
     // (see CLAUDE.md), so '@aws-sdk/lib-dynamodb'/'@aws-sdk/client-dynamodb' resolve to
     // physically distinct copies per folder. aws-sdk-client-mock's `.on(Command)` matches

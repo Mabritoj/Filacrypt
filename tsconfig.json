@@ -25,7 +25,9 @@
       "usage-service": ["layers/common/src/usage-service/index.ts"],
       "user-directory": ["layers/common/src/user-directory/index.ts"],
       "user-service": ["layers/common/src/user-service/index.ts"],
-      "account-service": ["layers/common/src/account-service/index.ts"]
+      "account-service": ["layers/common/src/account-service/index.ts"],
+      "assistant-model": ["layers/common/src/assistant-model/index.ts"],
+      "assistant-service": ["layers/common/src/assistant-service/index.ts"]
     }
   },
   "include": ["handlers/**/*.ts", "layers/common/src/**/*.ts"]

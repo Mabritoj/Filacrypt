@@ -446,7 +446,7 @@ Resources:
       Layers:
         - !Ref CommonLayer
       FunctionUrlConfig:
-        # The Lambda verifies the Cognito ID token itself (handlers/chat/auth.ts)
+        # The Lambda verifies the Cognito ID token itself (handlers/chat/index.ts)
         # -- a Function URL cannot use the HTTP API's JWT authorizer, and IAM auth
         # would require SigV4 credentials the browser does not have.
         AuthType: NONE
@@ -466,7 +466,7 @@ Resources:
           COGNITO_USER_POOL_ID: !GetAtt CognitoStack.Outputs.UserPoolId
           COGNITO_CLIENT_ID: !GetAtt CognitoStack.Outputs.UserPoolClientId
           # No BEDROCK_MODEL_ID here -- the model is hardcoded in
-          # handlers/chat/index.ts. See the comment on ChatFunction's IAM
+          # layers/common/src/assistant-service/index.ts. See the comment on ChatFunction's IAM
           # policy below for why an env var isn't good enough here.
       Policies:
         - DynamoDBReadPolicy:
@@ -510,6 +510,13 @@ Resources:
           - env-config
           - workspace-auth
           - dynamo-utils
+          - domain-errors
+          - data-layer
+          - member-service
+          - spool-service
+          - workspace-service
+          - assistant-service
+          - assistant-model
         EntryPoints:
           - index.ts
 
