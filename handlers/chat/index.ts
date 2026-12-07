@@ -27,6 +27,7 @@ async function answer(e: ChatEvent, correlationId: string, responseStream: Writa
     headers: { 'Content-Type': 'application/x-ndjson', 'X-Correlation-Id': correlationId },
   });
   const writer = new NdjsonWriter({ write: (chunk) => stream.write(chunk) });
+  logger.info('Incoming chat request');
 
   try {
     const body = JSON.parse(e.body ?? '{}') as ChatRequestBody;
