@@ -79,6 +79,14 @@ describe('a new user', () => {
     expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Request body must be valid JSON' } });
   });
 
+  test.each(['null', '"jonathan"', '[]'])('returns 400, not 500, for a JSON body that is not an object: %s', async (rawBody) => {
+    const result = await setup(undefined, { rawBody });
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Request body must be a JSON object' } });
+    expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(0);
+  });
+
   test('returns 409 when the username is already reserved', async () => {
     ddbMock.on(GetCommand, { Key: { PK: 'USERNAME#taken', SK: 'RESERVATION' } }).resolves({ Item: { userId: 'other-user' } });
 
