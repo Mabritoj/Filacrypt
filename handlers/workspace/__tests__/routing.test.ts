@@ -76,19 +76,19 @@ describe('route dispatch', () => {
     expect([...new Set(ROUTES.map((r) => r[2]))].sort()).toEqual([...ORCHESTRATOR_NAMES].sort());
   });
 
-  it('passes the correlation id, caller, path ids and raw body through', async () => {
+  it("passes API Gateway's request ID as the correlation id, with the caller, path ids and raw body", async () => {
     await handler(
       workspaceEvent('PATCH', '/workspaces/ws-1/members/user-2/role', {
         pathParameters: member,
         rawBody: '{"role":"admin"}',
-        headers: { 'x-correlation-id': 'corr-test' },
+        requestId: 'req-test',
       }),
     );
-    expect(calls).toEqual([{ name: 'handleUpdateMemberRole', args: ['corr-test', 'ws-1', 'user-2', '{"role":"admin"}'] }]);
+    expect(calls).toEqual([{ name: 'handleUpdateMemberRole', args: ['req-test', 'ws-1', 'user-2', '{"role":"admin"}'] }]);
 
     calls.length = 0;
-    await send('POST', '/workspaces/ws-1/spools', ws, { 'x-correlation-id': 'corr-test' });
-    expect(calls[0].args.slice(0, 3)).toEqual(['corr-test', { userId: 'user-1', role: 'owner' }, 'ws-1']);
+    await handler(workspaceEvent('POST', '/workspaces/ws-1/spools', { pathParameters: ws, body: {}, requestId: 'req-test' }));
+    expect(calls[0].args.slice(0, 3)).toEqual(['req-test', { userId: 'user-1', role: 'owner' }, 'ws-1']);
   });
 });
 
@@ -163,12 +163,14 @@ describe('web layer concerns', () => {
     expect(JSON.parse(res.body as string).error.message).toBe(message);
   });
 
-  it('echoes an incoming correlation id on errors', async () => {
+  it("returns API Gateway's request ID as X-Correlation-Id on errors, ignoring a caller's x-correlation-id", async () => {
     orchestratorBehaviour = () => {
       throw httpError(400, 'VALIDATION_ERROR', 'Bad input');
     };
-    const res = await send('GET', '/workspaces/ws-1', ws, { 'x-correlation-id': 'corr-test' });
-    expect(res.headers?.['X-Correlation-Id']).toBe('corr-test');
+    const res = await handler(
+      workspaceEvent('GET', '/workspaces/ws-1', { pathParameters: ws, requestId: 'req-test', headers: { 'x-correlation-id': 'chosen-by-caller' } }),
+    );
+    expect(res.headers?.['X-Correlation-Id']).toBe('req-test');
   });
 
   it('generates a correlation id when none is sent, also on 404s', async () => {

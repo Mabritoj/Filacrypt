@@ -465,11 +465,11 @@ describe('Domain Facade wiring', () => {
       userService: userService as unknown as UserService,
     });
 
-    await facade.deleteAccountData('user-1', { 'ws-1': { action: 'reassign', newOwnerId: 'user-2' } }, 'cid-1');
+    await facade.deleteAccountData('user-1', { 'ws-1': { action: 'reassign', newOwnerId: 'user-2' } });
 
-    expect(workspaceService.transferOwnership).toHaveBeenCalledWith('ws-1', 'user-2', 'cid-1');
-    expect(memberService.removeMembership).toHaveBeenCalledWith('ws-1', 'user-1', 'cid-1');
-    expect(userService.deleteProfile).toHaveBeenCalledWith('user-1', 'jm', 'cid-1');
+    expect(workspaceService.transferOwnership).toHaveBeenCalledWith('ws-1', 'user-2');
+    expect(memberService.removeMembership).toHaveBeenCalledWith('ws-1', 'user-1');
+    expect(userService.deleteProfile).toHaveBeenCalledWith('user-1', 'jm');
     expect(ddbMock.calls()).toHaveLength(0);
   });
 });

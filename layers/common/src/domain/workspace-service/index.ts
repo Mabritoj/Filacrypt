@@ -78,7 +78,7 @@ export class WorkspaceService {
    * newOwnerId fails the whole transaction instead of creating a phantom
    * item. filamentPermissions is removed: owner access is implicit and full.
    */
-  async transferOwnership(workspaceId: string, newOwnerId: string, correlationId?: string): Promise<void> {
+  async transferOwnership(workspaceId: string, newOwnerId: string): Promise<void> {
     await this.table.transactWrite([
       {
         Update: {
@@ -97,7 +97,7 @@ export class WorkspaceService {
         },
       },
     ]);
-    logger.info('Workspace ownership transferred', { workspaceId, newOwnerId, correlationId });
+    logger.info('Workspace ownership transferred', { workspaceId, newOwnerId });
   }
 
   /** Reads every item under the workspace (metadata, members, spools). */
@@ -117,9 +117,9 @@ export class WorkspaceService {
   }
 
   /** Deletes everything `loadPartition` found: the workspace is gone. */
-  async deletePartition(partition: WorkspacePartition, correlationId?: string): Promise<void> {
+  async deletePartition(partition: WorkspacePartition): Promise<void> {
     await this.table.batchDelete(partition.keys);
-    logger.info('Workspace deleted', { workspaceId: partition.workspaceId, items: partition.keys.length, correlationId });
+    logger.info('Workspace deleted', { workspaceId: partition.workspaceId, items: partition.keys.length });
   }
 
   /**
@@ -148,7 +148,6 @@ export class WorkspaceService {
   async updateWorkspace(
     workspaceId: string,
     updates: UpdateWorkspaceInput,
-    correlationId?: string,
   ): Promise<Workspace | null> {
     const keys = Object.keys(updates) as (keyof UpdateWorkspaceInput)[];
     if (keys.length === 0) return this.getWorkspace(workspaceId);
@@ -162,7 +161,7 @@ export class WorkspaceService {
         ConditionExpression: 'attribute_exists(PK)',
         ReturnValues: 'ALL_NEW',
       });
-      logger.info('Workspace updated', { workspaceId, keys, correlationId });
+      logger.info('Workspace updated', { workspaceId, keys });
       return { ...WORKSPACE_DEFAULTS, ...omitDynamoKeys<Workspace>(attributes!) };
     } catch (err) {
       if (isConditionalCheckFailed(err)) return null;

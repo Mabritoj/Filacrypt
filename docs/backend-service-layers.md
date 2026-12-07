@@ -18,7 +18,7 @@ layers/common/src/data/<package>       4. Data tier: the only code that talks to
 
 | Tier | Lives in | Rules |
 |---|---|---|
-| **Web layer** | `handlers/<name>/index.ts` | Reads the correlation ID (an incoming `x-correlation-id`, otherwise a new UUID), matches the route, makes exactly one `await handleX(...)` call, and maps errors in a single catch. No business logic, no data access. |
+| **Web layer** | `handlers/<name>/index.ts` | Takes the correlation ID from `correlationIdFor(event)` and runs the request inside `runWithCorrelationId` (see [Correlation IDs](#correlation-ids)), matches the route, makes exactly one `await handleX(...)` call, and maps errors in a single catch. No business logic, no data access. |
 | **Orchestrators** | `handlers/<name>/orchestrators/handleX.ts` | One exported async function per file, named after the file. Creates its services once, at module load. Coordinates across services (for example "check the spool belongs to this workspace, then read its usage"). Builds the response. Never imports the data tier or another orchestrator. |
 | **Domain services** | `layers/common/src/domain/<x>-service/` | One class per domain. Owns that domain's keys, validation and rules. Throws `httpError(...)` for client-facing failures and never builds HTTP responses. Never calls another service; the one exception is a Domain Facade, which receives its services through its constructor. |
 | **Data tier** | `layers/common/src/data/`: `data-layer`, `user-directory`, `assistant-model` | The only modules that create AWS SDK clients. Clients are created on first use, not at module load. |
@@ -194,11 +194,38 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch maps it with `statusCodeFor`, `errorCodeFor`, `clientMessageFor` and `detailsFor`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
-| **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module; pass `correlationId` in each call's metadata. |
+| **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
-| **event-utils** | `getPathParam(event, name)` and `getUserId(event)` (the JWT `sub`) for API Gateway events. |
+| **event-utils** | `getPathParam(event, name)`, `getUserId(event)` (the JWT `sub`), and `correlationIdFor(event)` (API Gateway's request ID) for API Gateway and Function URL events. |
 | **workspace-auth** | Cognito **ID-token verification only**: `verifyBearerToken(header)` returns the user ID, or throws `UnauthorizedError`. Used by the two functions that check tokens themselves: the permission authorizer and the chat Function URL. Membership and permission rules are in member-service. |
+
+---
+
+## Correlation IDs
+
+One ID per API call, owned by the backend. The website neither creates nor sends one.
+
+- **Where it comes from.** `correlationIdFor(event)` returns API Gateway's `requestContext.requestId`. API Gateway assigns it once per call and gives the **same** value to the permission authorizer and to the function that serves the call. An incoming `x-correlation-id` header is ignored, so a caller can't choose it. Chat's Function URL events carry a request ID too. The Cognito trigger's events have none, so it generates a UUID per invocation.
+- **How it reaches every log line.** Each web layer runs the request inside `runWithCorrelationId(correlationId, ...)`. Every `createLogger` line written during it (web layer, orchestrator, any domain service, reads and writes, across `await` and `Promise.all`) carries `correlationId` automatically. Services take no `correlationId` parameter, and no log call sets it by hand. `handlers/__tests__/correlation-rules.test.ts` enforces both, and `identity/__tests__/correlation.test.ts` proves it end to end.
+- **Where callers see it.**
+  - Lambda responses: `X-Correlation-Id` (success, errors, and chat's stream headers).
+  - API Gateway: returns the same value as `apigw-requestid` on every response, including the 401s and 403s no Lambda produced.
+  - The browser can't read either header without `Access-Control-Expose-Headers`. It's not exposed, since the website doesn't use the ID.
+- **The authorizer logs every decision.** One line per call, under the same ID as the handler's lines:
+  - `Request authorized` (info, with the role);
+  - `Request denied` (warning, with a `reason`): `INVALID_TOKEN`, `MISSING_WORKSPACE`, `UNKNOWN_ROUTE`, `NOT_A_MEMBER`, `ROLE_REQUIRED`, `FILAMENT_PERMISSION_MISSING`, `MISSING_TARGET_USER`, `CANNOT_REMOVE_OWNER`.
+
+  The client still gets a plain 403, and the token is never logged.
+- **API Gateway access logs** (`/aws/apigateway/<stack>-http-api-access`, 30 days): one JSON line per call, with `correlationId` set to the same request ID. They are the only record of calls that never reach a Lambda.
+
+**Finding one call everywhere.** In CloudWatch Logs Insights, select the access-log group and the function log groups, then run:
+
+```
+fields @timestamp, @log, service, level, message, reason, status
+| filter correlationId = "<apigw-requestid or X-Correlation-Id>"
+| sort @timestamp asc
+```
 
 ---
 

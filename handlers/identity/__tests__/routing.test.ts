@@ -69,11 +69,9 @@ describe('route dispatch', () => {
     expect(res.body).toBe('handleGetDeletionImpact');
   });
 
-  it('passes the correlation id, the caller and the raw body through', async () => {
-    await handler(
-      identityEvent('PATCH', '/me', { userId: 'user-9', rawBody: '{"preferences":{}}', headers: { 'x-correlation-id': 'corr-test' } }),
-    );
-    expect(calls).toEqual([{ name: 'handleUpdatePreferences', args: ['corr-test', 'user-9', '{"preferences":{}}'] }]);
+  it("passes API Gateway's request ID as the correlation id, with the caller and the raw body", async () => {
+    await handler(identityEvent('PATCH', '/me', { userId: 'user-9', rawBody: '{"preferences":{}}', requestId: 'req-test' }));
+    expect(calls).toEqual([{ name: 'handleUpdatePreferences', args: ['req-test', 'user-9', '{"preferences":{}}'] }]);
 
     calls.length = 0;
     await handler(identityEvent('POST', '/user/setup', { userId: 'user-9', email: 'Ada@Example.com', rawBody: '{}' }));
@@ -132,11 +130,11 @@ describe('web layer concerns', () => {
     expect(JSON.parse(res.body as string)).toEqual({ error: { code: 'INTERNAL_ERROR', message } });
   });
 
-  it('echoes an incoming correlation id, and generates one otherwise', async () => {
-    const echoed = await send('GET', '/nope', { headers: { 'x-correlation-id': 'corr-test' } });
-    expect(echoed.headers?.['X-Correlation-Id']).toBe('corr-test');
+  it("returns API Gateway's request ID as X-Correlation-Id, ignores a caller's x-correlation-id, and generates one without a request ID", async () => {
+    const fromApiGateway = await send('GET', '/nope', { requestId: 'req-test', headers: { 'x-correlation-id': 'chosen-by-caller' } });
+    expect(fromApiGateway.headers?.['X-Correlation-Id']).toBe('req-test');
 
-    const generated = await send('GET', '/nope');
+    const generated = await send('GET', '/nope', { headers: { 'x-correlation-id': 'chosen-by-caller' } });
     expect(generated.headers?.['X-Correlation-Id']).toMatch(/^[0-9a-f-]{36}$/);
   });
 

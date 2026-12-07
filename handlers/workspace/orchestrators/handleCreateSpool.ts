@@ -18,6 +18,6 @@ export async function handleCreateSpool(
   body: string | undefined,
 ): Promise<Response> {
   const input = spoolService.toSpoolInput(parseJsonBody(body));
-  const spool = await spoolService.createSpool(workspaceId, caller.userId, input, correlationId);
+  const spool = await spoolService.createSpool(workspaceId, caller.userId, input);
   return success(201, { spool }, correlationId);
 }

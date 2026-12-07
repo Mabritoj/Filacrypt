@@ -12,7 +12,7 @@ export async function handleUpdatePreferences(
   body: string | undefined,
 ): Promise<Response> {
   const updates = userService.toPreferenceUpdates(parseJsonBody(body));
-  const user = await userService.updatePreferences(userId, updates, correlationId);
+  const user = await userService.updatePreferences(userId, updates);
   if (!user) return requestError(404, 'NOT_FOUND', 'User not found', correlationId);
   return success(200, { user }, correlationId);
 }

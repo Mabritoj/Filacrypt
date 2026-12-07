@@ -1,8 +1,8 @@
-import { randomUUID } from 'crypto';
-import { getUserId } from 'event-utils';
+import { correlationIdFor, getUserId } from 'event-utils';
 import { statusCodeFor, errorCodeFor, clientMessageFor, detailsFor } from 'domain-errors';
 import { requestError } from './response.js';
 import { signUpClaims } from './util/http.js';
+import { runWithCorrelationId } from 'logger';
 import { logger } from './util/logger.js';
 import type { IdentityEvent, Response } from './types.js';
 
@@ -21,13 +21,23 @@ const ROUTE = {
   userPrefix: '/user',
 };
 
-export const handler = async (event: IdentityEvent): Promise<Response> => {
-  const correlationId = event.headers?.['x-correlation-id'] || randomUUID();
+/**
+ * One correlation ID per API call: API Gateway's request ID, shared with the
+ * permission authorizer. Every log line written while the request runs, by any
+ * orchestrator or service, carries it; the response returns it as
+ * X-Correlation-Id.
+ */
+export const handler = (event: IdentityEvent): Promise<Response> => {
+  const correlationId = correlationIdFor(event);
+  return runWithCorrelationId(correlationId, () => route(event, correlationId));
+};
+
+async function route(event: IdentityEvent, correlationId: string): Promise<Response> {
   const method = event.requestContext.http.method;
   const path = event.rawPath;
   const userId = () => getUserId(event);
 
-  logger.info('Incoming request', { method, path, correlationId });
+  logger.info('Incoming request', { method, path });
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.
@@ -65,20 +75,20 @@ export const handler = async (event: IdentityEvent): Promise<Response> => {
       return methodNotAllowed(method, path, correlationId);
     }
 
-    logger.warning('No route matched', { method, path, correlationId });
+    logger.warning('No route matched', { method, path });
     return requestError(404, 'NOT_FOUND', 'Not found', correlationId);
   } catch (err) {
     const statusCode = statusCodeFor(err, 500);
     if (statusCode >= 500) {
-      logger.error('Identity request failed', { method, path, correlationId, error: (err as Error)?.message });
+      logger.error('Identity request failed', { method, path, error: (err as Error)?.message });
     } else {
-      logger.warning('Identity request rejected', { method, path, statusCode, reason: (err as Error)?.message, correlationId });
+      logger.warning('Identity request rejected', { method, path, statusCode, reason: (err as Error)?.message });
     }
     return requestError(statusCode, errorCodeFor(err), clientMessageFor(err, failure), correlationId, detailsFor(err));
   }
-};
+}
 
 function methodNotAllowed(method: string, path: string, correlationId: string): Response {
-  logger.warning('Method not allowed', { method, path, correlationId });
+  logger.warning('Method not allowed', { method, path });
   return requestError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', correlationId);
 }

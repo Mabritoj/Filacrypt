@@ -18,7 +18,7 @@ export async function handleUpdateMemberRole(
   body: string | undefined,
 ): Promise<Response> {
   const role = memberService.toAssignableRole(parseJsonBody(body));
-  const member = await memberService.updateMemberRole(workspaceId, userId, role, correlationId);
+  const member = await memberService.updateMemberRole(workspaceId, userId, role);
   if (!member) return requestError(404, 'NOT_FOUND', 'Member not found', correlationId);
   return success(200, { member }, correlationId);
 }

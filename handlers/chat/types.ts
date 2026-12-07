@@ -2,6 +2,8 @@
 export interface ChatEvent {
   headers?: Record<string, string | undefined>;
   body?: string;
+  /** The Function URL's request context; `requestId` is the correlation ID. */
+  requestContext?: { requestId?: string };
 }
 
 /** The request body the website sends. */

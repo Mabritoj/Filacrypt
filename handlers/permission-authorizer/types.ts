@@ -3,6 +3,8 @@ export interface AuthorizerEvent {
   routeKey: string;
   pathParameters?: Record<string, string | undefined>;
   headers?: Record<string, string | undefined>;
+  /** `requestId` is the same one the integration serving this request sees. */
+  requestContext?: { requestId?: string };
 }
 
 /** Passed to the workspace function as `requestContext.authorizer.lambda`. */

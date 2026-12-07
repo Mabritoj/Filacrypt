@@ -5,11 +5,16 @@ import type { ChatEvent } from '../types.js';
 /** A Function URL event as the website sends it. */
 export function chatEvent(
   body: unknown,
-  { token = 'Bearer t', headers = {} }: { token?: string | null; headers?: Record<string, string> } = {},
+  {
+    token = 'Bearer t',
+    headers = {},
+    requestId,
+  }: { token?: string | null; headers?: Record<string, string>; requestId?: string } = {},
 ): ChatEvent {
   return {
     headers: { ...(token === null ? {} : { authorization: token }), ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
+    ...(requestId ? { requestContext: { requestId } } : {}),
   };
 }
 

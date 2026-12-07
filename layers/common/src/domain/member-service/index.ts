@@ -193,7 +193,6 @@ export class MemberService {
   async addMember(
     workspaceId: string,
     userId: string,
-    correlationId?: string,
   ): Promise<{ role: 'member'; filamentPermissions: FilamentPermissions; joinedAt: string }> {
     const now = new Date().toISOString();
     try {
@@ -215,7 +214,7 @@ export class MemberService {
       }
       throw err;
     }
-    logger.info('Member added', { workspaceId, userId, correlationId });
+    logger.info('Member added', { workspaceId, userId });
     return { role: 'member', filamentPermissions: DEFAULT_FILAMENT_PERMISSIONS, joinedAt: now };
   }
 
@@ -239,7 +238,6 @@ export class MemberService {
     workspaceId: string,
     userId: string,
     role: AssignableRole,
-    correlationId?: string,
   ): Promise<WorkspaceMember | null> {
     const target = await this.getMember(userId, workspaceId);
     if (target?.role === 'owner') {
@@ -255,7 +253,7 @@ export class MemberService {
         ConditionExpression: 'attribute_exists(PK)',
         ReturnValues: 'ALL_NEW',
       });
-      logger.info('Member role updated', { workspaceId, userId, role, correlationId });
+      logger.info('Member role updated', { workspaceId, userId, role });
       return await this.hydrateMember(userId, attributes!);
     } catch (err) {
       if (isConditionalCheckFailed(err)) return null;
@@ -291,7 +289,6 @@ export class MemberService {
     workspaceId: string,
     userId: string,
     updates: Partial<FilamentPermissions>,
-    correlationId?: string,
   ): Promise<WorkspaceMember | null> {
     const keys = Object.keys(updates) as (keyof FilamentPermissions)[];
 
@@ -310,7 +307,7 @@ export class MemberService {
         ConditionExpression: 'attribute_exists(PK)',
         ReturnValues: 'ALL_NEW',
       });
-      logger.info('Member permissions updated', { workspaceId, userId, keys, correlationId });
+      logger.info('Member permissions updated', { workspaceId, userId, keys });
       return await this.hydrateMember(userId, attributes!);
     } catch (err) {
       if (isConditionalCheckFailed(err)) return null;
@@ -319,13 +316,13 @@ export class MemberService {
   }
 
   /** False when the target isn't a member. */
-  async removeMember(workspaceId: string, userId: string, correlationId?: string): Promise<boolean> {
+  async removeMember(workspaceId: string, userId: string): Promise<boolean> {
     try {
       await this.table.delete({
         Key: memberKey(workspaceId, userId),
         ConditionExpression: 'attribute_exists(PK)',
       });
-      logger.info('Member removed', { workspaceId, userId, correlationId });
+      logger.info('Member removed', { workspaceId, userId });
       return true;
     } catch (err) {
       if (isConditionalCheckFailed(err)) return false;
@@ -334,9 +331,9 @@ export class MemberService {
   }
 
   /** Deletes the membership whether or not it exists (a user leaving a workspace). */
-  async removeMembership(workspaceId: string, userId: string, correlationId?: string): Promise<void> {
+  async removeMembership(workspaceId: string, userId: string): Promise<void> {
     await this.table.delete({ Key: memberKey(workspaceId, userId) });
-    logger.info('Membership removed', { workspaceId, userId, correlationId });
+    logger.info('Membership removed', { workspaceId, userId });
   }
 
   /**

@@ -278,7 +278,7 @@ export class SpoolService {
     return Object.fromEntries(CREATE_KEYS.filter((key) => key in body).map((key) => [key, body[key]])) as unknown as SpoolInput;
   }
 
-  async createSpool(workspaceId: string, addedBy: string, input: SpoolInput, correlationId?: string): Promise<Spool> {
+  async createSpool(workspaceId: string, addedBy: string, input: SpoolInput): Promise<Spool> {
     const id = randomUUID();
     const now = new Date().toISOString();
 
@@ -289,7 +289,7 @@ export class SpoolService {
       Item: { ...spool, ...spoolKey(workspaceId, id), type: 'SPOOL' },
       ConditionExpression: 'attribute_not_exists(PK)',
     });
-    logger.info('Spool created', { workspaceId, spoolId: id, correlationId });
+    logger.info('Spool created', { workspaceId, spoolId: id });
 
     return spool;
   }
@@ -326,7 +326,6 @@ export class SpoolService {
     workspaceId: string,
     spoolId: string,
     updates: Partial<Spool>,
-    correlationId?: string,
   ): Promise<Spool | null> {
     const requestedKeys = Object.keys(updates) as (keyof Spool)[];
     if (requestedKeys.length === 0) {
@@ -347,7 +346,7 @@ export class SpoolService {
         ConditionExpression: 'attribute_exists(PK)',
         ReturnValues: 'ALL_NEW',
       });
-      logger.info('Spool updated', { workspaceId, spoolId, keys: requestedKeys, correlationId });
+      logger.info('Spool updated', { workspaceId, spoolId, keys: requestedKeys });
       return omitDynamoKeys<Spool>(attributes!);
     } catch (err) {
       if (isConditionalCheckFailed(err)) return null;
@@ -356,13 +355,13 @@ export class SpoolService {
   }
 
   /** False when the spool doesn't exist. */
-  async deleteSpool(workspaceId: string, spoolId: string, correlationId?: string): Promise<boolean> {
+  async deleteSpool(workspaceId: string, spoolId: string): Promise<boolean> {
     try {
       await this.table.delete({
         Key: spoolKey(workspaceId, spoolId),
         ConditionExpression: 'attribute_exists(PK)',
       });
-      logger.info('Spool deleted', { workspaceId, spoolId, correlationId });
+      logger.info('Spool deleted', { workspaceId, spoolId });
       return true;
     } catch (err) {
       if (isConditionalCheckFailed(err)) return false;

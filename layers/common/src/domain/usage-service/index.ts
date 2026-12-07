@@ -36,13 +36,13 @@ export class UsageService {
   }
 
   /** Deletes every item under the spool's partition (its usage events). */
-  async deleteForSpool(spoolId: string, correlationId?: string): Promise<void> {
+  async deleteForSpool(spoolId: string): Promise<void> {
     const items = await this.table.query({
       KeyConditionExpression: 'PK = :pk',
       ExpressionAttributeValues: { ':pk': `SPOOL#${spoolId}` },
     });
     if (items.length === 0) return;
     await this.table.batchDelete(items.map((item) => ({ PK: item.PK as string, SK: item.SK as string })));
-    logger.info('Spool usage events deleted', { spoolId, count: items.length, correlationId });
+    logger.info('Spool usage events deleted', { spoolId, count: items.length });
   }
 }

@@ -7,16 +7,18 @@ interface EventOptions {
   role?: string;
   userId?: string;
   headers?: Record<string, string>;
+  /** API Gateway's request ID (the correlation ID); omitted, the handler generates one. */
+  requestId?: string;
 }
 
 /** An HTTP API v2 event as PermissionAuthorizer hands it to the workspace function. */
 export function workspaceEvent(method: string, rawPath: string, options: EventOptions = {}): WorkspaceEvent {
-  const { pathParameters, body, rawBody, role = 'owner', userId = 'user-1', headers = {} } = options;
+  const { pathParameters, body, rawBody, role = 'owner', userId = 'user-1', headers = {}, requestId } = options;
   return {
     rawPath,
     headers,
     pathParameters,
-    requestContext: { http: { method }, authorizer: { lambda: { userId, role } } },
+    requestContext: { http: { method }, authorizer: { lambda: { userId, role } }, ...(requestId ? { requestId } : {}) },
     body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body)),
   } as unknown as WorkspaceEvent;
 }

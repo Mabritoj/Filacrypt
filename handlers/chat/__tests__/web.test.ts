@@ -52,23 +52,24 @@ test('answers with text then done, and always ends the stream', async () => {
   expect(out.stream.ended).toBe(true);
 });
 
-test('opens a 200 NDJSON stream carrying the correlation ID', async () => {
+test("opens a 200 NDJSON stream carrying the Function URL's request ID as the correlation ID", async () => {
   const from = jest.spyOn(awslambda.HttpResponseStream, 'from');
 
-  await run(chatEvent({ workspaceId: 'ws-1' }, { headers: { 'x-correlation-id': 'corr-1' } }));
+  // A caller's x-correlation-id is ignored: the backend owns the ID.
+  await run(chatEvent({ workspaceId: 'ws-1' }, { requestId: 'req-1', headers: { 'x-correlation-id': 'chosen-by-caller' } }));
 
   expect(from).toHaveBeenCalledWith(expect.anything(), {
     statusCode: 200,
-    headers: { 'Content-Type': 'application/x-ndjson', 'X-Correlation-Id': 'corr-1' },
+    headers: { 'Content-Type': 'application/x-ndjson', 'X-Correlation-Id': 'req-1' },
   });
 });
 
-test('generates a correlation ID when none is sent', async () => {
+test('generates a correlation ID for an event with no request ID', async () => {
   const from = jest.spyOn(awslambda.HttpResponseStream, 'from');
 
   await run(chatEvent({ workspaceId: 'ws-1' }));
 
-  const headers = from.mock.calls[0][1].headers!;
+  const headers = from.mock.calls[0][1].headers as Record<string, string>;
   expect(headers['X-Correlation-Id']).toMatch(/^[0-9a-f-]{36}$/);
 });
 
@@ -136,15 +137,19 @@ describe('failures are reported in-band, then done', () => {
 
   test('a model failure is logged with its cause and shown generically', async () => {
     mockStreamTurn.mockRejectedValue(Object.assign(new Error('throttled'), { name: 'ThrottlingException', status: 429 }));
-    const error = jest.spyOn(logger, 'error');
+    const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
 
-    const out = await run(chatEvent({ workspaceId: 'ws-1' }, { headers: { 'x-correlation-id': 'corr-2' } }));
+    const out = await run(chatEvent({ workspaceId: 'ws-1' }, { requestId: 'req-2' }));
 
     expect(out.events()).toEqual([GENERIC, DONE]);
-    expect(error).toHaveBeenCalledWith(
-      'Chat request failed',
-      expect.objectContaining({ correlationId: 'corr-2', errorName: 'ThrottlingException', errorMessage: 'throttled', httpStatus: 429 }),
-    );
+    const errorLine = logSpy.mock.calls.map(([line]) => JSON.parse(line as string)).find((line) => line.level === 'ERROR');
+    expect(errorLine).toMatchObject({
+      message: 'Chat request failed',
+      correlationId: 'req-2',
+      errorName: 'ThrottlingException',
+      errorMessage: 'throttled',
+      httpStatus: 429,
+    });
   });
 
   test('text already streamed stays, and the error follows it', async () => {
