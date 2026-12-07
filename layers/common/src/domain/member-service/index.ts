@@ -1,6 +1,6 @@
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
-import { createLogger } from 'logger';
+import { createLogger, traceMethods } from 'logger';
 const logger = createLogger('member-service');
 
 export type Role = 'owner' | 'admin' | 'member';
@@ -347,3 +347,6 @@ export class MemberService {
     return toWorkspaceMember(userId, item, profile);
   }
 }
+
+// Every method writes an entry and a finish line (layer "service", step "MemberService.<method>").
+traceMethods(MemberService, logger, 'MemberService');

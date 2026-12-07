@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
 type Level = 'INFO' | 'WARN' | 'ERROR';
-type Meta = Record<string, unknown>;
+export type Meta = Record<string, unknown>;
 
 /**
  * The current request's correlation ID. A web layer starts it once per
@@ -53,4 +53,143 @@ export function createLogger(service: string): ServiceLogger {
     warning: (message, meta) => write('WARN', message, service, meta),
     error: (message, meta) => write('ERROR', message, service, meta),
   };
+}
+
+/**
+ * End-to-end tracing. Every layer a request passes through writes an entry
+ * and a finish line, so one correlation ID shows the whole path in order:
+ *
+ *   web           "Request started" / "Request completed"   (traceRequest)
+ *   orchestrator  "handleX started" / "handleX finished"     (traceAsync)
+ *   service       "SpoolService.getSpool started" / ...     (traceMethods)
+ *   data          "dynamodb.get started" / ...              (traceAsync)
+ *
+ * Each line carries `layer`, `step` and `phase` (start | end); finish lines
+ * add `outcome` (ok | error) and `durationMs`. Failures are recorded on the
+ * finish line at info level: the web layer is the one place that logs the
+ * error itself, so it isn't repeated at every layer it passes through.
+ */
+export type Layer = 'web' | 'orchestrator' | 'service' | 'data';
+
+function started(logger: ServiceLogger, layer: Layer, step: string): number {
+  logger.info(`${step} started`, { layer, step, phase: 'start' });
+  return Date.now();
+}
+
+function finished(logger: ServiceLogger, layer: Layer, step: string, startedAt: number, error?: unknown): void {
+  logger.info(`${step} finished`, {
+    layer,
+    step,
+    phase: 'end',
+    outcome: error === undefined ? 'ok' : 'error',
+    durationMs: Date.now() - startedAt,
+    ...(error === undefined ? {} : errorFields(error)),
+  });
+}
+
+function errorFields(error: unknown): Meta {
+  return { errorName: (error as Error)?.name, errorMessage: (error as Error)?.message };
+}
+
+/** Wraps an async function so each call writes an entry and a finish line. Stays an async function. */
+export function traceAsync<A extends unknown[], R>(
+  logger: ServiceLogger,
+  layer: Layer,
+  step: string,
+  fn: (...args: A) => Promise<R>,
+): (...args: A) => Promise<R> {
+  return async (...args: A): Promise<R> => {
+    const startedAt = started(logger, layer, step);
+    try {
+      const result = await fn(...args);
+      finished(logger, layer, step, startedAt);
+      return result;
+    } catch (error) {
+      finished(logger, layer, step, startedAt, error);
+      throw error;
+    }
+  };
+}
+
+/**
+ * Traces every method of a domain service class, as `<className>.<method>`:
+ * call once, after the class. Methods returning a promise finish when it
+ * settles; synchronous ones (request validators) finish when they return or
+ * throw. Methods added later are traced with no extra code.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- any class: only its prototype's functions are wrapped
+export function traceMethods(target: abstract new (...args: any[]) => unknown, logger: ServiceLogger, className: string): void {
+  const prototype = target.prototype as Record<string, unknown>;
+  for (const name of Object.getOwnPropertyNames(prototype)) {
+    const descriptor = Object.getOwnPropertyDescriptor(prototype, name);
+    if (name === 'constructor' || !descriptor || typeof descriptor.value !== 'function') continue;
+
+    const original = descriptor.value as (...args: unknown[]) => unknown;
+    const step = `${className}.${name}`;
+    Object.defineProperty(prototype, name, {
+      ...descriptor,
+      value: function traced(this: unknown, ...args: unknown[]) {
+        const startedAt = started(logger, 'service', step);
+        let result: unknown;
+        try {
+          result = original.apply(this, args);
+        } catch (error) {
+          finished(logger, 'service', step, startedAt, error);
+          throw error;
+        }
+        if (result instanceof Promise) {
+          return result.then(
+            (value) => {
+              finished(logger, 'service', step, startedAt);
+              return value;
+            },
+            (error: unknown) => {
+              finished(logger, 'service', step, startedAt, error);
+              throw error;
+            },
+          );
+        }
+        finished(logger, 'service', step, startedAt);
+        return result;
+      },
+    });
+  }
+}
+
+/**
+ * The web layer's entry and finish lines for one request: "Request started"
+ * (with `fields`, e.g. method and path) and "Request completed" (with the
+ * duration and `summarize(result)`, e.g. the status; it may set
+ * `outcome: 'error'` for a 5xx response).
+ */
+export async function traceRequest<T>(
+  logger: ServiceLogger,
+  fields: Meta,
+  fn: () => Promise<T>,
+  summarize: (result: T) => Meta = () => ({}),
+): Promise<T> {
+  logger.info('Request started', { layer: 'web', step: 'request', phase: 'start', ...fields });
+  const startedAt = Date.now();
+  try {
+    const result = await fn();
+    logger.info('Request completed', {
+      layer: 'web',
+      step: 'request',
+      phase: 'end',
+      outcome: 'ok',
+      durationMs: Date.now() - startedAt,
+      ...summarize(result),
+    });
+    return result;
+  } catch (error) {
+    logger.info('Request completed', {
+      layer: 'web',
+      step: 'request',
+      phase: 'end',
+      outcome: 'error',
+      durationMs: Date.now() - startedAt,
+      ...errorFields(error),
+    });
+    throw error;
+  }
 }

@@ -1,7 +1,7 @@
 import type { Writable } from 'stream';
 import { isDomainError } from 'domain-errors';
 import { correlationIdFor } from 'event-utils';
-import { runWithCorrelationId } from 'logger';
+import { runWithCorrelationId, traceRequest } from 'logger';
 import { verifyBearerToken, UnauthorizedError } from 'workspace-auth';
 import { handleChat } from './orchestrators/handleChat.js';
 import { NdjsonWriter } from './util/stream.js';
@@ -18,7 +18,7 @@ import type { ChatEvent, ChatRequestBody } from './types.js';
 export const handler = awslambda.streamifyResponse((event: unknown, responseStream: Writable) => {
   const e = event as ChatEvent;
   const correlationId = correlationIdFor(e);
-  return runWithCorrelationId(correlationId, () => answer(e, correlationId, responseStream));
+  return runWithCorrelationId(correlationId, () => traceRequest(logger, {}, () => answer(e, correlationId, responseStream)));
 });
 
 async function answer(e: ChatEvent, correlationId: string, responseStream: Writable): Promise<void> {
@@ -27,7 +27,6 @@ async function answer(e: ChatEvent, correlationId: string, responseStream: Writa
     headers: { 'Content-Type': 'application/x-ndjson', 'X-Correlation-Id': correlationId },
   });
   const writer = new NdjsonWriter({ write: (chunk) => stream.write(chunk) });
-  logger.info('Incoming chat request');
 
   try {
     const body = JSON.parse(e.body ?? '{}') as ChatRequestBody;

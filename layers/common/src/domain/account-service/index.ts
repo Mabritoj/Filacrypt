@@ -1,5 +1,5 @@
 import { httpError } from 'domain-errors';
-import { createLogger } from 'logger';
+import { createLogger, traceMethods } from 'logger';
 import { MemberService } from 'member-service';
 import { WorkspaceService } from 'workspace-service';
 import { UsageService } from 'usage-service';
@@ -211,3 +211,6 @@ export class AccountService {
     await this.workspaces.deletePartition(partition);
   }
 }
+
+// Every method writes an entry and a finish line (layer "service", step "AccountService.<method>").
+traceMethods(AccountService, logger, 'AccountService');

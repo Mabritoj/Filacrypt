@@ -17,6 +17,9 @@ import {
   type UpdateCommandInput,
 } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
+import { createLogger, traceAsync } from 'logger';
+
+const logger = createLogger('data-layer');
 
 type Item = Record<string, unknown>;
 type WithoutTable<T> = Omit<T, 'TableName'>;
@@ -183,11 +186,30 @@ function createTable(tableName: string): Table {
   };
 }
 
+/**
+ * Every table operation writes an entry and a finish line (layer "data",
+ * step "dynamodb.<operation>"), under the request's correlation ID.
+ */
+function traceTable(table: Table): Table {
+  const trace = <K extends keyof Table>(operation: K) =>
+    traceAsync(logger, 'data', `dynamodb.${operation}`, table[operation] as (...args: never[]) => Promise<unknown>) as Table[K];
+  return {
+    get: trace('get'),
+    put: trace('put'),
+    update: trace('update'),
+    delete: trace('delete'),
+    query: trace('query'),
+    transactWrite: trace('transactWrite'),
+    batchGet: trace('batchGet'),
+    batchDelete: trace('batchDelete'),
+  };
+}
+
 let mainTable: Table | undefined;
 
 /** The app's single DynamoDB table (`TABLE_NAME`). */
 export function getMainTable(): Table {
-  mainTable ??= createTable(config.tableName);
+  mainTable ??= traceTable(createTable(config.tableName));
   return mainTable;
 }
 

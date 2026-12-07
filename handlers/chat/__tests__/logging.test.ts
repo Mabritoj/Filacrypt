@@ -22,8 +22,10 @@ import { handler } from '../index.js';
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const invoke = handler as unknown as (event: unknown, stream: unknown) => Promise<void>;
 
-type Line = Record<string, unknown> & { message: string; level: string; correlationId?: string };
-let logLines: () => Line[];
+type Line = Record<string, unknown> & { message: string; level: string; correlationId?: string; phase?: string };
+let allLines: () => Line[];
+/** Chat's own lines: everything except the entry/finish trace lines every layer writes. */
+const logLines = () => allLines().filter((line) => line.phase === undefined);
 
 beforeEach(() => {
   jest.restoreAllMocks();
@@ -33,7 +35,7 @@ beforeEach(() => {
   ddbMock.on(GetCommand, MEMBER_KEY).resolves({ Item: memberItem('owner') });
   ddbMock.on(QueryCommand).resolves({ Items: [] });
   const logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
-  logLines = () => logSpy.mock.calls.map(([line]) => JSON.parse(line as string));
+  allLines = () => logSpy.mock.calls.map(([line]) => JSON.parse(line as string));
 });
 
 async function chat(turns: ModelTurn[], messages: unknown[] = [{ role: 'user', content: 'what black PLA do I have?' }]) {
@@ -44,8 +46,9 @@ async function chat(turns: ModelTurn[], messages: unknown[] = [{ role: 'user', c
 test('a plain answer logs its arrival and its end, under the call ID', async () => {
   await chat([textTurn('You have 3 spools.')], [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }, { role: 'user', content: 'c' }]);
 
+  expect(allLines()[0]).toMatchObject({ message: 'Request started', service: 'chat-handler', correlationId: 'req-chat', layer: 'web' });
+  expect(allLines().at(-1)).toMatchObject({ message: 'Request completed', correlationId: 'req-chat', outcome: 'ok' });
   expect(logLines()).toEqual([
-    expect.objectContaining({ level: 'INFO', message: 'Incoming chat request', service: 'chat-handler', correlationId: 'req-chat' }),
     expect.objectContaining({
       level: 'INFO',
       message: 'Chat answered',
@@ -64,8 +67,8 @@ test('each tool call is one line: tool, its input, how many spools it returned',
 
   await chat([toolTurn(['search_spools', { colorFamily: 'black', materialType: 'PLA' }]), textTurn('Two.')]);
 
-  expect(logLines().map((line) => line.message)).toEqual(['Incoming chat request', 'Chat tool called', 'Chat answered']);
-  expect(logLines()[1]).toMatchObject({
+  expect(logLines().map((line) => line.message)).toEqual(['Chat tool called', 'Chat answered']);
+  expect(logLines()[0]).toMatchObject({
     level: 'INFO',
     correlationId: 'req-chat',
     tool: 'search_spools',
@@ -73,7 +76,7 @@ test('each tool call is one line: tool, its input, how many spools it returned',
     spools: 2,
     round: 1,
   });
-  expect(logLines()[2]).toMatchObject({ rounds: 2, toolCalls: 1 });
+  expect(logLines()[1]).toMatchObject({ rounds: 2, toolCalls: 1 });
 });
 
 test('a tool that reports an error to the model logs that error', async () => {
@@ -100,18 +103,20 @@ test("never logs the user's messages or the model's text", async () => {
     [{ role: 'user', content: 'PRIVATE-QUESTION-TEXT' }],
   );
 
-  const everything = JSON.stringify(logLines());
+  const everything = JSON.stringify(allLines());
   expect(everything).not.toContain('PRIVATE-QUESTION-TEXT');
   expect(everything).not.toContain('PRIVATE-ANSWER-TEXT');
 });
 
-test('a rejected call still logs its arrival before the rejection', async () => {
+test('a rejected call is bracketed by Request started / Request completed, with the rejection in between', async () => {
   ddbMock.on(GetCommand, MEMBER_KEY).resolves({});
 
   await chat([textTurn('never sent')]);
 
-  expect(logLines().map((line) => [line.level, line.message])).toEqual([
-    ['INFO', 'Incoming chat request'],
+  const web = allLines().filter((line) => line.layer === 'web' || line.phase === undefined);
+  expect(web.map((line) => [line.level, line.message])).toEqual([
+    ['INFO', 'Request started'],
     ['WARN', 'Rejected a non-member chat request'],
+    ['INFO', 'Request completed'],
   ]);
 });

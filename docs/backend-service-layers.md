@@ -219,12 +219,24 @@ One ID per API call, owned by the backend. The website neither creates nor sends
   The client still gets a plain 403, and the token is never logged.
 - **API Gateway access logs** (`/aws/apigateway/<stack>-http-api-access`, 30 days): one JSON line per call, with `correlationId` set to the same request ID. They are the only record of calls that never reach a Lambda.
 
-**What a call logs.** Every call is visible, every change is visible, and plain reads aren't spelled out:
+**What a call logs: every layer, entry and finish.** Each layer a call passes through writes a start line and a finish line, so one correlation ID shows the whole path, nested in order:
 
-- **Every call:** API Gateway's access line, the authorizer's decision (workspace routes), the handler's "Incoming request" (chat: "Incoming chat request"), and any warning or error with its reason.
-- **Every change:** the service that made it ("Spool created", "Member role updated", "Workspace ownership transferred", ...).
-- **Chat:** one "Chat tool called" line per tool the model uses (tool, input filters, spools returned, any error it reported), then "Chat answered" (rounds, tool calls), or a warning at the 5-round limit. The user's messages and the model's text are never logged.
-- **Not logged:** plain reads inside services (listing spools, reading a profile), to keep log volume down.
+| Layer | Lines | Written by |
+|---|---|---|
+| web | `Request started` (method, path / routeKey / triggerSource) and `Request completed` (status, `durationMs`) | `traceRequest` in each `index.ts` |
+| orchestrator | `handleX started` / `handleX finished` | `traceAsync` wrapping each exported `handleX` |
+| service | `SpoolService.getSpool started` / `... finished`, for every method (reads included) | `traceMethods(Class, logger, 'Class')` after each service class |
+| data | `dynamodb.get started` / `... finished` (every table operation), `cognito.adminDeleteUser`, `bedrock.streamTurn` | `traceAsync` in data-layer, user-directory, assistant-model |
+
+- **Fields on every trace line:** `layer`, `step` and `phase` (`start` or `end`).
+- **Fields on finish lines:** `outcome` (`ok` or `error`) and `durationMs`, plus `errorName` and `errorMessage` on errors.
+- **Where errors are logged:** a failure shows as `outcome: error` on every layer it passes through, at info level. The web layer is the one place that logs it at error level, so it appears once.
+- **Business lines in between:** the authorizer's decision with its reason; the change lines ("Spool created", ...); chat's "Chat tool called" and "Chat answered". The user's chat messages and the model's text are never logged.
+- **Enforced:** `handlers/__tests__/correlation-rules.test.ts` fails if a web layer, an orchestrator, a service class or a data-tier package stops tracing.
+
+A typical call writes 10 to 20 lines.
+
+**Seeing a call's path.** Add `| filter ispresent(phase)` to the query below to show only the trace lines. Add `| filter phase = "end" | sort durationMs desc` to see where the time went.
 
 **Finding one call everywhere.** In CloudWatch Logs Insights, select the access-log group and the function log groups, then run:
 

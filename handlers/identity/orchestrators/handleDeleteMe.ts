@@ -4,6 +4,7 @@ import { noContent, requestError } from '../response.js';
 import { parseJsonBody } from '../util/http.js';
 import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
+import { traceAsync } from 'logger';
 
 const accountService = new AccountService();
 const userService = new UserService();
@@ -18,7 +19,7 @@ const userService = new UserService();
  *    log it for manual cleanup and still succeed. The reverse order would
  *    risk a user locked out of an account whose data can never be removed.
  */
-export async function handleDeleteMe(correlationId: string, userId: string, body: string | undefined): Promise<Response> {
+export const handleDeleteMe = traceAsync(logger, 'orchestrator', 'handleDeleteMe', async (correlationId: string, userId: string, body: string | undefined): Promise<Response> => {
   const request = parseJsonBody(body);
 
   const impact = await accountService.getDeletionImpact(userId);
@@ -37,4 +38,4 @@ export async function handleDeleteMe(correlationId: string, userId: string, body
   }
 
   return noContent(correlationId);
-}
+});

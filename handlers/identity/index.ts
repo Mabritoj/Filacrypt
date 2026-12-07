@@ -2,7 +2,7 @@ import { correlationIdFor, getUserId } from 'event-utils';
 import { statusCodeFor, errorCodeFor, clientMessageFor, detailsFor } from 'domain-errors';
 import { requestError } from './response.js';
 import { signUpClaims } from './util/http.js';
-import { runWithCorrelationId } from 'logger';
+import { runWithCorrelationId, traceRequest } from 'logger';
 import { logger } from './util/logger.js';
 import type { IdentityEvent, Response } from './types.js';
 
@@ -29,15 +29,23 @@ const ROUTE = {
  */
 export const handler = (event: IdentityEvent): Promise<Response> => {
   const correlationId = correlationIdFor(event);
-  return runWithCorrelationId(correlationId, () => route(event, correlationId));
+  const request = { method: event.requestContext.http.method, path: event.rawPath };
+  return runWithCorrelationId(correlationId, () =>
+    traceRequest(logger, request, () => route(event, correlationId), statusSummary),
+  );
 };
+
+/** "Request completed" records the status; a 5xx is an error outcome. */
+const statusSummary = (response: { statusCode?: number }) => ({
+  status: response.statusCode,
+  ...((response.statusCode ?? 200) >= 500 ? { outcome: 'error' } : {}),
+});
 
 async function route(event: IdentityEvent, correlationId: string): Promise<Response> {
   const method = event.requestContext.http.method;
   const path = event.rawPath;
   const userId = () => getUserId(event);
 
-  logger.info('Incoming request', { method, path });
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.

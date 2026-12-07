@@ -6,6 +6,7 @@ import { MAX_HISTORY_MESSAGES, MAX_TOOL_ITERATIONS, TOOL_DEFINITIONS } from '../
 import type { NdjsonWriter } from '../util/stream.js';
 import { logger } from '../util/logger.js';
 import type { ChatMessage } from '../types.js';
+import { traceAsync } from 'logger';
 
 const memberService = new MemberService();
 const spoolService = new SpoolService();
@@ -25,13 +26,13 @@ interface ToolOutcome {
  * MAX_TOOL_ITERATIONS rounds), streaming its text and the spool IDs each tool
  * returns. Always ends with a `done` event.
  */
-export async function handleChat(
+export const handleChat = traceAsync(logger, 'orchestrator', 'handleChat', async (
   correlationId: string,
   userId: string,
   workspaceId: string,
   history: ChatMessage[],
   writer: NdjsonWriter,
-): Promise<void> {
+): Promise<void> => {
   await memberService.assertFilamentPermission(userId, workspaceId, 'read');
 
   const messages: ModelMessage[] = history.slice(-MAX_HISTORY_MESSAGES);
@@ -78,7 +79,7 @@ export async function handleChat(
   logger.warning('Chat stopped at the tool-round limit', { ...call, rounds: MAX_TOOL_ITERATIONS, toolCalls });
   writer.error('I could not finish that in a reasonable number of steps. Try a narrower question.');
   writer.done();
-}
+});
 
 /** The error a tool reported back to the model (unknown tool, missing spool), for the log line. */
 function toolError(outcome: ToolOutcome): { error?: string } {

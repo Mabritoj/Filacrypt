@@ -33,7 +33,8 @@ const ddbMock = mockClient(DynamoDBDocumentClient);
 const cognitoMock = mockClient(CognitoIdentityProviderClient);
 
 /** Every structured log line written since the last reset. */
-let logLines: () => { service?: string; message?: string; correlationId?: string }[];
+type Line = { service?: string; message?: string; correlationId?: string; layer?: string; step?: string; phase?: string; outcome?: string };
+let logLines: () => Line[];
 
 beforeEach(() => {
   jest.restoreAllMocks();
@@ -69,7 +70,7 @@ test("the authorizer and the workspace handler log one request under API Gateway
 
   expect(decision).toMatchObject({ isAuthorized: true });
   expect(response.headers?.['X-Correlation-Id']).toBe('req-shared');
-  expect(expectAllTagged('req-shared')).toEqual(['permission-authorizer', 'workspace-handler']);
+  expect(expectAllTagged('req-shared')).toEqual(['data-layer', 'member-service', 'permission-authorizer', 'workspace-handler', 'workspace-service']);
 });
 
 test('deleting a spool: the orchestrator and both services it calls log under the request ID', async () => {
@@ -83,7 +84,7 @@ test('deleting a spool: the orchestrator and both services it calls log under th
 
   expect(response.statusCode).toBe(204);
   expect(response.headers?.['X-Correlation-Id']).toBe('req-del');
-  expect(expectAllTagged('req-del')).toEqual(['spool-service', 'usage-service', 'workspace-handler']);
+  expect(expectAllTagged('req-del')).toEqual(['data-layer', 'spool-service', 'usage-service', 'workspace-handler']);
 });
 
 test('deleting an account: the facade and every service it coordinates log under the request ID', async () => {
@@ -111,8 +112,11 @@ test('deleting an account: the facade and every service it coordinates log under
   expect(response.headers?.['X-Correlation-Id']).toBe('req-account');
   expect(expectAllTagged('req-account')).toEqual([
     'account-service',
+    'data-layer',
     'identity-handler',
+    'member-service',
     'usage-service',
+    'user-directory',
     'user-service',
     'workspace-service',
   ]);
@@ -133,4 +137,54 @@ test('two overlapping requests never share or swap IDs', async () => {
     ['s-a', 'req-a'],
     ['s-b', 'req-b'],
   ]);
+});
+
+test('one call traced end to end: entry and finish lines from every layer, nested in order', async () => {
+  ddbMock.on(DeleteCommand).resolves({});
+  ddbMock.on(QueryCommand).resolves({ Items: [{ PK: 'SPOOL#s-1', SK: 'EVENT#1' }] });
+  ddbMock.on(BatchWriteCommand).resolves({});
+
+  await workspace(
+    workspaceEvent('DELETE', '/workspaces/ws-1/spools/s-1', { pathParameters: { workspaceId: 'ws-1', spoolId: 's-1' }, requestId: 'req-trace' }),
+  );
+
+  const trace = logLines()
+    .filter((line) => line.phase !== undefined)
+    .map((line) => `${line.phase === 'start' ? '>' : '<'} ${line.layer} ${line.step}`);
+  expect(trace).toEqual([
+    '> web request',
+    '> orchestrator handleDeleteSpool',
+    '> service SpoolService.deleteSpool',
+    '> data dynamodb.delete',
+    '< data dynamodb.delete',
+    '< service SpoolService.deleteSpool',
+    '> service UsageService.deleteForSpool',
+    '> data dynamodb.query',
+    '< data dynamodb.query',
+    '> data dynamodb.batchDelete',
+    '< data dynamodb.batchDelete',
+    '< service UsageService.deleteForSpool',
+    '< orchestrator handleDeleteSpool',
+    '< web request',
+  ]);
+  expect(logLines().filter((line) => line.phase === 'end').every((line) => line.outcome === 'ok')).toBe(true);
+  expect(logLines().every((line) => line.correlationId === 'req-trace')).toBe(true);
+});
+
+test('a failure deep down shows on every layer it passes through, and is logged as an error once', async () => {
+  ddbMock.on(GetCommand).rejects(Object.assign(new Error('Rate exceeded'), { name: 'ThrottlingException' }));
+
+  const response = await workspace(
+    workspaceEvent('GET', '/workspaces/ws-1/spools/s-1', { pathParameters: { workspaceId: 'ws-1', spoolId: 's-1' }, requestId: 'req-fail' }),
+  );
+
+  expect(response.statusCode).toBe(500);
+  const ends = logLines().filter((line) => line.phase === 'end').map((line) => [line.layer, line.outcome]);
+  expect(ends).toEqual([
+    ['data', 'error'],
+    ['service', 'error'],
+    ['orchestrator', 'error'],
+    ['web', 'error'], // the web layer answered a 500
+  ]);
+  expect(logLines().filter((line) => (line as { level?: string }).level === 'ERROR')).toHaveLength(1);
 });

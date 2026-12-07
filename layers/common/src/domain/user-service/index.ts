@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, transactionCancellationCodes, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { deleteUser as deleteDirectoryUser } from 'user-directory';
-import { createLogger } from 'logger';
+import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('user-service');
 
@@ -324,3 +324,6 @@ export class UserService {
     logger.info('User profile deleted', { userId });
   }
 }
+
+// Every method writes an entry and a finish line (layer "service", step "UserService.<method>").
+traceMethods(UserService, logger, 'UserService');

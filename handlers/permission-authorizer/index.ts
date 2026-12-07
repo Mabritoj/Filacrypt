@@ -1,5 +1,5 @@
 import { correlationIdFor } from 'event-utils';
-import { runWithCorrelationId } from 'logger';
+import { runWithCorrelationId, traceRequest } from 'logger';
 import { verifyBearerToken, UnauthorizedError } from 'workspace-auth';
 import { handleAuthorize } from './orchestrators/handleAuthorize.js';
 import { deny } from './util/decision.js';
@@ -15,7 +15,11 @@ import type { AuthorizerEvent, AuthorizerResult } from './types.js';
  */
 export const handler = (event: AuthorizerEvent): Promise<AuthorizerResult> => {
   const correlationId = correlationIdFor(event);
-  return runWithCorrelationId(correlationId, () => authorize(event, correlationId));
+  return runWithCorrelationId(correlationId, () =>
+    traceRequest(logger, { routeKey: event.routeKey }, () => authorize(event, correlationId), (result) => ({
+      authorized: result.isAuthorized,
+    })),
+  );
 };
 
 async function authorize(event: AuthorizerEvent, correlationId: string): Promise<AuthorizerResult> {

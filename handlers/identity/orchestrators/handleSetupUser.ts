@@ -4,6 +4,7 @@ import { success } from '../response.js';
 import { parseJsonBody } from '../util/http.js';
 import { logger } from '../util/logger.js';
 import type { Response, SignUpClaims } from '../types.js';
+import { traceAsync } from 'logger';
 
 const accountService = new AccountService();
 const userService = new UserService();
@@ -18,11 +19,11 @@ const userService = new UserService();
  *    wrote. Losing a race against a concurrent sign-up of the same user
  *    returns the winner (200), read consistently.
  */
-export async function handleSetupUser(
+export const handleSetupUser = traceAsync(logger, 'orchestrator', 'handleSetupUser', async (
   correlationId: string,
   claims: SignUpClaims,
   body: string | undefined,
-): Promise<Response> {
+): Promise<Response> => {
   const { userId, email, emailVerified } = claims;
 
   // One parallel round on every app load. The email-index check does nothing
@@ -52,4 +53,4 @@ export async function handleSetupUser(
   // index (GSI1) is eventually consistent, so a re-read could return no
   // workspaces yet, and the website uses workspaceIds[0] as the current one.
   return success(201, { user: outcome.user, workspaceIds: [outcome.workspaceId] }, correlationId);
-}
+});
