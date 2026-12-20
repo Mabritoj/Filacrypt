@@ -81,7 +81,7 @@ A first deploy into an empty account creates the ACM certificate and the CloudFr
 - A **new app-stack parameter** goes in three places: a parameter plus a `DeployProject` environment variable
   in `template.yaml`, the `--parameter-overrides` in `deploy.yml`, and `samconfig.toml.example`.
 - A **new nested stack** in `webapp/template.yaml` must be added to `CodeBuildDeployRole`'s CloudFormation
-  resources, and to `NestedStacks` in `iam/backend-policy.json` and `DeployAppStack` in
+  resources, and to `NestedStacks` in `iam/webapp-backend-policy.json` and `DeployAppStack` in
   `iam/codepipeline-boundary-policy.json` (then publish new policy versions). They are listed by logical ID, never as a prefix wildcard.
 - To pause automatic deploys, redeploy with `SourceDetectChanges=false`. The pipeline then runs only on
   `start-pipeline-execution` or "Release change".

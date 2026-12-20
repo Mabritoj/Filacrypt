@@ -4,10 +4,10 @@ Policy templates for the two CloudFormation execution roles. CloudFormation assu
 template. They are created by hand, once per AWS account, because they have to exist before either stack does. These
 files replace `AdministratorAccess`.
 
-| Role                                    | Deploys                                                              | Policies to attach                                                                       |
-| --------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `filacrypt-cfn-deployment`              | `webapp/template.yaml`: the backend and the website's infrastructure | `filacrypt-backend-policy`, `filacrypt-frontend-policy`, `filacrypt-backend-role-policy` |
-| `filacrypt-codepipeline-cfn-deployment` | `codepipeline/template.yaml`: the pipeline                           | `filacrypt-codepipeline-policy`, `filacrypt-codepipeline-role-policy`                    |
+| Role                                    | Deploys                                                              | Policies to attach                                                                                            |
+| --------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `filacrypt-cfn-deployment`              | `webapp/template.yaml`: the backend and the website's infrastructure | `filacrypt-webapp-backend-policy`, `filacrypt-webapp-frontend-policy`, `filacrypt-webapp-backend-role-policy` |
+| `filacrypt-codepipeline-cfn-deployment` | `codepipeline/template.yaml`: the pipeline                           | `filacrypt-codepipeline-policy`, `filacrypt-codepipeline-role-policy`                                         |
 
 They are separate so that an app deploy can't change the pipeline. `filacrypt-codepipeline-cfn-deployment` can't touch the app's
 resources directly either, but it does control the pipeline that deploys them. The website's files are uploaded by
@@ -16,12 +16,12 @@ neither role: the pipeline's `CodeBuildDeployRole` does that.
 | File                                | Becomes                                                 | Covers                                                               |
 | ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
 | `trust-policy.json`                 | The trust policy of both roles                          | Lets `cloudformation.amazonaws.com` assume the role                  |
-| `backend-policy.json`               | Managed policy `filacrypt-webapp-backend-policy`               | Nested stacks, Lambda, the common layer, DynamoDB, Cognito           |
-| `frontend-policy.json`              | Managed policy `filacrypt-webapp-frontend-policy`              | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
-| `backend-role-policy.json`          | Managed policy `filacrypt-webapp-backend-role-policy`          | Creating, editing and passing the Lambda function roles              |
+| `webapp-backend-policy.json`        | Managed policy `filacrypt-webapp-backend-policy`        | Nested stacks, Lambda, the common layer, DynamoDB, Cognito           |
+| `webapp-frontend-policy.json`       | Managed policy `filacrypt-webapp-frontend-policy`       | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
+| `webapp-backend-role-policy.json`   | Managed policy `filacrypt-webapp-backend-role-policy`   | Creating, editing and passing the Lambda function roles              |
 | `codepipeline-policy.json`          | Managed policy `filacrypt-codepipeline-policy`          | Pipeline, CodeBuild projects, artifact bucket, build logs            |
 | `codepipeline-role-policy.json`     | Managed policy `filacrypt-codepipeline-role-policy`     | Creating, editing and passing the pipeline and CodeBuild roles       |
-| `boundary-policy.json`              | Managed policy `filacrypt-webapp-boundary-policy`              | Permissions boundary: the most any Lambda function role can do       |
+| `webapp-boundary-policy.json`       | Managed policy `filacrypt-webapp-boundary-policy`       | Permissions boundary: the most any Lambda function role can do       |
 | `codepipeline-boundary-policy.json` | Managed policy `filacrypt-codepipeline-boundary-policy` | Permissions boundary: the most any pipeline or CodeBuild role can do |
 | `iam-user-deployment-policy.json`   | Managed policy `filacrypt-iam-user-deployment-policy`   | Your own IAM user: running `sam deploy` in `codepipeline/`           |
 
@@ -71,7 +71,7 @@ for r in filacrypt-cfn-deployment filacrypt-codepipeline-cfn-deployment; do
 done
 
 # Boundaries: create only, don't attach.
-for b in boundary-policy codepipeline-boundary-policy; do
+for b in webapp-boundary-policy codepipeline-boundary-policy; do
   aws iam create-policy --policy-name "filacrypt-$b" --policy-document "file://$b.json"
 done
 
@@ -83,7 +83,7 @@ create_and_attach() {   # <role> <policy>...
       --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/filacrypt-$p"
   done
 }
-create_and_attach filacrypt-cfn-deployment backend-policy frontend-policy backend-role-policy
+create_and_attach filacrypt-cfn-deployment webapp-backend-policy webapp-frontend-policy webapp-backend-role-policy
 create_and_attach filacrypt-codepipeline-cfn-deployment codepipeline-policy codepipeline-role-policy
 
 # Your own IAM user, so it can run `sam deploy` in codepipeline/.
@@ -108,11 +108,11 @@ To change a policy later, edit the file, render it again and publish a new versi
 
 ```bash
 aws iam create-policy-version --set-as-default \
-  --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/filacrypt-backend-role-policy" \
-  --policy-document file://backend-role-policy.json
+  --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/filacrypt-webapp-backend-role-policy" \
+  --policy-document file://webapp-backend-role-policy.json
 ```
 
-Keep the role names. `backend-policy.json` and `codepipeline-boundary-policy.json` refer to `filacrypt-cfn-deployment`
+Keep the role names. `webapp-backend-policy.json` and `codepipeline-boundary-policy.json` refer to `filacrypt-cfn-deployment`
 by name. If you rename a deploy role, never end it in `-codebuild`, `-codebuild-deploy` or `-pipeline`, or put
 `FunctionRole-` in it: those are the patterns the deploy roles are allowed to edit.
 
@@ -170,11 +170,11 @@ rollback finish, then fix the policy.
 ## When to update these files
 
 - A new nested stack in `webapp/template.yaml`: add its logical ID to `NestedStacks` in
-  `backend-policy.json` and to `DeployAppStack` in `codepipeline-boundary-policy.json`.
-- A new permission on a Lambda role (including a new Bedrock model): add it to `boundary-policy.json`.
+  `webapp-backend-policy.json` and to `DeployAppStack` in `codepipeline-boundary-policy.json`.
+- A new permission on a Lambda role (including a new Bedrock model): add it to `webapp-boundary-policy.json`.
 - A new permission on a pipeline or CodeBuild role: add it to `codepipeline-boundary-policy.json`.
 - A new Lambda function: its logical ID must end in `Function` and its `FunctionName` must start with `filacrypt-`.
 - A new AWS managed policy on a function role: add its ARN to the condition of
-  `AttachFunctionRoleManagedPolicy` in `backend-role-policy.json`, and its actions to `boundary-policy.json`.
+  `AttachFunctionRoleManagedPolicy` in `webapp-backend-role-policy.json`, and its actions to `webapp-boundary-policy.json`.
 - A new resource type, or a new feature on an existing one (such as KMS keys, VPC config or reserved concurrency): add
   its actions.
