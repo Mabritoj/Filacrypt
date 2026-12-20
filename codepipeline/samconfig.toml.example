@@ -39,7 +39,7 @@ parameter_overrides = [
   "HostedZoneId=<YOUR_ROUTE53_HOSTED_ZONE_ID>",
   "SamArtifactsBucketName=<YOUR_SAM_DEPLOYMENTS_BUCKET>",
   "SamArtifactsPrefix=filacrypt-dev",
-  "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt_sam_deployments",
+  "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-cfn-deployment",
   "EnableManualApproval=false"
 ]
 tags = "BACKUP=\"filacrypt-dev-pipeline\""
@@ -70,7 +70,7 @@ parameter_overrides = [
   "HostedZoneId=<YOUR_ROUTE53_HOSTED_ZONE_ID>",
   "SamArtifactsBucketName=<YOUR_SAM_DEPLOYMENTS_BUCKET>",
   "SamArtifactsPrefix=filacrypt-prd",
-  "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt_sam_deployments",
+  "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-cfn-deployment",
   "EnableManualApproval=true"
 ]
 tags = "BACKUP=\"filacrypt-prd-pipeline\""

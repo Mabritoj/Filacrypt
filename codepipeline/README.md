@@ -37,7 +37,7 @@ and `CfnDeployRoleArn`. Keep them in line with the matching section of your loca
   The GitHub handshake can only be completed in the console.
 - The existing SAM deployment bucket (`webapp/docs/deployment.md`, Step 4).
 - Two CloudFormation execution roles, created by hand from [`iam/`](iam/README.md): `filacrypt-codepipeline-cfn-deployment`
-  deploys this stack (`role_arn`), and `filacrypt_sam_deployments` deploys the app stack (`CfnDeployRoleArn`).
+  deploys this stack (`role_arn`), and `filacrypt-cfn-deployment` deploys the app stack (`CfnDeployRoleArn`).
 - The `filacrypt-codepipeline-boundary-policy` and `filacrypt-boundary-policy` managed policies, also from `iam/`. Both
   templates set them as permissions boundaries, so deploys fail without them.
 - The app's domain and Route53 hosted zone (`webapp/docs/deployment.md`, Step 2).
@@ -86,7 +86,7 @@ A first deploy into an empty account creates the ACM certificate and the CloudFr
 - To pause automatic deploys, redeploy with `SourceDetectChanges=false`. The pipeline then runs only on
   `start-pipeline-execution` or "Release change".
 - If a deploy fails on a permission, the stack event names the action. CloudFormation resource permissions
-  belong to the execution role (`filacrypt_sam_deployments` for the app stack, `filacrypt-codepipeline-cfn-deployment` for
+  belong to the execution role (`filacrypt-cfn-deployment` for the app stack, `filacrypt-codepipeline-cfn-deployment` for
   this one); control-plane, S3 and CloudFront permissions
   belong to `CodeBuildDeployRole` in this template **and** to its permissions boundary
   (`iam/codepipeline-boundary-policy.json`).
