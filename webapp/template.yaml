@@ -9,7 +9,7 @@ Globals:
     # Caps what any function role can ever do, whatever its own policies say.
     # Created by hand (codepipeline/iam/boundary-policy.json) and must exist before
     # this stack deploys: the CloudFormation role can't create a role without it.
-    PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-boundary-policy'
+    PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-webapp-boundary-policy'
 
 Parameters:
   DomainName:

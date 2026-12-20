@@ -56,7 +56,7 @@ Parameters:
   CfnDeployRoleArn:
     Type: String
     Description: >-
-      ARN of the existing CloudFormation execution role (filacrypt_sam_deployments, the
+      ARN of the existing CloudFormation execution role (filacrypt-cfn-deployment, the
       role_arn in webapp/samconfig.toml). Passed to sam deploy --role-arn so
       CodeBuildDeployRole never needs the app stack's own resource permissions directly.
   EnableManualApproval:

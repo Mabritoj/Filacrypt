@@ -6,7 +6,7 @@ files replace `AdministratorAccess`.
 
 | Role                                    | Deploys                                                              | Policies to attach                                                                       |
 | --------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `filacrypt_sam_deployments`             | `webapp/template.yaml`: the backend and the website's infrastructure | `filacrypt-backend-policy`, `filacrypt-frontend-policy`, `filacrypt-backend-role-policy` |
+| `filacrypt-cfn-deployment`              | `webapp/template.yaml`: the backend and the website's infrastructure | `filacrypt-backend-policy`, `filacrypt-frontend-policy`, `filacrypt-backend-role-policy` |
 | `filacrypt-codepipeline-cfn-deployment` | `codepipeline/template.yaml`: the pipeline                           | `filacrypt-codepipeline-policy`, `filacrypt-codepipeline-role-policy`                    |
 
 They are separate so that an app deploy can't change the pipeline. `filacrypt-codepipeline-cfn-deployment` can't touch the app's
@@ -16,12 +16,12 @@ neither role: the pipeline's `CodeBuildDeployRole` does that.
 | File                                | Becomes                                                 | Covers                                                               |
 | ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
 | `trust-policy.json`                 | The trust policy of both roles                          | Lets `cloudformation.amazonaws.com` assume the role                  |
-| `backend-policy.json`               | Managed policy `filacrypt-backend-policy`               | Nested stacks, Lambda, the common layer, DynamoDB, Cognito           |
-| `frontend-policy.json`              | Managed policy `filacrypt-frontend-policy`              | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
-| `backend-role-policy.json`          | Managed policy `filacrypt-backend-role-policy`          | Creating, editing and passing the Lambda function roles              |
+| `backend-policy.json`               | Managed policy `filacrypt-webapp-backend-policy`               | Nested stacks, Lambda, the common layer, DynamoDB, Cognito           |
+| `frontend-policy.json`              | Managed policy `filacrypt-webapp-frontend-policy`              | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
+| `backend-role-policy.json`          | Managed policy `filacrypt-webapp-backend-role-policy`          | Creating, editing and passing the Lambda function roles              |
 | `codepipeline-policy.json`          | Managed policy `filacrypt-codepipeline-policy`          | Pipeline, CodeBuild projects, artifact bucket, build logs            |
 | `codepipeline-role-policy.json`     | Managed policy `filacrypt-codepipeline-role-policy`     | Creating, editing and passing the pipeline and CodeBuild roles       |
-| `boundary-policy.json`              | Managed policy `filacrypt-boundary-policy`              | Permissions boundary: the most any Lambda function role can do       |
+| `boundary-policy.json`              | Managed policy `filacrypt-webapp-boundary-policy`              | Permissions boundary: the most any Lambda function role can do       |
 | `codepipeline-boundary-policy.json` | Managed policy `filacrypt-codepipeline-boundary-policy` | Permissions boundary: the most any pipeline or CodeBuild role can do |
 | `iam-user-deployment-policy.json`   | Managed policy `filacrypt-iam-user-deployment-policy`   | Your own IAM user: running `sam deploy` in `codepipeline/`           |
 
@@ -66,7 +66,7 @@ Use the same values as `samconfig.toml`. The region is fixed to `us-east-1`.
 cd rendered.local
 
 # Skip create-role for a role that already exists.
-for r in filacrypt_sam_deployments filacrypt-codepipeline-cfn-deployment; do
+for r in filacrypt-cfn-deployment filacrypt-codepipeline-cfn-deployment; do
   aws iam create-role --role-name "$r" --assume-role-policy-document file://trust-policy.json
 done
 
@@ -83,7 +83,7 @@ create_and_attach() {   # <role> <policy>...
       --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/filacrypt-$p"
   done
 }
-create_and_attach filacrypt_sam_deployments backend-policy frontend-policy backend-role-policy
+create_and_attach filacrypt-cfn-deployment backend-policy frontend-policy backend-role-policy
 create_and_attach filacrypt-codepipeline-cfn-deployment codepipeline-policy codepipeline-role-policy
 
 # Your own IAM user, so it can run `sam deploy` in codepipeline/.
@@ -100,9 +100,9 @@ In both `samconfig.toml` files, `role_arn` is the role that deploys that templat
 
 | File                          | Setting            | Role                                    |
 | ----------------------------- | ------------------ | --------------------------------------- |
-| `webapp/samconfig.toml`       | `role_arn`         | `filacrypt_sam_deployments`             |
+| `webapp/samconfig.toml`       | `role_arn`         | `filacrypt-cfn-deployment`              |
 | `codepipeline/samconfig.toml` | `role_arn`         | `filacrypt-codepipeline-cfn-deployment` |
-| `codepipeline/samconfig.toml` | `CfnDeployRoleArn` | `filacrypt_sam_deployments`             |
+| `codepipeline/samconfig.toml` | `CfnDeployRoleArn` | `filacrypt-cfn-deployment`              |
 
 To change a policy later, edit the file, render it again and publish a new version. IAM keeps at most five versions.
 
@@ -112,20 +112,20 @@ aws iam create-policy-version --set-as-default \
   --policy-document file://backend-role-policy.json
 ```
 
-Keep the role names. `backend-policy.json` and `codepipeline-boundary-policy.json` refer to `filacrypt_sam_deployments`
+Keep the role names. `backend-policy.json` and `codepipeline-boundary-policy.json` refer to `filacrypt-cfn-deployment`
 by name. If you rename a deploy role, never end it in `-codebuild`, `-codebuild-deploy` or `-pipeline`, or put
 `FunctionRole-` in it: those are the patterns the deploy roles are allowed to edit.
 
 ## Step 3: Migrate an existing deployment
 
-Skip this for a new account. If both stacks were deployed through `filacrypt_sam_deployments` with `AdministratorAccess`,
+Skip this for a new account. If both stacks were deployed through `filacrypt-cfn-deployment` with `AdministratorAccess`,
 keep using it for both until the existing roles have their boundaries. Otherwise a failed first deploy can't roll back,
 because the scoped policies don't allow removing a boundary.
 
 1. Create the policies and boundaries (Step 2) **before** pushing the template change. A push to `dev` deploys
-   automatically, and it fails if `filacrypt-boundary-policy` doesn't exist.
+   automatically, and it fails if `filacrypt-webapp-boundary-policy` doesn't exist.
 2. Deploy both stacks with `AdministratorAccess` still attached, and `role_arn` in `codepipeline/samconfig.toml` still set to
-   `filacrypt_sam_deployments`.
+   `filacrypt-cfn-deployment`.
 3. Check that every role has its boundary. Each line should end in a policy ARN, not `None`:
 
    ```bash
@@ -139,7 +139,7 @@ because the scoped policies don't allow removing a boundary.
 5. Detach `AdministratorAccess`. Until then the scoped policies have no effect:
 
    ```bash
-   aws iam detach-role-policy --role-name filacrypt_sam_deployments \
+   aws iam detach-role-policy --role-name filacrypt-cfn-deployment \
      --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
    ```
 

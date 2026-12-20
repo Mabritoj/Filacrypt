@@ -89,7 +89,7 @@
       "Sid": "PassDeployRole",
       "Effect": "Allow",
       "Action": "iam:PassRole",
-      "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt_sam_deployments",
+      "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-cfn-deployment",
       "Condition": {
         "StringEquals": {
           "iam:PassedToService": "cloudformation.amazonaws.com"
