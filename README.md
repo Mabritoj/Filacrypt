@@ -15,7 +15,7 @@ It's built on OpenPrintTag, Prusa's open standard for NFC filament tags, so it i
 
 ## Getting started
 
-First time deploying this kind of thing? Start with [`webapp/docs/deployment.md`](webapp/docs/deployment.md) — a full first-time walkthrough that covers creating an AWS account, pointing a domain at Route53, and every step in between. What follows here is the condensed version, for once you've got an AWS account, a domain in Route53, a deploy IAM role, and an S3 deployment bucket already in hand.
+First time deploying this kind of thing? Start with [`webapp/docs/deployment.md`](webapp/docs/deployment.md) — a full first-time walkthrough that covers creating an AWS account, pointing a domain at Route53, and every step in between. What follows here is the condensed version, for once you've got an AWS account, a domain in Route53, a deploy IAM role, the `filacrypt-boundary-policy` IAM policy, and an S3 deployment bucket already in hand.
 
 Requires [Node.js](https://nodejs.org/) 20+, the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), and valid AWS credentials.
 

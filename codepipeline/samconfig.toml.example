@@ -8,6 +8,9 @@
 #
 # The app-stack values (StackName, DomainName, HostedZoneId, SamArtifacts*, CfnDeployRoleArn)
 # must match webapp/samconfig.toml's section for the same environment.
+#
+# role_arn and CfnDeployRoleArn are different roles (see iam/README.md): role_arn deploys this
+# pipeline stack, CfnDeployRoleArn is what the pipeline uses to deploy the app stack.
 version = 0.1
 
 [dev]
@@ -23,7 +26,7 @@ confirm_changeset = true
 s3_bucket = "<YOUR_SAM_DEPLOYMENTS_BUCKET>"
 s3_prefix = "filacrypt-dev-pipeline"
 region = "us-east-1"
-role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt_sam_deployments"
+role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-codepipeline-cfn-deployment"
 parameter_overrides = [
   "GitHubConnectionArn=<CODECONNECTIONS_ARN>",
   "GitHubOwner=<GITHUB_OWNER>",
@@ -54,7 +57,7 @@ confirm_changeset = true
 s3_bucket = "<YOUR_SAM_DEPLOYMENTS_BUCKET>"
 s3_prefix = "filacrypt-prd-pipeline"
 region = "us-east-1"
-role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt_sam_deployments"
+role_arn = "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-codepipeline-cfn-deployment"
 parameter_overrides = [
   "GitHubConnectionArn=<CODECONNECTIONS_ARN>",
   "GitHubOwner=<GITHUB_OWNER>",

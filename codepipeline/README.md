@@ -35,9 +35,11 @@ and `CfnDeployRoleArn`. Keep them in line with the matching section of your loca
 - AWS CLI v2 and SAM CLI, with credentials for the target account.
 - A CodeConnections connection to this GitHub repo in the target account and region, with status `Available`.
   The GitHub handshake can only be completed in the console.
-- The existing SAM deployment bucket and the `filacrypt_sam_deployments` CloudFormation execution role
-  (`webapp/docs/deployment.md`, Steps 3 and 4). The role's trust policy must allow
-  `cloudformation.amazonaws.com`.
+- The existing SAM deployment bucket (`webapp/docs/deployment.md`, Step 4).
+- Two CloudFormation execution roles, created by hand from [`iam/`](iam/README.md): `filacrypt-codepipeline-cfn-deployment`
+  deploys this stack (`role_arn`), and `filacrypt_sam_deployments` deploys the app stack (`CfnDeployRoleArn`).
+- The `filacrypt-codepipeline-boundary-policy` and `filacrypt-boundary-policy` managed policies, also from `iam/`. Both
+  templates set them as permissions boundaries, so deploys fail without them.
 - The app's domain and Route53 hosted zone (`webapp/docs/deployment.md`, Step 2).
 
 ## Step 1: Fill in `samconfig.toml`
@@ -79,17 +81,21 @@ A first deploy into an empty account creates the ACM certificate and the CloudFr
 - A **new app-stack parameter** goes in three places: a parameter plus a `DeployProject` environment variable
   in `template.yaml`, the `--parameter-overrides` in `deploy.yml`, and `samconfig.toml.example`.
 - A **new nested stack** in `webapp/template.yaml` must be added to `CodeBuildDeployRole`'s CloudFormation
-  resources. They are listed by logical ID, never as a prefix wildcard.
+  resources, and to `NestedStacks` in `iam/backend-policy.json` and `DeployAppStack` in
+  `iam/codepipeline-boundary-policy.json` (then publish new policy versions). They are listed by logical ID, never as a prefix wildcard.
 - To pause automatic deploys, redeploy with `SourceDetectChanges=false`. The pipeline then runs only on
   `start-pipeline-execution` or "Release change".
 - If a deploy fails on a permission, the stack event names the action. CloudFormation resource permissions
-  belong to the execution role (`filacrypt_sam_deployments`); control-plane, S3 and CloudFront permissions
-  belong to `CodeBuildDeployRole` in this template.
+  belong to the execution role (`filacrypt_sam_deployments` for the app stack, `filacrypt-codepipeline-cfn-deployment` for
+  this one); control-plane, S3 and CloudFront permissions
+  belong to `CodeBuildDeployRole` in this template **and** to its permissions boundary
+  (`iam/codepipeline-boundary-policy.json`).
 
 ## Teardown
 
 ```bash
-aws cloudformation delete-stack --stack-name filacrypt-dev-pipeline --region us-east-1
+aws cloudformation delete-stack --stack-name filacrypt-dev-pipeline --region us-east-1 \
+  --role-arn arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-codepipeline-cfn-deployment
 ```
 
 The artifact bucket and the CodeBuild log group are `DeletionPolicy: Retain` and survive on purpose. The app

@@ -106,11 +106,16 @@ Resources:
       LogGroupName: !Sub "/aws/codebuild/${ProjectShortName}"
       RetentionInDays: 30
 
+  # Every role here carries the filacrypt-codepipeline-boundary-policy permissions boundary, created by
+  # hand from iam/codepipeline-boundary-policy.json. A permission added to a role below has no effect
+  # until the boundary allows it too.
+
   # Verify and the auto-approve gate. Logs and artifact bucket access only; no CloudFormation.
   CodeBuildRole:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${ProjectShortName}-codebuild"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-codepipeline-boundary-policy"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -146,6 +151,7 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${ProjectShortName}-codebuild-deploy"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-codepipeline-boundary-policy"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -246,6 +252,7 @@ Resources:
     Type: AWS::IAM::Role
     Properties:
       RoleName: !Sub "${ProjectShortName}-pipeline"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-codepipeline-boundary-policy"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -270,7 +277,11 @@ Resources:
                   - !GetAtt ArtifactBucket.Arn
                   - !Sub "${ArtifactBucket.Arn}/*"
               - Effect: Allow
-                Action: codestar-connections:UseConnection
+                # Connections created since the service was renamed have codeconnections ARNs,
+                # older ones codestar-connections; each needs its own action prefix.
+                Action:
+                  - codestar-connections:UseConnection
+                  - codeconnections:UseConnection
                 Resource: !Ref GitHubConnectionArn
               - Effect: Allow
                 Action:

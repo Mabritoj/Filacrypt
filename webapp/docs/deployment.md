@@ -68,7 +68,7 @@ aws iam attach-role-policy \
   --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
 ```
 
-> This grants the role full account access — the simplest way to get every resource type this stack touches (Lambda, API Gateway, DynamoDB, Cognito, CloudFront, ACM, Route53, IAM, S3, SES) working on the first try. Reasonable for a personal project; if you'd rather scope it down afterward, see [AWS's SAM permissions guidance](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/serverless-getting-started-permissions.html).
+> This grants the role full account access — the simplest way to get every resource type this stack touches (Lambda, API Gateway, DynamoDB, Cognito, CloudFront, ACM, Route53, IAM, S3, SES) working on the first try. Reasonable for a personal project; if you'd rather scope it down, use the policy templates in [`codepipeline/iam/`](../../codepipeline/iam/README.md) instead.
 
 Grab the role's ARN for `samconfig.toml`:
 ```bash
@@ -100,6 +100,13 @@ Open `samconfig.toml` and fill in the four placeholders (in both the `[dev]` and
 | `<YOUR_ROUTE53_HOSTED_ZONE_ID>` | the hosted zone ID from Step 2 |
 
 `samconfig.toml` is gitignored — it holds real account details and is never committed.
+
+Then create the permissions boundary that `template.yaml` puts on every Lambda role. It caps what those roles can ever do, and the deploy fails if it doesn't exist. From `webapp/`, in Git Bash, macOS or Linux (skip this if you already created it from `codepipeline/iam/`):
+```bash
+ACCOUNT_ID=123456789012   # yours
+sed "s|<YOUR_ACCOUNT_ID>|$ACCOUNT_ID|g" ../codepipeline/iam/boundary-policy.json > boundary-policy.local
+aws iam create-policy --policy-name filacrypt-boundary-policy --policy-document file://boundary-policy.local
+```
 
 ## Step 6 — Build and deploy
 
@@ -147,7 +154,7 @@ Open [http://localhost:3000](http://localhost:3000), sign in with the email from
 - **`AWS Region was not found`** — set `AWS_DEFAULT_REGION=us-east-1`, or pass `--region us-east-1` to whichever command failed.
 - **`sam local invoke` hangs or errors immediately** — it needs Docker Desktop running; plain `sam build` doesn't.
 - **Certificate stuck on "Pending validation"** — ACM validates via a DNS record it auto-creates in your Route53 hosted zone, which only works once Step 2's nameservers have fully propagated. Give it up to 30 minutes, or check the hosted zone for a pending validation CNAME.
-- **`AccessDenied` during deploy** — confirm the deploy role from Step 3 has `AdministratorAccess` attached and its trust policy allows `cloudformation.amazonaws.com`.
+- **`AccessDenied` during deploy** — confirm the deploy role from Step 3 has `AdministratorAccess` (or the scoped policies from `codepipeline/iam/`) attached and its trust policy allows `cloudformation.amazonaws.com`.
 - **`sam` isn't recognized** — if it's not on your `PATH`, invoke it by its full install path, e.g. (Windows) `C:\Program Files\Amazon\AWSSAMCLI\bin\sam.cmd`.
 
 ## Tearing it down
