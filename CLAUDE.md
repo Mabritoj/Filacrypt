@@ -1,10 +1,16 @@
 # Project: Filacrypt
 
-React 19 + TypeScript 5.x single-page application (`website/`) backed by an AWS SAM Node.js/TypeScript Lambda backend (repo root). Two independent npm projects in one repo — no shared `package.json`, no npm workspaces.
+React 19 + TypeScript 5.x single-page application (`webapp/website/`) backed by an AWS SAM Node.js/TypeScript Lambda backend (`webapp/`). Two independent npm projects — no shared `package.json`, no npm workspaces. `codepipeline/` (repo root) holds the CI/CD stack that verifies and deploys both; see **CodePipeline** at the end of this file.
+
+## Repo layout
+
+- `webapp/` — the whole application: backend (`handlers/`, `layers/`, `infrastructure/`, `template.yaml`, `openapi.yaml`), `website/`, and `docs/`. Every path below is relative to `webapp/` unless it says otherwise.
+- `codepipeline/` — AWS CodePipeline stack (plain CloudFormation, deployed with `sam deploy`).
+- Root keeps only repo-level files: `README.md`, `LICENSE`, `CLAUDE.md`, `.gitignore`, `.gitattributes`.
 
 ## Commands
 
-All commands below run from inside `website/` (`cd website` first) — see the Backend (AWS SAM) section at the end of this file for root-level backend commands.
+All commands below run from inside `webapp/website/` (`cd webapp/website` first) — see the Backend (AWS SAM) section for the backend commands, which run from `webapp/`.
 
 - `npm run dev` — start dev server (port 3000)
 - `npm run build` — production build
@@ -19,15 +25,15 @@ Always run `npm run typecheck && npm run lint` before committing.
 ## Architecture
 
 - `website/src/components/` — the design-system primitives (see **Design System** below); `website/src/styles/` — `tokens.css` and the `typography.module.css` roles
-- `website/src/features/` — feature modules (auth, dashboard, settings), each with its own components, hooks, and API calls
+- `website/src/features/` — feature modules (e.g. `auth`, `inventory`, `filament-detail`, `account-settings`, `chat`), each with its own components, hooks, and API calls
 - `website/src/hooks/` — shared custom hooks
 - `website/src/api/types/` — domain type modules (`openPrintTag.ts`, `spool.ts`, `user.ts`), re-exported from `index.ts`
-- `website/src/api/` — API client, TanStack Query hooks, and mock data (`mock/`) standing in for it until the AWS backend exists
+- `website/src/api/` — API client (`apiFetch` in `client.ts`), TanStack Query hooks, and test fixtures (`mock/`)
 - `website/src/types/` — shared TypeScript types and interfaces
 - `website/src/utils/` — pure utility functions
 - `website/src/stores/` — Zustand global state (currently: `themeStore`)
 
-New readable entity (e.g. adding `Printer` fetching): add a fixture to `website/src/api/mock/<entity>.ts` (used only by tests — see `website/src/api/mock/spools.ts` / `mockSpools`), then a `use<Entity>()`/`use<Entity>(id)` hook in `website/src/api/<entity>.ts` that calls the real `apiFetch` HTTP client and wraps it in `useQuery` — see `website/src/api/workspace.ts` for the pattern. The mock-fetcher-as-`queryFn` era this line used to describe ended once the AWS backend went live; every `api/*.ts` module now calls `apiFetch` directly. Full rationale in `docs/superpowers/specs/2026-07-08-domain-types-design.md`.
+New readable entity (e.g. adding `Printer` fetching): add a fixture to `website/src/api/mock/<entity>.ts` (used only by tests — see `website/src/api/mock/spools.ts` / `mockSpools`), then a `use<Entity>()`/`use<Entity>(id)` hook in `website/src/api/<entity>.ts` that calls the real `apiFetch` HTTP client and wraps it in `useQuery` — see `website/src/api/workspace.ts` for the pattern.
 
 ## Component Conventions
 
@@ -76,7 +82,7 @@ Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive
 - Test behavior, not implementation — query by role, text, or test ID
 - Every component should have at least a smoke test (renders without crashing)
 - Mock API calls with MSW (Mock Service Worker), not jest.mock
-- Place test utilities in `website/src/test/helpers.ts`
+- Place test utilities in `website/src/test/helpers.tsx`
 - jsdom has no `HTMLDialogElement.showModal()`; `src/test/dialogShim.ts` (installed from `setup.ts`) fills it in and, like browsers, fires `close` asynchronously — await it (`waitFor`) when asserting on a close. Simulate Escape on a dialog with `fireEvent(dialog, new Event('cancel', { cancelable: true }))`. Top-layer rendering, focus trapping and inertness aren't emulated: check overlays in a real browser.
 - When a control changes element (button → link), update the _negative_ assertions too — `queryByRole('button', …)` against something that's now a link passes vacuously.
 
@@ -92,11 +98,11 @@ Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive
 - All UI must scale down to phone widths (~320px) — this app is used on tablets/phones (e.g. iPad on the shop floor), not just desktop.
 - Breakpoints used across the app: `860px` (collapse multi-column grids to one column, e.g. hero/features/steps) and `640px` (condense nav to logo + primary CTA, scale down large headline/section-title font sizes).
 - Any fixed-pixel-width media (SVGs, images) inside a CSS Grid or Flex item must use fluid sizing (`width: 100%; max-width: <intrinsic>px`), not a hard `width: 300px`. A grid/flex item with a fixed-size child won't shrink below that child's size by default, which silently forces horizontal page overflow on narrow viewports — add `min-width: 0` on grid/flex items as a defensive default when they may contain fixed-size or long unbreakable content.
-- When verifying UI changes in a browser (see root instructions), check at minimum one phone width (~375px) and iPad portrait (768px) in addition to desktop — the dev server binds to the network (`server.host: true` in `vite.config.ts`) specifically so it can be tested on a real device on the LAN.
+- When verifying UI changes in a browser, check at minimum one phone width (~375px) and iPad portrait (768px) in addition to desktop — the dev server binds to the network (`server.host: true` in `vite.config.ts`) specifically so it can be tested on a real device on the LAN.
 
 ## Layout & Theming
 
-- Every page's outer container must render the global `app-container` class (defined in `website/src/index.css`, width from the `--content-max-width` token in `website/src/styles/tokens.css`) alongside its own CSS-module class — e.g. `className={\`app-container ${styles.container}\`}`. Never declare a page-local `max-width` on the container. This is a real-bug fix: Landing, Inventory Home, and Filament Detail were each built from a separate Claude Design mockup and ended up with three different widths (1120/1140/1080px), which made the header visibly shift sideways when navigating between pages.
+- Every page's outer container must render the global `app-container` class (defined in `website/src/index.css`, width from the `--content-max-width` token in `website/src/styles/tokens.css`) alongside its own CSS-module class — e.g. `className={\`app-container ${styles.container}\`}`. Never declare a page-local `max-width` on the container: pages with different widths make the header shift sideways when navigating between them.
 - Authenticated app pages (everything except `Landing`) use `website/src/components/AppHeader.tsx` for their top bar (brand mark/name + optional `breadcrumb` + optional `actions` + `ProfileMenu`) instead of building their own header — keeps the logo's size and position identical across pages. `Landing` keeps its own marketing nav (different links, logged-out) but matches the same brand-mark sizing.
 - **Claude Design mockups are not pixel-consistent with each other** — each screen is generated independently, so container widths, header sizing, and spacing all drift slightly between screens even though they look identical at a glance. When implementing a new page from a mockup, treat its layout chrome (container width, header, spacing) as reference only; use the shared conventions above rather than the mockup's literal values.
 - Theme: `useThemeStore` (`website/src/stores/themeStore.ts`) holds `'dark' | 'light'`; `App.tsx` syncs it to `document.documentElement`'s `data-theme` attribute on change. All design values live in `website/src/styles/tokens.css`: colors as `var(--color-*)` redefined per theme (e.g. `var(--color-surface)`, `var(--color-text-muted)`), plus theme-independent scales — `--font-sans`/`--font-mono`, `--text-*` sizes, `--radius-*`, `--shadow-*`, `--z-*`, `--space-*`. Never hardcode a hex/rgb color, a font name, or `outline: none` in a stylesheet — `src/test/cssGuardrails.test.ts` fails the build on all three. Use `--color-warning` for needs-attention states (low stock) and `--color-destructive` for errors and irreversible actions.
@@ -105,11 +111,11 @@ Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive
 
 ## Workflow
 
-- Always create a todo list for any non-trivial task (multi-step work, a page build, a bug fix touching several files) and keep it updated as you go — mark items complete as soon as they're done, not batched at the end. Makes progress easy to track across a long session.
+- On long multi-step work (a page build, a bug fix touching several files), keep a visible task list and mark items done as they finish, so progress is easy to follow across a long session.
 
 ## Git
 
-- Conventional commits: feat:, docs:, test:
+- Conventional commits: feat:, refactor:, docs:, test: (and the other standard types as they fit)
 - Branch naming: feature/, bug/
 - Feature branches merge locally into `dev` (an integration branch) as each page/feature is completed; `dev` is what eventually goes to `main` via PR
 - Always create a PR — never push directly to main
@@ -123,11 +129,11 @@ Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive
 
 ## Backend (AWS SAM)
 
-Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers/`, `layers/common/`, `template.yaml`, `samconfig.toml` at the repo root — see the skill's `references/` for full conventions on handler shape, the correlation-ID logger, error responses, and the `template.yaml` review checklist).
+Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers/`, `layers/common/`, `template.yaml`, `samconfig.toml` in `webapp/` — see the skill's `references/` for full conventions on handler shape, the correlation-ID logger, error responses, and the `template.yaml` review checklist).
 
-### Commands (run from repo root)
+### Commands (run from `webapp/`)
 
-- `npm install` — install root devDependencies (shared across `handlers/`/`layers/common/` for typechecking and testing; each handler folder and `layers/common/` also get their own independent `npm install` for their own runtime/build deps)
+- `npm install` — install `webapp/` devDependencies (shared across `handlers/`/`layers/common/` for typechecking and testing; each handler folder and `layers/common/` also get their own independent `npm install` for their own runtime/build deps)
 - `npm run typecheck` — `tsc --noEmit` over `handlers/` and `layers/common/src/`
 - `npm test` — Jest, over every `*.test.ts` under `handlers/` and `layers/common/`
 - `sam build` — bundles every handler with esbuild and builds `layers/common/` via its `Makefile`
@@ -139,9 +145,27 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 ### Architecture
 
 - `handlers/<service-name>/` — one Lambda per service/use-case (not per action); `index.ts` routes internally by path/method
-- `layers/common/src/logger/`, `layers/common/src/config/` — shared Lambda layer: correlation-ID JSON logger and the `requireEnv()`-backed typed config helper, imported by handlers as the `logger`/`env-config` packages
-- `tsconfig.json`'s `paths` and `jest.config.cjs`'s `moduleNameMapper` both independently list these layer package names (`logger`, `env-config`), so both need updating together whenever a new shared layer module is added.
-- `infrastructure/` — CloudFormation nested stacks for non-SAM-native resources (DynamoDB, Cognito, CloudFront, etc.), wired into `template.yaml`; created on demand — doesn't exist yet
+- `layers/common/src/<tier>/<package>/` — the shared Lambda layer (`CommonLayer`), one folder per package, grouped by tier (`domain/`, `data/`, `shared/`). The tier folder is source organisation only: every package is published as `nodejs/node_modules/<package>/` and imported by its bare name (e.g. `import { SpoolService } from 'spool-service'`), so package names must be unique across tiers.
+  - `shared/` utilities: `logger` (`createLogger(service)`: structured JSON logs, tagged with the current request's correlation ID automatically; `runWithCorrelationId`), `env-config` (`requireEnv()`), `event-utils` (incl. `correlationIdFor`), `domain-errors` (`httpError(status, code, message, details?)` and the web layer's mapping helpers), `dynamo-utils`, `workspace-auth` (Cognito ID-token verification only; membership and access rules live in `member-service`)
+  - `data/` tier — the only code that touches AWS SDK clients: `data-layer` (DynamoDB table accessor: get/put/update/delete/query/transactWrite/batchDelete), `user-directory` (Cognito), `assistant-model` (Bedrock/Claude streaming; the only importer of `@anthropic-ai/bedrock-sdk`)
+  - `domain/` services: `workspace-service`, `spool-service`, `member-service`, `usage-service`, `user-service`, `assistant-service` (model ID, system prompt, token limit), and the `account-service` Domain Facade (constructor-injected subordinates)
+- Every handler follows the four-tier service-layer architecture (`handlers/workspace/`, `identity/`, `chat/`, `permission-authorizer/`, `cognito-triggers/`, `health/`) — keep new handlers to it: `index.ts` (web layer: routing + one error-mapping catch) → `orchestrators/handleX.ts` (one per route) → domain services → data tier. `__tests__/architecture.test.ts` enforces the layering; `__tests__/routing.test.ts` pins every route (chat, the authorizer and the Cognito trigger each have a single entry point, so `web.test.ts` / `authorizer.test.ts` / `triggers.test.ts` stand in). A handler with no domain data (the Cognito trigger, health) has no service tier: orchestrators plus `util/`. The authorizer's `ROUTE_REQUIREMENTS` must list exactly the routes `template.yaml` puts behind `PermissionAuthorizer` — `__tests__/routes.test.ts` fails otherwise, so add both in the same commit.
+- **Correlation IDs are backend-owned, one per API call.** Each web layer does `const correlationId = correlationIdFor(event)` (API Gateway's `requestContext.requestId`; a caller's `x-correlation-id` is ignored) and runs the request inside `runWithCorrelationId(correlationId, ...)`. Every `createLogger` line during the request, from any orchestrator or service, then carries it, so **never pass `correlationId` into services or log calls** (`handlers/__tests__/correlation-rules.test.ts` enforces this). **Every layer traces itself**: web layers wrap the request in `traceRequest`, each orchestrator is `export const handleX = traceAsync(logger, 'orchestrator', 'handleX', async (...) => {...})`, each service class ends with `traceMethods(Class, logger, 'Class')`, and data-tier calls use `traceAsync(logger, 'data', ...)`. A new orchestrator, service or data call must follow the same pattern (the rules test fails otherwise). The permission authorizer and the handler get the same request ID, responses return it as `X-Correlation-Id`, and API Gateway returns it as `apigw-requestid` (also on its own 401/403s). The Cognito trigger has no request ID and generates a UUID. See `docs/backend-service-layers.md` → Correlation IDs.
+- The layer's `package.json` pins the Bedrock SDK's AWS clients (`overrides`) to the same release as the DynamoDB/Cognito clients, so the layer ships one AWS SDK core; bump them together.
+- **A new shared layer package**: put it in its tier folder as `index.ts` + a `package.json` whose `name` is the folder name (`main: index.js`). The `Makefile` builds every package it finds (each with all other layer packages external) and `jest.config.cjs` maps them all from the folders, so only **two places** need editing: `tsconfig.json` `paths`, and the `External` list of every function in `template.yaml` that imports it (otherwise esbuild bundles a second copy into the function). The architecture tests read each package's tier from its folder (`handlers/__tests__/layer-packages.ts`), so the folder you choose is what they enforce.
+- `infrastructure/` — CloudFormation nested stacks for non-SAM-native resources (DynamoDB, Cognito, CloudFront, API custom domain, SES), wired into `template.yaml`
 - `template.yaml` — root stack: SAM-native resources only (functions, layers, nested-stack references)
 
 Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls are mocked with `aws-sdk-client-mock`, never hit against real AWS resources in unit tests.
+
+## CodePipeline (`codepipeline/`)
+
+One pipeline stack per environment, from the same `codepipeline/template.yaml` (plain CloudFormation, modelled on ironbear-agentcore's): Source (GitHub via CodeConnections) → Verify → Approve → Deploy. Runbook: `codepipeline/README.md`.
+
+- **Verify** (`infrastructure/buildspec/verify.yml`): `sam validate --lint`, backend typecheck + Jest, website typecheck + lint + Vitest, then `sam build`.
+- **Deploy** (`infrastructure/buildspec/deploy.yml`): `sam build` + `sam deploy` of `webapp/template.yaml` (passing `--role-arn` the out-of-band CloudFormation execution role), then builds `webapp/website/` with `VITE_*` values read from the app stack's outputs, syncs it to the website bucket and invalidates CloudFront.
+- `webapp/samconfig.toml` is gitignored, so the deploy buildspec passes every `sam deploy` setting explicitly from the pipeline stack's parameters — a new app-stack parameter must be added in three places: `codepipeline/template.yaml` (parameter + CodeBuild env var), `deploy.yml` (`--parameter-overrides`), and `codepipeline/samconfig.toml.example`.
+- Buildspecs are read from the source artifact at run time — editing them needs no pipeline redeploy. Changing stages, IAM or parameters does: `cd codepipeline && sam deploy --config-env dev|prd` (`codepipeline/samconfig.toml` is gitignored; copy it from the `.example`).
+- A new nested stack in `webapp/template.yaml` must also be added to `CodeBuildDeployRole`'s CloudFormation resource list, to `NestedStacks` in `codepipeline/iam/backend-policy.json` and to `DeployAppStack` in `codepipeline/iam/codepipeline-boundary-policy.json` (nested stacks are scoped by logical ID, never a prefix wildcard).
+- `codepipeline/iam/` holds the hand-created policies for the two CloudFormation execution roles: `filacrypt_sam_deployments` (deploys `webapp/template.yaml`) and `filacrypt-codepipeline-cfn-deployment` (deploys `codepipeline/template.yaml`). A new resource type in either template needs its actions added there.
+- Every IAM role in both templates carries a permissions boundary (`codepipeline/iam/boundary-policy.json`, `codepipeline-boundary-policy.json`), and the deploy roles can't create one without it. A new permission on a Lambda, CodeBuild or pipeline role must be added to its boundary too, or it has no effect. Both are published by hand, so tell the user when one changes.

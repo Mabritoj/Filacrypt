@@ -1,0 +1,68 @@
+version: 0.2
+
+# Deploys webapp/template.yaml (the app stack and its nested stacks), then builds
+# webapp/website/ against that stack's outputs and publishes it to S3 + CloudFront.
+#
+# webapp/samconfig.toml is gitignored, so every sam deploy setting is passed
+# explicitly from the CodeBuild project's environment variables, which come from
+# the pipeline stack's parameters.
+
+env:
+  shell: bash
+  variables:
+    SAM_CLI_TELEMETRY: "0"
+    CI: "true"
+
+phases:
+  install:
+    commands:
+      - bash "$CODEBUILD_SRC_DIR/codepipeline/infrastructure/scripts/install-deps.sh"
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        cd "$CODEBUILD_SRC_DIR/webapp"
+        REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
+
+        sam build
+        sam deploy \
+          --stack-name "$STACK_NAME" \
+          --s3-bucket "$SAM_BUCKET" \
+          --s3-prefix "$SAM_PREFIX" \
+          --region "$REGION" \
+          --role-arn "$CFN_DEPLOY_ROLE_ARN" \
+          --capabilities CAPABILITY_IAM \
+          --tags "BACKUP=$STACK_NAME" \
+          --no-confirm-changeset \
+          --no-fail-on-empty-changeset \
+          --parameter-overrides \
+            "DomainName=$DOMAIN_NAME" \
+            "HostedZoneId=$HOSTED_ZONE_ID"
+      - |
+        set -euo pipefail
+        cd "$CODEBUILD_SRC_DIR/webapp/website"
+        REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
+
+        output() {
+          aws cloudformation describe-stacks --stack-name "$STACK_NAME" --region "$REGION" \
+            --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text
+        }
+        API_URL="$(output ApiUrl)"
+        USER_POOL_ID="$(output UserPoolId)"
+        USER_POOL_CLIENT_ID="$(output UserPoolClientId)"
+        WEBSITE_BUCKET="$(output WebsiteBucketName)"
+        DISTRIBUTION_ID="$(output CloudFrontDistributionId)"
+
+        # Production chat goes through the same-origin CloudFront path (/chat),
+        # so the browser skips the CORS preflight (see website/.env.example).
+        cat > .env.production.local <<EOF
+        VITE_API_URL=$API_URL
+        VITE_COGNITO_USER_POOL_ID=$USER_POOL_ID
+        VITE_COGNITO_CLIENT_ID=$USER_POOL_CLIENT_ID
+        VITE_CHAT_URL=/chat
+        EOF
+        cat .env.production.local
+
+        npm run build
+        aws s3 sync dist "s3://$WEBSITE_BUCKET/" --delete --region "$REGION"
+        aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"
