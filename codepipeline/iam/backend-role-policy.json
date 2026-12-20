@@ -15,7 +15,7 @@
       "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*FunctionRole-*",
       "Condition": {
         "ArnEquals": {
-          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/filacrypt-boundary-policy"
+          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/filacrypt-webapp-boundary-policy"
         }
       }
     },
@@ -26,7 +26,7 @@
       "Resource": "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*FunctionRole-*",
       "Condition": {
         "ArnEquals": {
-          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/filacrypt-boundary-policy",
+          "iam:PermissionsBoundary": "arn:aws:iam::<YOUR_ACCOUNT_ID>:policy/filacrypt-webapp-boundary-policy",
           "iam:PolicyARN": "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
         }
       }

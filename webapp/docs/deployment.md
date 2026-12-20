@@ -53,7 +53,7 @@ Strip the `/hostedzone/` prefix from the output — you want just the ID itself 
 SAM deploys through a CloudFormation execution role, not your IAM user directly:
 ```bash
 aws iam create-role \
-  --role-name filacrypt_sam_deployments \
+  --role-name filacrypt-cfn-deployment \
   --assume-role-policy-document '{
     "Version": "2012-10-17",
     "Statement": [{
@@ -64,7 +64,7 @@ aws iam create-role \
   }'
 
 aws iam attach-role-policy \
-  --role-name filacrypt_sam_deployments \
+  --role-name filacrypt-cfn-deployment \
   --policy-arn arn:aws:iam::aws:policy/AdministratorAccess
 ```
 
@@ -72,7 +72,7 @@ aws iam attach-role-policy \
 
 Grab the role's ARN for `samconfig.toml`:
 ```bash
-aws iam get-role --role-name filacrypt_sam_deployments --query "Role.Arn" --output text
+aws iam get-role --role-name filacrypt-cfn-deployment --query "Role.Arn" --output text
 ```
 
 ## Step 4 — Create an S3 bucket for deployment artifacts
@@ -105,7 +105,7 @@ Then create the permissions boundary that `template.yaml` puts on every Lambda r
 ```bash
 ACCOUNT_ID=123456789012   # yours
 sed "s|<YOUR_ACCOUNT_ID>|$ACCOUNT_ID|g" ../codepipeline/iam/boundary-policy.json > boundary-policy.local
-aws iam create-policy --policy-name filacrypt-boundary-policy --policy-document file://boundary-policy.local
+aws iam create-policy --policy-name filacrypt-webapp-boundary-policy --policy-document file://boundary-policy.local
 ```
 
 ## Step 6 — Build and deploy
