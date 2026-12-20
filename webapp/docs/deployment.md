@@ -104,8 +104,8 @@ Open `samconfig.toml` and fill in the four placeholders (in both the `[dev]` and
 Then create the permissions boundary that `template.yaml` puts on every Lambda role. It caps what those roles can ever do, and the deploy fails if it doesn't exist. From `webapp/`, in Git Bash, macOS or Linux (skip this if you already created it from `codepipeline/iam/`):
 ```bash
 ACCOUNT_ID=123456789012   # yours
-sed "s|<YOUR_ACCOUNT_ID>|$ACCOUNT_ID|g" ../codepipeline/iam/boundary-policy.json > boundary-policy.local
-aws iam create-policy --policy-name filacrypt-webapp-boundary-policy --policy-document file://boundary-policy.local
+sed "s|<YOUR_ACCOUNT_ID>|$ACCOUNT_ID|g" ../codepipeline/iam/webapp-boundary-policy.json > webapp-boundary-policy.local
+aws iam create-policy --policy-name filacrypt-webapp-boundary-policy --policy-document file://webapp-boundary-policy.local
 ```
 
 ## Step 6 — Build and deploy
