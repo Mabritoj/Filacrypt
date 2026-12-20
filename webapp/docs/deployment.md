@@ -87,7 +87,7 @@ aws s3 mb s3://filacrypt-sam-deployments-<your-account-id> --region us-east-1
 
 ```bash
 git clone https://github.com/Mabritoj/Filacrypt.git
-cd Filacrypt
+cd Filacrypt/webapp
 cp samconfig.toml.example samconfig.toml
 ```
 Open `samconfig.toml` and fill in the four placeholders (in both the `[dev]` and `[prd]` sections) with what you gathered above:

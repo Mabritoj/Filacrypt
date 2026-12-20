@@ -2,13 +2,13 @@ node_modules
 dist
 dist-ssr
 *.local
-website/.env*
-!website/.env.example
+webapp/website/.env*
+!webapp/website/.env.example
 samconfig.toml
 .aws-sam/
 .playwright-mcp
 .superpowers
-docs/superpowers/
+webapp/docs/superpowers/
 .worktrees
 
 # Editor
