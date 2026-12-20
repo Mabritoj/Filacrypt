@@ -1,0 +1,38 @@
+version: 0.2
+
+# Verifies webapp/ before anything is deployed: the SAM template, the backend
+# (typecheck + Jest), the website (typecheck + lint + Vitest + production build)
+# and the SAM bundling pipeline. Needs no AWS permissions beyond logs/artifacts.
+
+env:
+  shell: bash
+  variables:
+    SAM_CLI_TELEMETRY: "0"
+    CI: "true"
+
+phases:
+  install:
+    runtime-versions:
+      python: latest
+    commands:
+      - pip install --quiet cfn-lint
+      - bash "$CODEBUILD_SRC_DIR/codepipeline/infrastructure/scripts/install-deps.sh"
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        cd "$CODEBUILD_SRC_DIR/webapp"
+
+        sam validate --lint --region "${AWS_REGION:-$AWS_DEFAULT_REGION}"
+        npm run typecheck
+        npm test
+
+        (
+          cd website
+          npm run typecheck
+          npm run lint
+          npm run test -- --run
+          npm run build
+        )
+
+        sam build

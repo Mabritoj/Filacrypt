@@ -15,15 +15,15 @@ It's built on OpenPrintTag, Prusa's open standard for NFC filament tags, so it i
 
 ## Getting started
 
-First time deploying this kind of thing? Start with [`docs/deployment.md`](docs/deployment.md) — a full first-time walkthrough that covers creating an AWS account, pointing a domain at Route53, and every step in between. What follows here is the condensed version, for once you've got an AWS account, a domain in Route53, a deploy IAM role, and an S3 deployment bucket already in hand.
+First time deploying this kind of thing? Start with [`webapp/docs/deployment.md`](webapp/docs/deployment.md) — a full first-time walkthrough that covers creating an AWS account, pointing a domain at Route53, and every step in between. What follows here is the condensed version, for once you've got an AWS account, a domain in Route53, a deploy IAM role, and an S3 deployment bucket already in hand.
 
 Requires [Node.js](https://nodejs.org/) 20+, the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), and valid AWS credentials.
 
-This repo has two independent projects: an AWS SAM (Node.js/TypeScript Lambda) backend at the repo root, and the React frontend in `website/`. Deploy the backend first — the frontend talks to a real API and needs the Cognito/API URL values `sam deploy` prints out.
+The app lives in `webapp/`, as two independent projects: an AWS SAM (Node.js/TypeScript Lambda) backend at `webapp/`, and the React frontend in `webapp/website/`. `codepipeline/` holds the CI/CD stack that verifies and deploys both (see [`codepipeline/README.md`](codepipeline/README.md)). Deploy the backend first — the frontend talks to a real API and needs the Cognito/API URL values `sam deploy` prints out.
 
 ```bash
 git clone https://github.com/Mabritoj/Filacrypt.git
-cd Filacrypt
+cd Filacrypt/webapp
 ```
 
 ### 1. Backend
@@ -43,7 +43,7 @@ Cognito self-signup is disabled, so create your own user by hand — no password
 aws cognito-idp admin-create-user --user-pool-id <pool-id> --username you@example.com --message-action SUPPRESS
 ```
 
-Other backend commands (run from the repo root):
+Other backend commands (run from `webapp/`):
 
 | Command                     | Description                                   |
 | ---------------------------- | ---------------------------------------------- |
@@ -67,7 +67,7 @@ npm run dev
 
 It starts on [http://localhost:3000](http://localhost:3000) and binds to your network, so you can also open it from a phone or tablet on the same LAN — handy for testing the shop-floor use case.
 
-Other website commands (run from `website/`):
+Other website commands (run from `webapp/website/`):
 
 | Command             | Description                                 |
 | ------------------- | ------------------------------------------- |
@@ -81,10 +81,10 @@ Other website commands (run from `website/`):
 
 Two independent projects in one repo.
 
-**`website/`** — [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) (strict mode), [Vite](https://vite.dev/), [TanStack Query](https://tanstack.com/query) for server state, [Zustand](https://zustand-demo.pmnd.rs/) for global client state, [React Router](https://reactrouter.com/), CSS Modules (no CSS-in-JS, no UI framework), [Vitest](https://vitest.dev/) + [React Testing Library](https://testing-library.com/react), and [AWS Amplify](https://docs.amplify.aws/) (auth only) for passwordless email-code sign-in and session/token handling.
+**`webapp/website/`** — [React 19](https://react.dev/) + [TypeScript](https://www.typescriptlang.org/) (strict mode), [Vite](https://vite.dev/), [TanStack Query](https://tanstack.com/query) for server state, [Zustand](https://zustand-demo.pmnd.rs/) for global client state, [React Router](https://reactrouter.com/), CSS Modules (no CSS-in-JS, no UI framework), [Vitest](https://vitest.dev/) + [React Testing Library](https://testing-library.com/react), and [AWS Amplify](https://docs.amplify.aws/) (auth only) for passwordless email-code sign-in and session/token handling.
 
 ```
-website/src/
+webapp/website/src/
 ├── api/            # API client, TanStack Query hooks (real fetches against the deployed API)
 │   ├── mock/        # Fixture data, used by tests only (via MSW)
 │   └── types/       # Domain types (Spool, Printer, User, Workspace, OpenPrintTag enums)
@@ -95,13 +95,15 @@ website/src/
 └── types/          # Shared TypeScript types
 ```
 
-**Backend (repo root)** — [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) (Node.js/TypeScript Lambda), API Gateway HTTP API with a Cognito JWT authorizer, and a single-table DynamoDB design. Full API reference: [`docs/api.md`](docs/api.md) and [`openapi.yaml`](openapi.yaml).
+**Backend (`webapp/`)** — [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) (Node.js/TypeScript Lambda), API Gateway HTTP API with a Cognito JWT authorizer, and a single-table DynamoDB design. Full API reference: [`webapp/docs/api.md`](webapp/docs/api.md) and [`webapp/openapi.yaml`](webapp/openapi.yaml).
 
 ```
-handlers/          # One Lambda per service: health, identity, workspace, chat, cognito-triggers, permission-authorizer
-layers/common/     # Shared Lambda layer (logger, env-config, workspace-auth, dynamo-utils)
-infrastructure/    # CloudFormation nested stacks (DynamoDB, Cognito, CloudFront, API custom domain, SES)
-template.yaml      # AWS SAM root stack
+webapp/
+  handlers/          # One Lambda per service: health, identity, workspace, chat, cognito-triggers, permission-authorizer
+  layers/common/     # Shared Lambda layer (logger, env-config, workspace-auth, dynamo-utils)
+  infrastructure/    # CloudFormation nested stacks (DynamoDB, Cognito, CloudFront, API custom domain, SES)
+  template.yaml      # AWS SAM root stack
+codepipeline/        # CodePipeline stack: verify + deploy backend and website
 ```
 
 ## Screenshots

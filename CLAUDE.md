@@ -1,10 +1,16 @@
 # Project: Filacrypt
 
-React 19 + TypeScript 5.x single-page application (`website/`) backed by an AWS SAM Node.js/TypeScript Lambda backend (repo root). Two independent npm projects in one repo — no shared `package.json`, no npm workspaces.
+React 19 + TypeScript 5.x single-page application (`webapp/website/`) backed by an AWS SAM Node.js/TypeScript Lambda backend (`webapp/`). Two independent npm projects — no shared `package.json`, no npm workspaces. `codepipeline/` (repo root) holds the CI/CD stack that verifies and deploys both; see **CodePipeline** at the end of this file.
+
+## Repo layout
+
+- `webapp/` — the whole application: backend (`handlers/`, `layers/`, `infrastructure/`, `template.yaml`, `openapi.yaml`), `website/`, and `docs/`. Every path below is relative to `webapp/` unless it says otherwise.
+- `codepipeline/` — AWS CodePipeline stack (plain CloudFormation, deployed with `sam deploy`).
+- Root keeps only repo-level files: `README.md`, `LICENSE`, `CLAUDE.md`, `.gitignore`, `.gitattributes`.
 
 ## Commands
 
-All commands below run from inside `website/` (`cd website` first) — see the Backend (AWS SAM) section at the end of this file for root-level backend commands.
+All commands below run from inside `webapp/website/` (`cd webapp/website` first) — see the Backend (AWS SAM) section for the backend commands, which run from `webapp/`.
 
 - `npm run dev` — start dev server (port 3000)
 - `npm run build` — production build
@@ -123,11 +129,11 @@ Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive
 
 ## Backend (AWS SAM)
 
-Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers/`, `layers/common/`, `template.yaml`, `samconfig.toml` at the repo root — see the skill's `references/` for full conventions on handler shape, the correlation-ID logger, error responses, and the `template.yaml` review checklist).
+Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers/`, `layers/common/`, `template.yaml`, `samconfig.toml` in `webapp/` — see the skill's `references/` for full conventions on handler shape, the correlation-ID logger, error responses, and the `template.yaml` review checklist).
 
-### Commands (run from repo root)
+### Commands (run from `webapp/`)
 
-- `npm install` — install root devDependencies (shared across `handlers/`/`layers/common/` for typechecking and testing; each handler folder and `layers/common/` also get their own independent `npm install` for their own runtime/build deps)
+- `npm install` — install `webapp/` devDependencies (shared across `handlers/`/`layers/common/` for typechecking and testing; each handler folder and `layers/common/` also get their own independent `npm install` for their own runtime/build deps)
 - `npm run typecheck` — `tsc --noEmit` over `handlers/` and `layers/common/src/`
 - `npm test` — Jest, over every `*.test.ts` under `handlers/` and `layers/common/`
 - `sam build` — bundles every handler with esbuild and builds `layers/common/` via its `Makefile`
@@ -151,3 +157,13 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 - `template.yaml` — root stack: SAM-native resources only (functions, layers, nested-stack references)
 
 Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls are mocked with `aws-sdk-client-mock`, never hit against real AWS resources in unit tests.
+
+## CodePipeline (`codepipeline/`)
+
+One pipeline stack per environment, from the same `codepipeline/template.yaml` (plain CloudFormation, modelled on ironbear-agentcore's): Source (GitHub via CodeConnections) → Verify → Approve → Deploy. Runbook: `codepipeline/README.md`.
+
+- **Verify** (`infrastructure/buildspec/verify.yml`): `sam validate --lint`, backend typecheck + Jest, website typecheck + lint + Vitest, then `sam build`.
+- **Deploy** (`infrastructure/buildspec/deploy.yml`): `sam build` + `sam deploy` of `webapp/template.yaml` (passing `--role-arn` the out-of-band CloudFormation execution role), then builds `webapp/website/` with `VITE_*` values read from the app stack's outputs, syncs it to the website bucket and invalidates CloudFront.
+- `webapp/samconfig.toml` is gitignored, so the deploy buildspec passes every `sam deploy` setting explicitly from the pipeline stack's parameters — a new app-stack parameter must be added in three places: `codepipeline/template.yaml` (parameter + CodeBuild env var), `deploy.yml` (`--parameter-overrides`), and `codepipeline/samconfig.toml.example`.
+- Buildspecs are read from the source artifact at run time — editing them needs no pipeline redeploy. Changing stages, IAM or parameters does: `cd codepipeline && sam deploy --config-env dev|prd` (`codepipeline/samconfig.toml` is gitignored; copy it from the `.example`).
+- A new nested stack in `webapp/template.yaml` must also be added to `CodeBuildDeployRole`'s CloudFormation resource list (nested stacks are scoped by logical ID, never a prefix wildcard).

@@ -1,0 +1,453 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  CodePipeline and CodeBuild projects (verify, deploy) for Filacrypt (webapp/). The pipeline
+  verifies the backend and website, then deploys the SAM app stack (webapp/template.yaml) and
+  publishes the website build to S3 + CloudFront. Deploy one copy per environment with
+  codepipeline/samconfig.toml (see samconfig.toml.example).
+
+Parameters:
+  GitHubConnectionArn:
+    Type: String
+    Description: CodeConnections ARN for this repo's GitHub connection, status Available.
+  GitHubOwner:
+    Type: String
+  GitHubRepo:
+    Type: String
+    Default: Filacrypt
+  GitHubBranch:
+    Type: String
+    Description: >-
+      Git branch to build from. For manual-only pipelines (production), this is the
+      branch used when you click Release change / start-pipeline-execution.
+  SourceDetectChanges:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "true"
+    Description: >-
+      When true, each push to GitHubBranch starts the pipeline. Set false for production
+      so deploys run only when you manually release (merge to main does not deploy).
+  ProjectShortName:
+    Type: String
+    Description: >-
+      Short name for this pipeline, e.g. filacrypt-dev / filacrypt-prd. Used in
+      pipeline/CodeBuild/role/bucket names. Keep it under 30 characters: it is
+      prefixed onto the artifact bucket name, which S3 caps at 63 characters.
+  StackName:
+    Type: String
+    Default: filacrypt
+    Description: >-
+      CloudFormation stack name of the app stack, matching stack_name in
+      webapp/samconfig.toml. Deploy permissions are scoped to this exact stack and
+      its nested stacks, never a prefix wildcard.
+  DomainName:
+    Type: String
+    Description: >-
+      DomainName parameter of the app stack (apex domain, e.g. filacrypt.com). The
+      website bucket is named after it, so it also scopes the deploy role's S3 access.
+  HostedZoneId:
+    Type: String
+    Description: HostedZoneId parameter of the app stack (Route53 hosted zone for DomainName).
+  SamArtifactsBucketName:
+    Type: String
+    Description: Existing SAM package bucket that sam deploy uploads artifacts and nested templates to.
+  SamArtifactsPrefix:
+    Type: String
+    Description: S3 prefix for sam deploy, matching s3_prefix in webapp/samconfig.toml (e.g. filacrypt-dev).
+  CfnDeployRoleArn:
+    Type: String
+    Description: >-
+      ARN of the existing CloudFormation execution role (filacrypt_sam_deployments, the
+      role_arn in webapp/samconfig.toml). Passed to sam deploy --role-arn so
+      CodeBuildDeployRole never needs the app stack's own resource permissions directly.
+  EnableManualApproval:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+
+Conditions:
+  ManualApproval: !Equals [!Ref EnableManualApproval, "true"]
+
+Mappings:
+  BuildCompute:
+    Standard:
+      Type: BUILD_GENERAL1_MEDIUM
+      Image: aws/codebuild/standard:7.0
+
+Resources:
+  ArtifactBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub "${ProjectShortName}-pipeline-artifacts-${AWS::AccountId}"
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireOldArtifacts
+            Status: Enabled
+            ExpirationInDays: 30
+            NoncurrentVersionExpirationInDays: 7
+
+  CodeBuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub "/aws/codebuild/${ProjectShortName}"
+      RetentionInDays: 30
+
+  # Verify and the auto-approve gate. Logs and artifact bucket access only; no CloudFormation.
+  CodeBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-codebuild"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: codebuild-logs-and-artifacts
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectShortName}*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+
+  CodeBuildDeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-codebuild-deploy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: codebuild-deploy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectShortName}*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub "arn:aws:s3:::${SamArtifactsBucketName}"
+                  - !Sub "arn:aws:s3:::${SamArtifactsBucketName}/*"
+              - Effect: Allow
+                Action:
+                  # The caller (this role) still drives the CloudFormation control plane
+                  # directly - these calls don't go through the execution role below.
+                  # The *resource-level* work CloudFormation does while provisioning
+                  # (Lambda, IAM, DynamoDB, Cognito, CloudFront, ...) runs under the
+                  # CfnDeployRoleArn execution role instead, via `sam deploy --role-arn`,
+                  # never under this role directly.
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:CreateStack
+                  - cloudformation:UpdateStack
+                  - cloudformation:DeleteStack
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:DescribeStackResource
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetTemplateSummary
+                  - cloudformation:ValidateTemplate
+                Resource:
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}/*"
+                  # Nested stacks are named {parent}-{logicalId}-{random}. Listing the logical IDs
+                  # (rather than a bare ${StackName}-* prefix) keeps this role away from sibling
+                  # stacks that share the prefix, such as this pipeline's own stack. A new nested
+                  # stack in webapp/template.yaml must be added here too.
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-DynamoDbStack-*/*"
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-CognitoStack-*/*"
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-CloudFrontStack-*/*"
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-ApiDomainStack-*/*"
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-SesStack-*/*"
+              - Effect: Allow
+                Action:
+                  - cloudformation:CreateChangeSet
+                  - cloudformation:DescribeChangeSet
+                Resource: !Sub "arn:aws:cloudformation:${AWS::Region}:aws:transform/Serverless-2016-10-31"
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !Ref CfnDeployRoleArn
+              # Website publish: the bucket is created by the app stack's CloudFrontStack and
+              # named after DomainName (webapp/infrastructure/cloudfront.yaml).
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - !Sub "arn:aws:s3:::${DomainName}"
+                  - !Sub "arn:aws:s3:::${DomainName}/*"
+              # The distribution ID is an app-stack output, unknown when this stack deploys,
+              # so invalidation is scoped to the account's distributions rather than one ID.
+              - Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/*"
+
+  PipelineRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-pipeline"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codepipeline.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: pipeline-orchestration
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketVersioning
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: codestar-connections:UseConnection
+                Resource: !Ref GitHubConnectionArn
+              - Effect: Allow
+                Action:
+                  - codebuild:BatchGetBuilds
+                  - codebuild:StartBuild
+                Resource:
+                  - !GetAtt VerifyProject.Arn
+                  - !GetAtt DeployProject.Arn
+                  - !GetAtt AutoApproveProject.Arn
+
+  VerifyProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectShortName}-verify"
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      TimeoutInMinutes: 30
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: !FindInMap [BuildCompute, Standard, Type]
+        Image: !FindInMap [BuildCompute, Standard, Image]
+        PrivilegedMode: false
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: codepipeline/infrastructure/buildspec/verify.yml
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  DeployProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectShortName}-deploy"
+      ServiceRole: !GetAtt CodeBuildDeployRole.Arn
+      TimeoutInMinutes: 60 # first deploy creates an ACM cert + CloudFront distribution (15-25 min)
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: !FindInMap [BuildCompute, Standard, Type]
+        Image: !FindInMap [BuildCompute, Standard, Image]
+        PrivilegedMode: false
+        EnvironmentVariables:
+          - Name: STACK_NAME
+            Value: !Ref StackName
+          - Name: SAM_BUCKET
+            Value: !Ref SamArtifactsBucketName
+          - Name: SAM_PREFIX
+            Value: !Ref SamArtifactsPrefix
+          - Name: CFN_DEPLOY_ROLE_ARN
+            Value: !Ref CfnDeployRoleArn
+          - Name: DOMAIN_NAME
+            Value: !Ref DomainName
+          - Name: HOSTED_ZONE_ID
+            Value: !Ref HostedZoneId
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: codepipeline/infrastructure/buildspec/deploy.yml
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  AutoApproveProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub "${ProjectShortName}-auto-approve"
+      ServiceRole: !GetAtt CodeBuildRole.Arn
+      TimeoutInMinutes: 5
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: !FindInMap [BuildCompute, Standard, Image]
+        PrivilegedMode: false
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: |
+          version: 0.2
+          phases:
+            build:
+              commands:
+                - echo "Auto-approve gate (EnableManualApproval=false)"
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  Pipeline:
+    Type: AWS::CodePipeline::Pipeline
+    Properties:
+      Name: !Ref ProjectShortName
+      RoleArn: !GetAtt PipelineRole.Arn
+      PipelineType: V2
+      ArtifactStore:
+        Type: S3
+        Location: !Ref ArtifactBucket
+      Stages:
+        - Name: Source
+          Actions:
+            - Name: GitHub_Source
+              ActionTypeId:
+                Category: Source
+                Owner: AWS
+                Provider: CodeStarSourceConnection
+                Version: "1"
+              Configuration:
+                ConnectionArn: !Ref GitHubConnectionArn
+                FullRepositoryId: !Sub "${GitHubOwner}/${GitHubRepo}"
+                BranchName: !Ref GitHubBranch
+                DetectChanges: !Ref SourceDetectChanges
+                OutputArtifactFormat: CODE_ZIP
+              OutputArtifacts:
+                - Name: SourceOutput
+
+        - Name: Verify
+          Actions:
+            - Name: Verify
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              Configuration:
+                ProjectName: !Ref VerifyProject
+              InputArtifacts:
+                - Name: SourceOutput
+
+        - Name: Approve
+          Actions:
+            - !If
+              - ManualApproval
+              - Name: Manual_Approval
+                ActionTypeId:
+                  Category: Approval
+                  Owner: AWS
+                  Provider: Manual
+                  Version: "1"
+                Configuration:
+                  CustomData: !Sub "Approve deployment of ${StackName} (${GitHubBranch})"
+              - Name: Auto_Approve
+                ActionTypeId:
+                  Category: Build
+                  Owner: AWS
+                  Provider: CodeBuild
+                  Version: "1"
+                Configuration:
+                  ProjectName: !Ref AutoApproveProject
+                InputArtifacts:
+                  - Name: SourceOutput
+
+        - Name: Deploy
+          Actions:
+            - Name: Deploy_App_And_Website
+              ActionTypeId:
+                Category: Build
+                Owner: AWS
+                Provider: CodeBuild
+                Version: "1"
+              Configuration:
+                ProjectName: !Ref DeployProject
+              InputArtifacts:
+                - Name: SourceOutput
+
+Outputs:
+  PipelineName:
+    Value: !Ref Pipeline
+  ArtifactBucketName:
+    Value: !Ref ArtifactBucket
+  CodeBuildRoleArn:
+    Value: !GetAtt CodeBuildRole.Arn
+  CodeBuildDeployRoleArn:
+    Value: !GetAtt CodeBuildDeployRole.Arn
+  VerifyProjectName:
+    Value: !Ref VerifyProject
+  DeployProjectName:
+    Value: !Ref DeployProject
