@@ -16,12 +16,12 @@ neither role: the pipeline's `CodeBuildDeployRole` does that.
 | File                                | Becomes                                                 | Covers                                                               |
 | ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
 | `trust-policy.json`                 | The trust policy of both roles                          | Lets `cloudformation.amazonaws.com` assume the role                  |
-| `backend-policy.json`               | Managed policy `filacrypt-backend-policy`               | Nested stacks, Lambda, the common layer, DynamoDB, Cognito           |
-| `frontend-policy.json`              | Managed policy `filacrypt-frontend-policy`              | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
-| `backend-role-policy.json`          | Managed policy `filacrypt-backend-role-policy`          | Creating, editing and passing the Lambda function roles              |
+| `backend-policy.json`               | Managed policy `filacrypt-webapp-backend-policy`               | Nested stacks, Lambda, the common layer, DynamoDB, Cognito           |
+| `frontend-policy.json`              | Managed policy `filacrypt-webapp-frontend-policy`              | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
+| `backend-role-policy.json`          | Managed policy `filacrypt-webapp-backend-role-policy`          | Creating, editing and passing the Lambda function roles              |
 | `codepipeline-policy.json`          | Managed policy `filacrypt-codepipeline-policy`          | Pipeline, CodeBuild projects, artifact bucket, build logs            |
 | `codepipeline-role-policy.json`     | Managed policy `filacrypt-codepipeline-role-policy`     | Creating, editing and passing the pipeline and CodeBuild roles       |
-| `boundary-policy.json`              | Managed policy `filacrypt-boundary-policy`              | Permissions boundary: the most any Lambda function role can do       |
+| `boundary-policy.json`              | Managed policy `filacrypt-webapp-boundary-policy`              | Permissions boundary: the most any Lambda function role can do       |
 | `codepipeline-boundary-policy.json` | Managed policy `filacrypt-codepipeline-boundary-policy` | Permissions boundary: the most any pipeline or CodeBuild role can do |
 | `iam-user-deployment-policy.json`   | Managed policy `filacrypt-iam-user-deployment-policy`   | Your own IAM user: running `sam deploy` in `codepipeline/`           |
 
@@ -123,7 +123,7 @@ keep using it for both until the existing roles have their boundaries. Otherwise
 because the scoped policies don't allow removing a boundary.
 
 1. Create the policies and boundaries (Step 2) **before** pushing the template change. A push to `dev` deploys
-   automatically, and it fails if `filacrypt-boundary-policy` doesn't exist.
+   automatically, and it fails if `filacrypt-webapp-boundary-policy` doesn't exist.
 2. Deploy both stacks with `AdministratorAccess` still attached, and `role_arn` in `codepipeline/samconfig.toml` still set to
    `filacrypt-cfn-deployment`.
 3. Check that every role has its boundary. Each line should end in a policy ARN, not `None`:

@@ -38,7 +38,7 @@ and `CfnDeployRoleArn`. Keep them in line with the matching section of your loca
 - The existing SAM deployment bucket (`webapp/docs/deployment.md`, Step 4).
 - Two CloudFormation execution roles, created by hand from [`iam/`](iam/README.md): `filacrypt-codepipeline-cfn-deployment`
   deploys this stack (`role_arn`), and `filacrypt-cfn-deployment` deploys the app stack (`CfnDeployRoleArn`).
-- The `filacrypt-codepipeline-boundary-policy` and `filacrypt-boundary-policy` managed policies, also from `iam/`. Both
+- The `filacrypt-codepipeline-boundary-policy` and `filacrypt-webapp-boundary-policy` managed policies, also from `iam/`. Both
   templates set them as permissions boundaries, so deploys fail without them.
 - The app's domain and Route53 hosted zone (`webapp/docs/deployment.md`, Step 2).
 

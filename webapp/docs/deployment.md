@@ -105,7 +105,7 @@ Then create the permissions boundary that `template.yaml` puts on every Lambda r
 ```bash
 ACCOUNT_ID=123456789012   # yours
 sed "s|<YOUR_ACCOUNT_ID>|$ACCOUNT_ID|g" ../codepipeline/iam/boundary-policy.json > boundary-policy.local
-aws iam create-policy --policy-name filacrypt-boundary-policy --policy-document file://boundary-policy.local
+aws iam create-policy --policy-name filacrypt-webapp-boundary-policy --policy-document file://boundary-policy.local
 ```
 
 ## Step 6 — Build and deploy
