@@ -90,7 +90,6 @@ export function ProfileMenu({ name = 'Maker', email = 'you@filacrypt.com' }: Pro
           )}
 
           <MenuGroup>
-            <MenuItem to="/scan">Add Spool</MenuItem>
             <MenuItem checked={theme === 'dark'} onClick={handleThemeToggle}>
               <span>Dark mode</span>
               <SwitchIndicator on={theme === 'dark'} />

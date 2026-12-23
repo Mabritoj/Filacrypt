@@ -1,11 +1,5 @@
-import {
-  useId,
-  useLayoutEffect,
-  useRef,
-  type MouseEvent,
-  type ReactNode,
-  type SyntheticEvent,
-} from 'react';
+import { useId, type ReactNode } from 'react';
+import { useModalDialog } from '../hooks/useModalDialog';
 import { cx } from '../utils/cx';
 import styles from './Modal.module.css';
 
@@ -35,9 +29,7 @@ export interface ModalProps {
 
 /**
  * A modal dialog, open for as long as it's rendered: mount it to show it,
- * unmount it to close it. Built on the native <dialog> + showModal(), so the
- * browser handles the top layer, page inertness and focus trapping; focus
- * returns to whatever had it before the dialog opened.
+ * unmount it to close it. For a form longer than a few fields, use SidePanel.
  */
 export function Modal({
   title,
@@ -48,58 +40,11 @@ export function Modal({
   closeOnBackdropClick = false,
   size = 'sm',
 }: ModalProps) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
-
-  useLayoutEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const previouslyFocused =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    let closingOnUnmount = false;
-
-    // A native close we didn't ask for -- e.g. Chrome lets a repeated Escape
-    // through even when `cancel` is prevented. Report it so the parent's
-    // state matches what's on screen instead of leaving an invisible dialog.
-    // `close` fires asynchronously, so one queued by an earlier cleanup (React
-    // StrictMode mounts effects twice in dev) can land after the dialog has
-    // been reopened -- only an event that finds it actually closed counts.
-    function handleClose() {
-      if (!closingOnUnmount && !dialog?.open) onCancelRef.current();
-    }
-
-    dialog.addEventListener('close', handleClose);
-    if (!dialog.open) dialog.showModal();
-
-    return () => {
-      closingOnUnmount = true;
-      dialog.removeEventListener('close', handleClose);
-      dialog.close();
-      if (previouslyFocused?.isConnected) previouslyFocused.focus();
-    };
-  }, []);
-
-  function handleCancel(event: SyntheticEvent<HTMLDialogElement>) {
-    // Escape. Prevent the native close either way; if allowed, close through
-    // the parent so the dialog unmounts like every other way of closing.
-    event.preventDefault();
-    if (closeOnEscape) onCancel();
-  }
-
-  function handleClick(event: MouseEvent<HTMLDialogElement>) {
-    if (closeOnBackdropClick && event.target === event.currentTarget) onCancel();
-  }
+  const dialogProps = useModalDialog({ onCancel, closeOnEscape, closeOnBackdropClick });
 
   return (
-    <dialog
-      ref={dialogRef}
-      className={cx(styles.dialog, styles[size])}
-      aria-labelledby={titleId}
-      onCancel={handleCancel}
-      onClick={handleClick}
-    >
+    <dialog {...dialogProps} className={cx(styles.dialog, styles[size])} aria-labelledby={titleId}>
       <div className={styles.content}>
         <h2 id={titleId} className={styles.title}>
           {title}

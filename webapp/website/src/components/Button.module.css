@@ -92,6 +92,22 @@
   padding-inline: 8px;
 }
 
+.dashed,
+.dashed:hover {
+  color: var(--color-text-muted-2);
+}
+
+.dashed {
+  background: none;
+  border-color: var(--color-border-strong);
+  border-style: dashed;
+}
+
+.dashed:hover:not(:disabled) {
+  color: var(--color-text);
+  background: var(--color-chip);
+}
+
 .destructive,
 .destructive:hover {
   color: var(--color-destructive);

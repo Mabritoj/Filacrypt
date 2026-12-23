@@ -83,8 +83,14 @@ export interface UsageEvent {
   id: string;
   spoolId: string;
   workspaceId: string;
-  printJobName: string;
-  usedWeightG: number;
+  /** What was left after this event. Absent only on events from before it was recorded. */
+  remainingWeightG?: number;
+  /**
+   * How much went since the event before: negative when some was added back,
+   * absent on the first event, when the spool was added.
+   */
+  usedWeightG?: number;
+  printJobName?: string;
   durationMin?: number;
   printerId?: string;
   loggedBy: string;

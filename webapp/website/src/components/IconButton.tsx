@@ -6,9 +6,10 @@ import styles from './IconButton.module.css';
 interface IconButtonOwnProps {
   /** Accessible name -- required, since the control has no visible text. */
   label: string;
-  /** Usually one of `./icons`, sized to fit (14px for sm, 16-18px for md). */
+  /** Usually one of `./icons`, sized to fit (14px for sm, 16-18px for md and lg). */
   icon: ReactNode;
-  size?: 'sm' | 'md';
+  /** `lg` is a full 44px touch target, for buttons pressed repeatedly. */
+  size?: 'sm' | 'md' | 'lg';
   variant?: 'ghost' | 'outline';
   className?: string;
 }

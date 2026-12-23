@@ -109,21 +109,52 @@ test('updateSpool returns null when the spool does not exist', async () => {
   expect(result).toBeNull();
 });
 
-test('updateSpool applies a partial update and returns the merged result', async () => {
-  ddbMock.on(UpdateCommand).resolves({
-    Attributes: { ...SAMPLE_SPOOL_ITEM, brand: 'New Brand' },
-  });
+test('updateSpool applies a partial update and returns the spool before and after', async () => {
+  ddbMock.on(UpdateCommand).resolves({ Attributes: SAMPLE_SPOOL_ITEM });
 
   const result = await service.updateSpool('ws-1', 'spool-1', { brand: 'New Brand' });
 
-  expect(result?.brand).toBe('New Brand');
+  expect(result?.spool).toMatchObject({ id: 'spool-1', brand: 'New Brand', remainingWeightG: 720 });
+  expect(result?.previous.brand).toBe('Prusament');
+  expect(result?.spool).not.toHaveProperty('PK');
   const call = ddbMock.commandCalls(UpdateCommand)[0];
   expect(call.args[0].input).toMatchObject({
     TableName: config.tableName,
     Key: { PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' },
     ConditionExpression: 'attribute_exists(PK)',
-    ReturnValues: 'ALL_NEW',
+    ReturnValues: 'ALL_OLD',
   });
+});
+
+test('updateSpool clears the fields set to null', async () => {
+  ddbMock.on(UpdateCommand).resolves({ Attributes: { ...SAMPLE_SPOOL_ITEM, vendor: 'Prusa', dryingTempC: 55 } });
+
+  const result = await service.updateSpool('ws-1', 'spool-1', { vendor: null, dryingTempC: null, brand: 'New Brand' });
+
+  expect(result?.spool).not.toHaveProperty('vendor');
+  expect(result?.spool).not.toHaveProperty('dryingTempC');
+  expect(result?.previous).toMatchObject({ vendor: 'Prusa', dryingTempC: 55 });
+  const { UpdateExpression, ExpressionAttributeNames, ExpressionAttributeValues } =
+    ddbMock.commandCalls(UpdateCommand)[0].args[0].input;
+  expect(UpdateExpression).toBe('SET #k0 = :v0, #k1 = :v1 REMOVE #r0, #r1');
+  expect(ExpressionAttributeNames).toEqual({ '#k0': 'brand', '#k1': 'updatedAt', '#r0': 'vendor', '#r1': 'dryingTempC' });
+  expect(Object.keys(ExpressionAttributeValues!)).toEqual([':v0', ':v1']);
+});
+
+test('updateSpool with nothing to change reads the spool instead of writing', async () => {
+  ddbMock.on(GetCommand).resolves({ Item: SAMPLE_SPOOL_ITEM });
+
+  const result = await service.updateSpool('ws-1', 'spool-1', {});
+
+  expect(result?.spool).toEqual(result?.previous);
+  expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+});
+
+test('toSpoolUpdate keeps null for an optional field, and rejects it for a required one', () => {
+  expect(service.toSpoolUpdate({ vendor: null, dryingTempC: null })).toEqual({ vendor: null, dryingTempC: null });
+  expect(() => service.toSpoolUpdate({ brand: null })).toThrow('brand must be a string');
+  expect(() => service.toSpoolUpdate({ remainingWeightG: null })).toThrow('remainingWeightG must be a number');
+  expect(() => service.toSpoolUpdate({ tags: null })).toThrow('tags must be an array');
 });
 
 test('updateSpool always bumps updatedAt server-side, even though the caller did not ask for it', async () => {

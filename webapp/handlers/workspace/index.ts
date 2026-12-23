@@ -104,7 +104,7 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
       }
       if (method === 'PATCH') {
         failure = 'Failed to update spool';
-        return await handleUpdateSpool(correlationId, workspaceId(), spoolId(), event.body);
+        return await handleUpdateSpool(correlationId, caller, workspaceId(), spoolId(), event.body);
       }
       if (method === 'DELETE') {
         failure = 'Failed to delete spool';

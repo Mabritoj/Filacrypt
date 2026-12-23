@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { mockSpools } from './spools';
 import { mockUsageEvents } from './usageEvents';
 
 describe('mockUsageEvents', () => {
-  it('contains the Galaxy Black print history from the mockup', () => {
-    expect(mockUsageEvents).toHaveLength(4);
-    expect(mockUsageEvents.every((event) => event.spoolId === 'spool-galaxy-black')).toBe(true);
-    expect(mockUsageEvents[0].printJobName).toBe('Benchy calibration ×4');
-    expect(mockUsageEvents[0].usedWeightG).toBe(42);
+  it('adds up, from the full spool to what is left on it now', () => {
+    const spool = mockSpools.find((s) => s.id === mockUsageEvents[0].spoolId);
+
+    expect(mockUsageEvents[0].remainingWeightG).toBe(spool?.netWeightG);
+    expect(mockUsageEvents.at(-1)?.remainingWeightG).toBe(spool?.remainingWeightG);
+    mockUsageEvents.slice(1).forEach((event, index) => {
+      const before = mockUsageEvents[index].remainingWeightG ?? 0;
+      expect(before - (event.usedWeightG ?? 0)).toBe(event.remainingWeightG);
+    });
   });
 });

@@ -76,7 +76,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `listSpools`, `getSpool`: scoped to a workspace, so a spool from another workspace reads as not found.
   - `toSpoolInput(body)`: validates a create body and keeps **only known spool fields**. Table keys and server-owned fields can never be set by the client.
   - `createSpool`
-  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, and `updatedAt` is always bumped on a real write.
+  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before.
   - `deleteSpool`
   - `searchSpools(workspaceId, filters, lowStockThresholdG?)`:
     - material type, status and tag are filtered in DynamoDB;
@@ -109,15 +109,16 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 ### usage-service
 
-**Print usage history per spool.**
+**Weight history per spool.**
 
 - **Owns:** `SPOOL#{spoolId}` / `EVENT#...` items.
 - **Main methods:**
-  - `listUsageEvents(spoolId)`
+  - `recordWeight({ workspaceId, spoolId, remainingWeightG, previousWeightG?, loggedBy })`: adds one event, after the caller has saved the weight to the spool.
+  - `listUsageEvents(spoolId)`: oldest first.
   - `deleteForSpool(spoolId)`
 
   Callers must confirm the spool belongs to the workspace first (see the key layout above).
-- **Used by:** workspace (GET spool usage; DELETE spool removes the spool's history too), account-service.
+- **Used by:** workspace (POST and PATCH spool record the weight; GET spool usage; DELETE spool removes the spool's history too), account-service.
 
 ### user-service
 

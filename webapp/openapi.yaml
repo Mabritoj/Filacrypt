@@ -465,9 +465,14 @@ paths:
       - $ref: '#/components/parameters/SpoolId'
     get:
       tags: [Usage Events]
-      summary: List usage (print job) history for a spool
+      summary: List a spool's weight history
       operationId: listUsageEvents
       description: >
+        Oldest first: one event when the spool was added, then one for every
+        change to its `remainingWeightG`. The API records these itself, on
+        create and on update; there is no endpoint to add one. Spools added
+        before this existed start with their next weight change.
+
         Returns `200` with an empty array if the spool exists but has no
         usage events — a `404` here specifically means the spool itself
         wasn't found in this workspace, not "no events." This distinction is
@@ -929,7 +934,9 @@ components:
         (server-controlled) and `tag` (NFC hardware state, only ever written
         by an actual tag scan/write). Everything else in `Spool`, including
         `netWeightG`, is updatable via this endpoint even where the current
-        frontend UI doesn't expose an editor for it.
+        frontend UI doesn't expose an editor for it. Send `null` to clear an
+        optional field. A change to `remainingWeightG` is also added to the
+        spool's weight history.
       allOf:
         - $ref: '#/components/schemas/Spool'
       # As with NewSpool, the exclusions above are documentation-only --
@@ -938,7 +945,7 @@ components:
 
     UsageEvent:
       type: object
-      required: [id, spoolId, workspaceId, printJobName, usedWeightG, loggedBy, occurredAt]
+      required: [id, spoolId, workspaceId, loggedBy, occurredAt]
       properties:
         id:
           type: string
@@ -949,10 +956,16 @@ components:
         workspaceId:
           type: string
           format: uuid
-        printJobName:
-          type: string
+        remainingWeightG:
+          type: number
+          description: What was left after this event
         usedWeightG:
           type: number
+          description: >
+            How much went since the event before; negative when some was added
+            back. Absent on the first event, when the spool was added.
+        printJobName:
+          type: string
         durationMin:
           type: number
         printerId:
