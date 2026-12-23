@@ -2,22 +2,30 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 22px 0 16px;
-  margin-bottom: 16px;
+  padding: 16px 0 14px;
+  margin-bottom: 20px;
   border-bottom: 1px solid var(--color-border);
   gap: 12px;
-  flex-wrap: wrap;
 }
 
+/* Equal sides center the search box on the page, not between its neighbors. */
+.hasSearch {
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 440px) 1fr;
+}
+
+/* The bar is always one line: a long page name gets an ellipsis instead of
+   wrapping (see Breadcrumb.module.css). */
 .left {
   display: flex;
   align-items: center;
   gap: 12px;
-  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .brandLink {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
 }
@@ -30,13 +38,35 @@
 
 .right {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 8px;
-  /* When .left's content forces a wrap on narrow viewports, .right lands
-     alone on its own line, where justify-content: space-between has
-     nothing left to space it from and it sits flush-left. margin-left:
-     auto pins it to the right of whichever line it ends up on. */
+  gap: 10px;
   margin-left: auto;
+}
+
+/* Stays in view while the page scrolls, except on phones, where the page needs the height. */
+@media (min-width: 641px) {
+  .topBar {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-header);
+    box-sizing: border-box;
+    min-height: var(--app-header-height);
+  }
+
+  /* Reaches into the page's side padding, so nothing shows beside the bar. */
+  .topBar::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 -24px;
+    background: var(--color-bg);
+  }
+
+  /* Keeps anything focused by keyboard out from under the bar. */
+  :global(html):has(.topBar) {
+    scroll-padding-top: calc(var(--app-header-height) + 12px);
+  }
 }
 
 /* On narrow viewports, a page with a breadcrumb replaces the "Filacrypt"
@@ -47,5 +77,10 @@
 @media (max-width: 640px) {
   .hasBreadcrumb .brandName {
     display: none;
+  }
+
+  /* Scoped to outrank Button's own padding: only the icon shows here. */
+  .right .addSpool {
+    padding-inline: 10px;
   }
 }

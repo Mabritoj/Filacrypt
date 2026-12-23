@@ -1,0 +1,59 @@
+.box {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 40px;
+  padding: 0 13px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+/* The ring belongs on the visible box, not the borderless input inside it. */
+.box:focus-within {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  appearance: none;
+  background: none;
+  border: none;
+  font: 500 var(--text-base) var(--font-sans);
+  color: var(--color-text);
+}
+
+.input:focus-visible {
+  outline: none;
+}
+
+.input::placeholder {
+  color: var(--color-text-subtle);
+  opacity: 1;
+}
+
+/* The clear button does this job, in every browser and by keyboard. */
+.input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.clear {
+  margin-right: -7px;
+}
+
+/* Same rule as TextInput: under 16px, iOS zooms the page into the field. */
+@media (pointer: coarse) {
+  .input {
+    font-size: 16px;
+  }
+}

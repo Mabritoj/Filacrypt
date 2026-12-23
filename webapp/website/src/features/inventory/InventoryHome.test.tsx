@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { afterEach, describe, expect, it, beforeEach, vi } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../../test/msw/server';
@@ -48,7 +48,18 @@ function sectionTitles() {
   return screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
 }
 
+/** jsdom has no matchMedia, so tests get the wide layout unless they call this. */
+function stubPhone() {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === '(max-width: 640px)',
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+}
+
 describe('InventoryHome', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   beforeEach(() => {
     server.use(
       http.get(`${import.meta.env.VITE_API_URL}/me`, () =>
@@ -165,7 +176,7 @@ describe('InventoryHome', () => {
     renderWithProviders(<InventoryHome />);
     expect(await screen.findByRole('button', { name: 'Move PLA section' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search spools' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search spools' }), {
       target: { value: 'e' },
     });
 
@@ -176,7 +187,7 @@ describe('InventoryHome', () => {
     renderWithProviders(<InventoryHome />);
     await screen.findByRole('heading', { name: 'Inventory' });
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search spools' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search spools' }), {
       target: { value: 'bambu' },
     });
 
@@ -230,7 +241,7 @@ describe('InventoryHome', () => {
     renderWithProviders(<InventoryHome />);
     await screen.findByRole('heading', { name: 'Inventory' });
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Search spools' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search spools' }), {
       target: { value: 'nonexistent brand' },
     });
 
@@ -281,7 +292,7 @@ describe('InventoryHome', () => {
     renderWithProviders(<InventoryHome />);
 
     await screen.findByRole('heading', { name: 'Inventory' });
-    expect(screen.queryByRole('link', { name: /scan.*add spool/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add spool' })).not.toBeInTheDocument();
   });
 
   it('shows the add-spool button when a member caller has filament:create', async () => {
@@ -300,6 +311,21 @@ describe('InventoryHome', () => {
     renderWithProviders(<InventoryHome />);
 
     await screen.findByRole('heading', { name: 'Inventory' });
-    expect(screen.getByRole('link', { name: /scan.*add spool/i })).toHaveAttribute('href', '/scan');
+    expect(screen.getByRole('link', { name: 'Add spool' })).toHaveAttribute('href', '/scan');
+  });
+
+  it('puts search in the header, or under the title on a phone', async () => {
+    const { unmount } = renderWithProviders(<InventoryHome />);
+    await screen.findByRole('heading', { name: 'Inventory' });
+    expect(screen.getByRole('banner')).toContainElement(screen.getByRole('searchbox'));
+    unmount();
+
+    stubPhone();
+    renderWithProviders(<InventoryHome />);
+    await screen.findByRole('heading', { name: 'Inventory' });
+    expect(screen.getByRole('banner')).not.toContainElement(screen.getByRole('searchbox'));
+    // Both show only an icon there, so the name has to come from hidden text.
+    expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add spool' })).toHaveAttribute('href', '/scan');
   });
 });

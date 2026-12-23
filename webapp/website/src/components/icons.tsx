@@ -87,6 +87,25 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+export function PlusIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 5v14M5 12h14" {...stroke} />
+    </Icon>
+  );
+}
+
+/** Two sliders -- filter settings. */
+export function FilterIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 8h8M18 8h2M4 16h2M12 16h8" {...stroke} />
+      <circle cx={15} cy={8} r={2.5} {...stroke} />
+      <circle cx={9} cy={16} r={2.5} {...stroke} />
+    </Icon>
+  );
+}
+
 export function SearchIcon(props: IconProps) {
   return (
     <Icon {...props}>

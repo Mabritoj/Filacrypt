@@ -260,7 +260,7 @@ export function FilamentDetail() {
 
   return (
     <PageShell>
-      <AppHeader breadcrumb={breadcrumb} actions={actions} />
+      <AppHeader breadcrumb={breadcrumb} actions={actions} showAddSpool={!editing} />
 
       {updateSpool.isError && <ErrorMessage message={updateSpool.error.message} />}
 
