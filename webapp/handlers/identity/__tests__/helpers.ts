@@ -29,7 +29,7 @@ export function jsonBody(result: Response): any { // eslint-disable-line @typesc
   return JSON.parse(result.body as string);
 }
 
-export const PREFERENCES = { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'nfc' };
+export const PREFERENCES = { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'nfc', materialOrder: [] as string[] };
 
 /** A stored USER# profile item. */
 export const profileItem = (userId = 'user-1', overrides: Record<string, unknown> = {}) => ({

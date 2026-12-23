@@ -5,6 +5,10 @@ import styles from './Chip.module.css';
 export interface ChipProps extends Omit<ComponentPropsWithRef<'button'>, 'type'> {
   /** Whether this option is currently on. */
   pressed: boolean;
+  /** `warning` for a needs-attention filter, such as low stock. */
+  tone?: 'brand' | 'warning';
+  /** `lg` lines up with a Button in the same row. */
+  size?: 'md' | 'lg';
 }
 
 /**
@@ -12,8 +16,13 @@ export interface ChipProps extends Omit<ComponentPropsWithRef<'button'>, 'type'>
  * button with `aria-pressed`, so each chip is independently on or off; for
  * one-of-many, use SegmentedControl. For a static label, use Badge.
  */
-export function Chip({ pressed, className, ...rest }: ChipProps) {
+export function Chip({ pressed, tone = 'brand', size = 'md', className, ...rest }: ChipProps) {
   return (
-    <button type="button" aria-pressed={pressed} className={cx(styles.chip, className)} {...rest} />
+    <button
+      type="button"
+      aria-pressed={pressed}
+      className={cx(styles.chip, styles[tone], styles[size], className)}
+      {...rest}
+    />
   );
 }

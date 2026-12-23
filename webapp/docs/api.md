@@ -53,7 +53,7 @@ Request body:
 { "preferences": { "weightUnit": "kg", "theme": "light" } }
 ```
 
-Each present preference key is validated against its fixed set of allowed values: `weightUnit` (`g`/`kg`), `temperatureUnit` (`C`/`F`), `lengthUnit` (`m`/`ft`), `theme` (`dark`/`light`), `defaultEntryMode` (`nfc`/`manual`). `currency` is a free-form string (not enum-validated), matching the frontend's open-ended currency toggle.
+Each present preference key is validated against its fixed set of allowed values: `weightUnit` (`g`/`kg`), `temperatureUnit` (`C`/`F`), `lengthUnit` (`m`/`ft`), `theme` (`dark`/`light`), `defaultEntryMode` (`nfc`/`manual`). `currency` is a free-form string (not enum-validated), matching the frontend's open-ended currency toggle. `materialOrder` is a list of up to 100 distinct material types (`["PETG", "PLA"]`), replaced whole on each update; an empty list means the inventory page orders its sections automatically.
 
 - **200** → `{ "user": {...} }` (the full, merged profile)
 - **400** → a present preference key has a value outside its allowed set, or invalid JSON

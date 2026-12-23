@@ -69,6 +69,7 @@ describe('domain types', () => {
         currency: 'USD',
         theme: 'dark',
         defaultEntryMode: 'nfc',
+        materialOrder: [],
       },
       createdAt: '2025-01-01T00:00:00.000Z',
     };

@@ -5,7 +5,7 @@ import { UserService } from './index.js';
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const service = new UserService();
 
-const PREFERENCES = { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'manual' };
+const PREFERENCES = { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'manual', materialOrder: ['PETG', 'PLA'] };
 const PROFILE_ITEM = {
   PK: 'USER#user-123',
   SK: 'PROFILE',
@@ -59,6 +59,15 @@ describe('getProfile', () => {
     expect(profile?.preferences.defaultEntryMode).toBe('nfc');
   });
 
+  test('defaults materialOrder to empty for a profile stored before that field existed', async () => {
+    const { materialOrder: _omitted, ...older } = PREFERENCES;
+    ddbMock.on(GetCommand).resolves({ Item: { ...PROFILE_ITEM, preferences: older } });
+
+    const profile = await service.getProfile('user-123');
+
+    expect(profile?.preferences.materialOrder).toEqual([]);
+  });
+
   test('returns null for a user who has not signed up', async () => {
     ddbMock.on(GetCommand).resolves({});
 
@@ -104,6 +113,10 @@ describe('preferences', () => {
     expect(service.toPreferenceUpdates({})).toEqual({});
   });
 
+  test.each([[['PETG', 'PLA', 'PA612']], [[]]])('toPreferenceUpdates accepts materialOrder %j', (materialOrder) => {
+    expect(service.toPreferenceUpdates({ preferences: { materialOrder } })).toEqual({ materialOrder });
+  });
+
   test.each([
     [{ weightUnit: 'lb' }, 'weightUnit must be one of: g, kg'],
     [{ temperatureUnit: 'K' }, 'temperatureUnit must be one of: C, F'],
@@ -111,6 +124,11 @@ describe('preferences', () => {
     [{ theme: 'blue' }, 'theme must be one of: dark, light'],
     [{ defaultEntryMode: 'qr' }, 'defaultEntryMode must be one of: nfc, manual'],
     [{ currency: 5 }, 'currency must be a string'],
+    [{ materialOrder: 'PLA' }, 'materialOrder must be a list of material types'],
+    [{ materialOrder: ['PLA', 5] }, 'materialOrder must be a list of material types'],
+    [{ materialOrder: ['<script>'] }, 'materialOrder must be a list of material types'],
+    [{ materialOrder: Array.from({ length: 101 }, (_, i) => `M${i}`) }, 'materialOrder must be a list of material types'],
+    [{ materialOrder: ['PLA', 'PLA'] }, 'materialOrder must not repeat a material type'],
   ])('toPreferenceUpdates rejects %j', (preferences, message) => {
     expect(() => service.toPreferenceUpdates({ preferences })).toThrow(
       expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message }),
@@ -199,7 +217,7 @@ describe('sign-up', () => {
         emailVerified: true,
         GSI2PK: 'EMAIL#jonathan@example.com',
         GSI2SK: 'PROFILE',
-        preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'nfc' },
+        preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'nfc', materialOrder: [] },
         createdAt: expect.any(String),
       },
     });
@@ -252,7 +270,7 @@ describe('sign-up', () => {
         email: 'Jonathan@Example.com',
         emailVerified: true,
         avatarUrl: undefined,
-        preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'nfc' },
+        preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'nfc', materialOrder: [] },
         createdAt: expect.any(String),
       },
     });

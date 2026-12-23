@@ -55,7 +55,7 @@ describe('getUserAndWorkspaces', () => {
         email: 'jonathan@example.com',
         emailVerified: true,
         avatarUrl: undefined,
-        preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'manual' },
+        preferences: { weightUnit: 'g', temperatureUnit: 'C', lengthUnit: 'm', currency: 'USD', theme: 'dark', defaultEntryMode: 'manual', materialOrder: [] },
         createdAt: '2026-07-11T00:00:00.000Z',
       },
       workspaceIds: ['ws-1'],

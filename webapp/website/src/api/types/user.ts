@@ -1,3 +1,5 @@
+import type { MaterialType } from './openPrintTag';
+
 export interface UserPreferences {
   weightUnit: 'g' | 'kg';
   temperatureUnit: 'C' | 'F';
@@ -5,6 +7,8 @@ export interface UserPreferences {
   currency: string;
   theme: 'dark' | 'light';
   defaultEntryMode: 'nfc' | 'manual';
+  /** Inventory sections the user has put in order, first to last. Empty means automatic. */
+  materialOrder: MaterialType[];
 }
 
 export interface User {
