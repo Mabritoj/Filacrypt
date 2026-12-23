@@ -32,7 +32,7 @@ describe('ReviewForm', () => {
     expect(screen.getByDisplayValue('Prusament')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Galaxy Black')).toBeInTheDocument();
     expect(screen.getByDisplayValue('1000')).toBeInTheDocument();
-    expect(screen.getByText(/Mark full — remaining = net weight \(1000 g\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Brand new spool \(1000 g\)/)).toBeInTheDocument();
     expect(screen.getByLabelText('Spool name')).toBeInTheDocument();
     expect(screen.getByLabelText('Color')).toHaveValue('#26272f');
     expect(screen.getByLabelText('Color hex code')).toHaveValue('#26272f');

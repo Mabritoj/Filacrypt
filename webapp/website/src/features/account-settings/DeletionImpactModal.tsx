@@ -34,7 +34,7 @@ export function DeletionImpactModal({
 
   return (
     <ConfirmDialog
-      title="Before you go — resolve ownership"
+      title="Choose what happens to your workspaces"
       confirmLabel="Continue"
       confirmDisabled={!allResolved}
       onConfirm={() => onResolved(choices)}
@@ -87,7 +87,7 @@ export function DeletionImpactModal({
                 onChange={() => setDelete(workspace.workspaceId)}
                 checked={choice?.action === 'delete'}
               />
-              Delete this workspace — removes it and every other member&apos;s access
+              Delete this workspace for everyone
             </label>
           </fieldset>
         );
