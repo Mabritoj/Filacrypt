@@ -14,8 +14,10 @@ import {
   ChevronLeftIcon,
   CloseIcon,
   GearIcon,
+  GripIcon,
   MoreIcon,
   NfcIcon,
+  SearchIcon,
   SpoolIcon,
   SwapIcon,
 } from '../components/icons';
@@ -253,6 +255,8 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <IconButton label="Settings" size="sm" icon={<GearIcon size={14} />} />
           <IconButton label="Switch" size="sm" icon={<SwapIcon size={14} />} />
           <IconButton label="Back" size="sm" to="/inventory" icon={<ChevronLeftIcon />} />
+          <SearchIcon />
+          <GripIcon />
           <span className={styles.brandTone}>
             <NfcIcon size={22} />
           </span>

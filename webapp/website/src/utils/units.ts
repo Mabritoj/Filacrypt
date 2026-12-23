@@ -18,6 +18,17 @@ export function formatTemperature(celsius: number, unit: TemperatureUnit): strin
   return `${Math.round(celsius)} °C`;
 }
 
+/** A range such as a nozzle's, with the unit said once: "200–220 °C". */
+export function formatTemperatureRange(
+  minCelsius: number,
+  maxCelsius: number,
+  unit: TemperatureUnit,
+): string {
+  if (minCelsius === maxCelsius) return formatTemperature(minCelsius, unit);
+  const min = formatTemperature(minCelsius, unit).split(' ')[0];
+  return `${min}–${formatTemperature(maxCelsius, unit)}`;
+}
+
 export function formatLength(mm: number, unit: LengthUnit): string {
   const meters = mm / 1000;
   if (unit === 'ft') return `${Math.round(meters * 3.28084)} ft`;

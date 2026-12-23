@@ -1,0 +1,121 @@
+.section {
+  /* Room for the panel that appears around a lifted section. */
+  --lift-pad: 12px;
+
+  position: relative;
+  border-radius: var(--radius-lg);
+}
+
+.section + .section {
+  margin-top: 30px;
+}
+
+.heading {
+  display: flex;
+  margin-bottom: 12px;
+}
+
+.handle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.movable {
+  margin-left: -6px;
+  padding-right: 10px;
+  border-radius: var(--radius-md);
+  cursor: grab;
+  /* Only the heading gives up touch scrolling; the page still scrolls from anywhere else. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.grip {
+  cursor: inherit;
+}
+
+@media (hover: hover) {
+  .movable:hover {
+    background: var(--color-surface);
+  }
+}
+
+/* While one section is held, the rest step back and slide out of its way. */
+.aside {
+  opacity: 0.55;
+  transform: translateY(var(--aside-offset, 0));
+  transition:
+    transform 220ms var(--ease-standard),
+    opacity 220ms var(--ease-standard);
+}
+
+.held,
+.settling {
+  z-index: 2;
+  background: var(--color-surface-alt);
+}
+
+.held {
+  transform: translateY(var(--drag-offset, 0)) scale(1.015);
+  box-shadow:
+    0 0 0 var(--lift-pad) var(--color-surface-alt),
+    0 0 0 calc(var(--lift-pad) + 1.5px) var(--color-brand),
+    var(--shadow-modal);
+  cursor: grabbing;
+  animation: lift 160ms var(--ease-standard);
+}
+
+.held .movable,
+.held .movable:hover {
+  background: none;
+  cursor: grabbing;
+}
+
+.held .grip {
+  color: var(--color-brand);
+}
+
+/* Nothing under the pointer should react while a section is being carried. */
+.held a,
+.aside a {
+  pointer-events: none;
+}
+
+.settling {
+  transform: translateY(var(--drag-offset, 0));
+  box-shadow: 0 0 0 0 var(--color-surface-alt);
+  background: transparent;
+  transition:
+    transform 220ms var(--ease-standard),
+    box-shadow 220ms var(--ease-standard),
+    background-color 220ms var(--ease-standard);
+}
+
+@keyframes lift {
+  from {
+    transform: translateY(var(--drag-offset, 0)) scale(1);
+    box-shadow: 0 0 0 0 var(--color-surface-alt);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aside,
+  .settling {
+    transition: none;
+  }
+
+  .held {
+    animation: none;
+  }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 14px;
+}

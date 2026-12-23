@@ -1,31 +1,53 @@
-import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import type { Spool } from '../../api/types';
 import { Badge } from '../../components/Badge';
 import { Card } from '../../components/Card';
-import { ProgressBar } from '../../components/ProgressBar';
+import { SpoolGraphic } from '../../components/SpoolGraphic';
 import { Text } from '../../components/Text';
 import { humanizeEnum } from '../../utils/format';
-import { formatWeight, type WeightUnit } from '../../utils/units';
+import {
+  formatTemperatureRange,
+  formatWeight,
+  type TemperatureUnit,
+  type WeightUnit,
+} from '../../utils/units';
 import styles from './SpoolCard.module.css';
+
+const USUAL_DIAMETER_MM = 1.75;
 
 export interface SpoolCardProps {
   spool: Spool;
   lowStockThresholdG: number;
   weightUnit?: WeightUnit;
+  temperatureUnit?: TemperatureUnit;
+  /** Names the material, for a section that mixes several. */
+  showMaterial?: boolean;
 }
 
-/** A spool summary that links to its detail page. */
-export function SpoolCard({ spool, lowStockThresholdG, weightUnit = 'g' }: SpoolCardProps) {
-  const pct = Math.round((spool.remainingWeightG / spool.netWeightG) * 100);
+/**
+ * A spool summary that links to its detail page. The drawing carries both the
+ * filament color and how much is left; the line under it has what decides
+ * whether this is the right spool for a print.
+ */
+export function SpoolCard({
+  spool,
+  lowStockThresholdG,
+  weightUnit = 'g',
+  temperatureUnit = 'C',
+  showMaterial = false,
+}: SpoolCardProps) {
   const isLow = spool.remainingWeightG < lowStockThresholdG;
+  const percent =
+    spool.netWeightG > 0 ? Math.round((spool.remainingWeightG / spool.netWeightG) * 100) : 0;
+  const weight = formatWeight(spool.remainingWeightG, weightUnit);
   const finish = spool.tags[0] ? humanizeEnum(spool.tags[0]) : undefined;
-  const printTemp =
+  const nozzle =
     spool.minNozzleTempC && spool.maxNozzleTempC
-      ? `${spool.minNozzleTempC}–${spool.maxNozzleTempC}°C`
+      ? formatTemperatureRange(spool.minNozzleTempC, spool.maxNozzleTempC, temperatureUnit)
       : undefined;
-  // The filament color is data, so it reaches CSS as a custom property.
-  const swatchStyle = { '--swatch': spool.colorHex ?? 'var(--color-chip)' } as CSSProperties;
+  // Nearly everything is 1.75 mm, so the diameter only earns space when it isn't.
+  const diameter =
+    spool.filamentDiameterMm === USUAL_DIAMETER_MM ? undefined : `${spool.filamentDiameterMm} mm`;
 
   return (
     <Card
@@ -34,59 +56,48 @@ export function SpoolCard({ spool, lowStockThresholdG, weightUnit = 'g' }: Spool
       interactive
       padding="none"
       className={styles.card}
-      // The card holds a lot of text; name the link by what it opens.
-      aria-label={`${spool.materialName}, ${spool.brand}${isLow ? ', low stock' : ''}`}
+      // Name the link by what it opens and the one number people look for.
+      aria-label={[
+        spool.materialName,
+        spool.brand,
+        ...(showMaterial ? [spool.materialType] : []),
+        ...(finish ? [finish] : []),
+        `${weight} left`,
+        ...(isLow ? ['low stock'] : []),
+      ].join(', ')}
     >
       <div className={styles.top}>
-        <div className={styles.swatch} style={swatchStyle} />
-        <div className={styles.identity}>
+        <SpoolGraphic
+          colorHex={spool.colorHex ?? 'var(--color-chip)'}
+          remainingWeightG={spool.remainingWeightG}
+          netWeightG={spool.netWeightG}
+          showScale={false}
+          className={styles.spool}
+        />
+        <div className={styles.body}>
           <div className={styles.name}>{spool.materialName}</div>
-          <Text variant="meta" as="div" className={styles.brand}>
+          <Text variant="meta" as="div">
             {spool.brand}
           </Text>
-        </div>
-        <div className={styles.badges}>
-          <Badge size="sm">{spool.materialType}</Badge>
-          {isLow && (
-            <Badge size="sm" tone="warning">
-              Low
-            </Badge>
-          )}
+          <div className={styles.remaining}>
+            <span className={styles.weight}>{weight}</span>
+            <Text variant="meta">{percent}%</Text>
+            {showMaterial && <Badge size="sm">{spool.materialType}</Badge>}
+            {isLow && (
+              <Badge size="sm" tone="warning">
+                Low
+              </Badge>
+            )}
+          </div>
         </div>
       </div>
-
-      <div className={styles.progress}>
-        <div className={styles.progressLabel}>
-          <span>Remaining</span>
-          <span className={styles.progressValue}>
-            {formatWeight(spool.remainingWeightG, weightUnit)} · {pct}%
-          </span>
+      {(finish || nozzle || diameter) && (
+        <div className={styles.specs}>
+          {finish && <span className={styles.finish}>{finish}</span>}
+          {diameter && <span>{diameter}</span>}
+          {nozzle && <span className={styles.nozzle}>{nozzle}</span>}
         </div>
-        <ProgressBar
-          label="Filament remaining"
-          value={spool.remainingWeightG}
-          max={spool.netWeightG}
-          tone={isLow ? 'warning' : 'brand'}
-        />
-      </div>
-
-      <dl className={styles.specs}>
-        {finish && <Spec label="Finish" value={finish} />}
-        <Spec label="Net" value={formatWeight(spool.netWeightG, weightUnit)} />
-        <Spec label="Ø" value={`${spool.filamentDiameterMm} mm`} />
-        {printTemp && <Spec label="Print temp" value={printTemp} />}
-      </dl>
+      )}
     </Card>
-  );
-}
-
-function Spec({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <Text variant="label" as="dt">
-        {label}
-      </Text>
-      <dd className={styles.specValue}>{value}</dd>
-    </div>
   );
 }

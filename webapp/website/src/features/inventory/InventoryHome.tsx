@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
+import type { MaterialType } from '../../api/types';
 import { useSpools } from '../../api/spools';
-import { usePreferences } from '../../api/user';
+import { usePreferences, useUpdateUserPreferences } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import { AppHeader } from '../../components/AppHeader';
 import { ErrorMessage } from '../../components/ErrorMessage';
@@ -11,16 +12,17 @@ import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { formatWeight } from '../../utils/units';
 import { canFilament } from '../../utils/permissions';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
+import { Chip } from '../../components/Chip';
+import { SearchIcon } from '../../components/icons';
 import { Pagination } from '../../components/Pagination';
-import { Stat } from '../../components/Stat';
 import { Text } from '../../components/Text';
 import { FilterPanel } from './FilterPanel';
-import { SpoolCard } from './SpoolCard';
+import { sectionsOnPage, sectionSpools, toMaterialOrder } from './materialSections';
+import { SpoolSections } from './SpoolSections';
 import { useSpoolFilters } from './useSpoolFilters';
 import styles from './InventoryHome.module.css';
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 24;
 
 export function InventoryHome() {
   const workspaceId = useWorkspaceId();
@@ -30,6 +32,9 @@ export function InventoryHome() {
   const [search, setSearch] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
+  // A new order shows at once; the saved one takes over when the request is done.
+  const [pendingOrder, setPendingOrder] = useState<MaterialType[] | null>(null);
+  const updatePreferences = useUpdateUserPreferences();
 
   const spoolsData = spoolsQuery.data;
   const spools = useMemo(() => spoolsData ?? [], [spoolsData]);
@@ -57,20 +62,30 @@ export function InventoryHome() {
     () => spools.reduce((sum, spool) => sum + spool.remainingWeightG, 0),
     [spools],
   );
-  const [totalRemainingValue, totalRemainingUnit] = formatWeight(
-    totalRemainingG,
-    preferences.weightUnit,
-  ).split(' ');
-  const brandCount = useMemo(() => new Set(spools.map((spool) => spool.brand)).size, [spools]);
   const lowStockCount = useMemo(
     () => spools.filter((spool) => spool.remainingWeightG < lowStockThresholdG).length,
     [spools, lowStockThresholdG],
   );
 
+  const materialOrder = pendingOrder ?? preferences.materialOrder;
+  const sections = useMemo(
+    () => sectionSpools({ spools, visible: filteredSpools, materialOrder, lowStockThresholdG }),
+    [spools, filteredSpools, materialOrder, lowStockThresholdG],
+  );
+
   const totalPages = Math.max(1, Math.ceil(filteredSpools.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const paginatedSpools = filteredSpools.slice(pageStart, pageStart + PAGE_SIZE);
+  const pageSections = sectionsOnPage(sections, pageStart, PAGE_SIZE);
+
+  const showLowStock = lowStockCount > 0 || filters.lowStockOnly;
+  // Search and filters hide sections, so ordering them only makes sense without.
+  const canReorder = activeFilterCount === 0 && !search.trim();
+
+  function saveOrder(order: MaterialType[]) {
+    setPendingOrder(order);
+    updatePreferences.mutate({ materialOrder: order }, { onSettled: () => setPendingOrder(null) });
+  }
 
   function updateSearch(value: string) {
     setSearch(value);
@@ -98,7 +113,13 @@ export function InventoryHome() {
       <AppHeader />
 
       <div className={styles.titleRow}>
-        <Text variant="h1">Inventory</Text>
+        <div>
+          <Text variant="h1">Inventory</Text>
+          <Text variant="bodySm" tone="muted" className={styles.summary}>
+            {spools.length} {spools.length === 1 ? 'spool' : 'spools'},{' '}
+            {formatWeight(totalRemainingG, preferences.weightUnit)} left
+          </Text>
+        </div>
         {canAddSpool && (
           <Button to="/scan" className={styles.scanButton}>
             + Scan / Add spool
@@ -106,26 +127,9 @@ export function InventoryHome() {
         )}
       </div>
 
-      <div className={styles.statGrid}>
-        <Card padding="sm">
-          <Stat
-            size="lg"
-            label="Filament remaining"
-            value={totalRemainingValue}
-            unit={totalRemainingUnit}
-          />
-        </Card>
-        <Card padding="sm">
-          <Stat size="lg" label="Brands" value={brandCount} />
-        </Card>
-        <Card padding="sm">
-          <Stat size="lg" label="Low stock" value={lowStockCount} tone="warning" />
-        </Card>
-      </div>
-
       <div className={styles.controls}>
         <div className={styles.searchBox}>
-          <span className={styles.searchIcon} />
+          <SearchIcon className={styles.searchIcon} />
           <input
             className={styles.searchInput}
             placeholder="Search brand, material, color…"
@@ -134,6 +138,19 @@ export function InventoryHome() {
             aria-label="Search spools"
           />
         </div>
+        {showLowStock && (
+          <Chip
+            size="lg"
+            tone="warning"
+            pressed={filters.lowStockOnly}
+            onClick={() => {
+              toggleLowStockOnly();
+              setPage(1);
+            }}
+          >
+            {lowStockCount} low
+          </Chip>
+        )}
         <Popover
           open={filterOpen}
           onOpenChange={setFilterOpen}
@@ -170,21 +187,24 @@ export function InventoryHome() {
         </Popover>
       </div>
 
+      {updatePreferences.isError && (
+        <ErrorMessage message="Couldn't save the new order. Try again." />
+      )}
+
       {filteredSpools.length === 0 ? (
         <Text tone="muted" className={styles.empty}>
           No spools match your search or filters.
         </Text>
       ) : (
-        <div className={styles.grid}>
-          {paginatedSpools.map((spool) => (
-            <SpoolCard
-              key={spool.id}
-              spool={spool}
-              lowStockThresholdG={lowStockThresholdG}
-              weightUnit={preferences.weightUnit}
-            />
-          ))}
-        </div>
+        <SpoolSections
+          sections={pageSections}
+          lowStockThresholdG={lowStockThresholdG}
+          weightUnit={preferences.weightUnit}
+          temperatureUnit={preferences.temperatureUnit}
+          canReorder={canReorder}
+          onReorder={(moved) => saveOrder(toMaterialOrder(sections, moved, materialOrder))}
+          onUseAutomaticOrder={materialOrder.length > 0 ? () => saveOrder([]) : undefined}
+        />
       )}
 
       <div className={styles.pagination}>

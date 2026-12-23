@@ -19,8 +19,30 @@
   color: var(--color-text);
 }
 
+.lg {
+  padding: 10px 15px;
+  border-radius: var(--radius-md);
+  font-size: var(--text-md);
+}
+
+.warning,
+.warning:hover {
+  color: var(--color-warning);
+}
+
+.warning {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+}
+
 .chip[aria-pressed='true'] {
   background: var(--color-brand);
   border-color: var(--color-brand);
   color: var(--color-brand-ink);
+}
+
+.warning[aria-pressed='true'] {
+  background: var(--color-warning);
+  border-color: var(--color-warning);
+  color: var(--color-bg);
 }

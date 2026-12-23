@@ -56,7 +56,7 @@ export function SpoolGraphic({
         ))}
       </g>
 
-      <circle cx={CENTER} cy={CENTER} r={radius} fill={colorHex} />
+      <circle cx={CENTER} cy={CENTER} r={radius} fill={colorHex} className={styles.winding} />
       <g clipPath={`url(#${clipId})`} className={styles.windingLines}>
         {WINDING_LINES.map((r) => (
           <circle key={r} cx={CENTER} cy={CENTER} r={r} />

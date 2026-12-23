@@ -87,6 +87,29 @@ export function CloseIcon(props: IconProps) {
   );
 }
 
+export function SearchIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx={11} cy={11} r={7} {...stroke} />
+      <path d="M20 20l-4-4" {...stroke} />
+    </Icon>
+  );
+}
+
+/** Six dots -- a handle to drag by. */
+export function GripIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      {[6, 12, 18].map((cy) => (
+        <g key={cy} fill="currentColor">
+          <circle cx={9} cy={cy} r={1.6} />
+          <circle cx={15} cy={cy} r={1.6} />
+        </g>
+      ))}
+    </Icon>
+  );
+}
+
 /** Vertical ellipsis -- overflow / options menu. */
 export function MoreIcon(props: IconProps) {
   return (
