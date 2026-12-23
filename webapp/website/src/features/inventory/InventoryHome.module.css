@@ -34,7 +34,7 @@
   align-items: center;
   gap: 9px;
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-md);
   padding: 9px 13px;
 }
@@ -54,6 +54,11 @@
   border: none;
   font: 500 var(--text-md) var(--font-sans);
   color: var(--color-text);
+}
+
+.searchInput::placeholder {
+  color: var(--color-text-subtle);
+  opacity: 1;
 }
 
 /* The ring belongs on the visible box, not the borderless input inside it. */

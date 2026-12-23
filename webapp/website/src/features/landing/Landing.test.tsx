@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { renderWithProviders } from '../../test/helpers';
 import { Landing } from './Landing';
@@ -40,6 +40,15 @@ describe('Landing', () => {
       'href',
       '/inventory',
     );
+  });
+
+  it('shows the filament picked in the hero in the tag data', () => {
+    renderWithProviders(<Landing />);
+    const tagValue = () => screen.getByText('Color & finish').nextElementSibling;
+    expect(tagValue()).toHaveTextContent('Viva La Bronze');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Azure Blue' }));
+    expect(tagValue()).toHaveTextContent('Azure Blue');
   });
 
   it('stays on the marketing page when there is no session', async () => {

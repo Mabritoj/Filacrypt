@@ -28,7 +28,13 @@
   --text-4xl: 28px; /* page <h1> */
   --text-display-1: 32px; /* detail hero, marketing section titles */
   --text-display-2: 40px; /* big numbers, marketing CTA */
-  --text-display-3: 54px; /* landing hero only */
+  --text-display-3: clamp(44px, 5.6vw, 80px); /* landing hero only */
+
+  /* Marketing type (Landing). Fluid, so it needs no per-breakpoint overrides. */
+  --text-marketing-body: 16px;
+  --text-marketing-lead: 19px;
+  --text-marketing-title: clamp(32px, 3.4vw, 48px);
+  --text-marketing-cta: clamp(36px, 4.4vw, 60px);
 
   /* Space: 4px base. For new and rebuilt components; existing modules
      move onto it as they're rebuilt in later phases. */
@@ -67,16 +73,25 @@
   --duration-base: 180ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
-  /* Marketing / auth surfaces (Landing, Login, ComingSoon). Always rendered
-     inside a data-theme="dark" subtree, so there is no light variant. */
-  --color-hero-bg-from: #17120b;
-  --color-hero-bg-to: #1a140c;
-  --color-hero-surface: #1a1611;
-  --color-hero-surface-from: #221d15;
-  --color-hero-surface-to: #171309;
+  /* Marketing / auth extras (Landing, Login). Those pages always sit in a
+     data-theme="dark" subtree and use its colors; these are the additions. */
+  --color-hero-surface-from: #523d2c;
+  --color-hero-surface-to: #3a2d23;
+  --color-hero-surface-lit: #61482f; /* top of the hero spool card */
+  --color-hero-glow: #58391f; /* copper light behind the page */
+  --color-hero-border: #7d6653;
+
+  /* Numerals on the spool scale, whose plate is light in both themes. */
+  --spool-scale: #ece8e2;
+  --spool-scale-ink: #22201c;
 }
 
 /*
+  Contrast rules, checked by tokenContrast.test.ts: a card must read as a
+  separate surface from the page (on a non-HDR display, 1.1:1 is one flat
+  black), text needs 4.5:1 wherever it's used, control borders 3:1. The -bg
+  tints are solid and set apart from color-surface so status text stays legible.
+
   Themes are keyed on [data-theme] rather than :root[data-theme] so any
   subtree can opt into one -- e.g. <div data-theme="dark"> on the always-dark
   marketing pages. Such a subtree must also set `color: var(--color-text)`:
@@ -85,73 +100,73 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --color-bg: #121110;
-  --color-surface: #1c1a17;
-  --color-surface-alt: #171410;
-  --color-chip: #2a2621;
-  --color-border: rgba(255, 255, 255, 0.08);
-  --color-border-strong: rgba(255, 255, 255, 0.12);
-  --color-overlay: rgb(0 0 0 / 0.55);
+  --color-bg: #261d16;
+  --color-surface: #403328;
+  --color-surface-alt: #30251c;
+  --color-chip: #504135;
+  --color-border: #64513f;
+  --color-border-strong: #a18a75;
+  --color-overlay: rgb(0 0 0 / 0.6);
   --color-text: #ece8e2;
-  --color-text-muted: #9d968c;
-  --color-text-muted-2: #b8b0a5;
-  --color-text-subtle: #6f685e;
+  --color-text-muted: #beb3a5;
+  --color-text-muted-2: #d2c8bb;
+  --color-text-subtle: #a89c8d;
   --color-brand: #cf9161;
   --color-brand-hover: #e0a878;
   --color-brand-deep: #8a5227;
   --color-brand-ink: #1a120b;
   --color-knob: #ffffff;
   /* Needs attention but not an error: low stock, unhealthy tag. */
-  --color-warning: #d98a6a;
-  --color-warning-bg: rgba(217, 138, 106, 0.14);
-  --color-success: #86ae7f;
-  --color-success-bg: rgba(134, 174, 127, 0.12);
+  --color-warning: #e39a7b;
+  --color-warning-bg: #331f16;
+  --color-success: #9cc495;
+  --color-success-bg: #232b1c;
   /* Errors and irreversible actions (delete, remove). */
-  --color-destructive: #e0685f;
-  --color-destructive-bg: rgba(224, 104, 95, 0.1);
-  --color-accent-tint-bg: #1a1512;
-  --color-accent-tint-border: rgba(207, 145, 97, 0.28);
-  --color-focus-ring: #cf9161;
+  --color-destructive: #f08c82;
+  --color-destructive-bg: #3d1f1a;
+  --color-accent-tint-bg: #36271b;
+  --color-accent-tint-border: #8f6a48;
+  --color-focus-ring: #e0a878;
 
   /* Spool illustration (flange, hub, spindle holes, center core). */
-  --spool-flange-from: #322e27;
-  --spool-flange-to: #181510;
-  --spool-hub: #241f19;
-  --spool-spindle: #17130d;
-  --spool-core: #0d0c0b;
+  --spool-flange-from: #e6e0d5;
+  --spool-flange-to: #cbc3b6;
+  --spool-hub: #e6e0d5;
+  --spool-spindle: var(--color-surface);
+  --spool-core: var(--color-surface);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --color-bg: #faf8f3;
-  --color-surface: #ffffff;
-  --color-surface-alt: #f2ede4;
-  --color-chip: #efe7dd;
-  --color-border: rgba(0, 0, 0, 0.08);
-  --color-border-strong: rgba(0, 0, 0, 0.12);
+  --color-bg: #f0e8dc;
+  --color-surface: #fffdf9;
+  --color-surface-alt: #f7f1e8;
+  --color-chip: #eadfce;
+  --color-border: #d8c9b5;
+  --color-border-strong: #94806b;
   --color-overlay: rgb(0 0 0 / 0.55);
   --color-text: #22201c;
-  --color-text-muted: #6f685e;
-  --color-text-muted-2: #857d72;
-  --color-text-subtle: #a0988c;
-  --color-brand: #b06a37;
-  --color-brand-hover: #c17a44;
-  --color-brand-deep: #8a5227;
+  --color-text-muted: #5f574d;
+  --color-text-muted-2: #544c42;
+  --color-text-subtle: #6f6558;
+  --color-brand: #9c5726;
+  --color-brand-hover: #834619;
+  --color-brand-deep: #6f3c16;
   --color-brand-ink: #ffffff;
   --color-knob: #ffffff;
-  --color-warning: #c25b3a;
-  --color-warning-bg: rgba(194, 91, 58, 0.14);
-  --color-success: #4e8c5f;
-  --color-success-bg: rgba(78, 140, 95, 0.12);
-  --color-destructive: #c0392b;
-  --color-destructive-bg: rgba(192, 57, 43, 0.1);
-  --color-accent-tint-bg: #fbf4ec;
-  --color-accent-tint-border: rgba(176, 106, 55, 0.28);
-  --color-focus-ring: #b06a37;
+  --color-warning: #a8451f;
+  --color-warning-bg: #fbe9e0;
+  --color-success: #35704a;
+  --color-success-bg: #e6f0e6;
+  --color-destructive: #b03024;
+  --color-destructive-bg: #fbe9e6;
+  --color-accent-tint-bg: #f9ead9;
+  --color-accent-tint-border: #d9b28c;
+  --color-focus-ring: #9c5726;
 
   --spool-flange-from: #e6e0d5;
   --spool-flange-to: #cbc3b6;
   --spool-hub: #e2dccf;
-  --spool-spindle: #cfc7b8;
+  --spool-spindle: var(--color-surface);
   --spool-core: var(--color-surface);
 }

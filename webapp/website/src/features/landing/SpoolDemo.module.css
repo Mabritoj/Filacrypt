@@ -1,0 +1,118 @@
+.card {
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: clamp(20px, 2.6vw, 36px);
+  background: linear-gradient(
+    160deg,
+    var(--color-hero-surface-lit),
+    var(--color-hero-surface-to) 85%
+  );
+  border: 1px solid var(--color-hero-border);
+  border-radius: var(--radius-2xl);
+}
+
+.spool {
+  max-width: 440px;
+  margin: 0 auto;
+}
+
+.readout {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-hero-border);
+}
+
+.name {
+  font: 700 var(--text-2xl) / 1.25 var(--font-sans);
+  letter-spacing: -0.01em;
+}
+
+.meta {
+  margin-top: 4px;
+  font: 500 var(--text-lg) / 1.5 var(--font-sans);
+  color: var(--color-text-muted-2);
+}
+
+.lowStock {
+  margin-top: 8px;
+}
+
+.stats {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats .meta {
+  white-space: nowrap;
+}
+
+.weight {
+  font: 800 var(--text-display-2) / 1 var(--font-sans);
+  letter-spacing: -0.03em;
+  color: var(--color-brand-hover);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+}
+
+.slider {
+  flex: 1 1 220px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font: 600 var(--text-lg) / 1.5 var(--font-sans);
+}
+
+.slider input {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--color-brand);
+  cursor: pointer;
+}
+
+.swatches {
+  display: flex;
+  gap: 4px;
+}
+
+.swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.swatchDot {
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--spool-flange-to);
+  border-radius: 50%;
+  background: var(--swatch);
+}
+
+.swatch[aria-pressed='true'] .swatchDot {
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--color-text);
+  /* Keeps a gap of card color between the ring and the filament color. */
+  padding: 3px;
+  background-clip: content-box;
+}

@@ -11,7 +11,8 @@ export interface BadgeProps {
    */
   variant?: 'tag' | 'status';
   tone?: BadgeTone;
-  size?: 'sm' | 'md';
+  /** `lg` is for marketing pages, where the surrounding copy is larger. */
+  size?: 'sm' | 'md' | 'lg';
   children: ReactNode;
   className?: string;
 }

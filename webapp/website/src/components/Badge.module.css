@@ -38,6 +38,15 @@
   font-size: var(--text-2xs);
 }
 
+.lg {
+  padding: 4px 12px;
+}
+
+.tag.lg,
+.status.lg {
+  font-size: var(--text-base);
+}
+
 .dot {
   width: 6px;
   height: 6px;
@@ -55,7 +64,7 @@
 
 .brand {
   color: var(--color-brand);
-  background: color-mix(in srgb, var(--color-brand) 12%, transparent);
+  background: var(--color-accent-tint-bg);
 }
 
 .warning {

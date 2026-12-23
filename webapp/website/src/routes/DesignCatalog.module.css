@@ -62,3 +62,7 @@
     grid-template-columns: 1fr;
   }
 }
+
+.spool {
+  max-width: 220px;
+}
