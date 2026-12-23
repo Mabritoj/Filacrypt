@@ -1,0 +1,35 @@
+.strip {
+  padding: 12px 16px 12px 20px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.icon {
+  flex: none;
+  color: var(--color-brand);
+}
+
+.scanned {
+  flex: 1 1 180px;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 16px 24px;
+  padding: 16px 0 8px;
+}
+
+.details > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.memoryBar {
+  margin-top: 8px;
+}

@@ -6,16 +6,19 @@ import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
+import { Disclosure } from '../components/Disclosure';
 import { ColorInput } from '../components/ColorInput';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field } from '../components/Field';
 import { IconButton } from '../components/IconButton';
 import {
+  ChevronDownIcon,
   ChevronLeftIcon,
   CloseIcon,
   FilterIcon,
   GearIcon,
   GripIcon,
+  MinusIcon,
   MoreIcon,
   NfcIcon,
   PlusIcon,
@@ -32,6 +35,8 @@ import { SearchInput } from '../components/SearchInput';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SpoolGraphic } from '../components/SpoolGraphic';
+import { SidePanel } from '../components/SidePanel';
+import { Slider } from '../components/Slider';
 import { Stat } from '../components/Stat';
 import { Switch } from '../components/Switch';
 import { TabPanel, Tabs } from '../components/Tabs';
@@ -51,6 +56,8 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function FormControls({ idPrefix }: { idPrefix: string }) {
+  const [grams, setGrams] = useState(890);
+  const [disclosed, setDisclosed] = useState(false);
   const [unit, setUnit] = useState<'g' | 'kg'>('g');
   const [color, setColor] = useState('#cf9161');
   const [lowOnly, setLowOnly] = useState(false);
@@ -103,6 +110,19 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
           Low-stock emails
         </Switch>
       </div>
+      <Field label="Weight left">
+        <Slider
+          value={grams}
+          max={1000}
+          onChange={setGrams}
+          valueText={`${grams} g`}
+          minLabel="Empty"
+          maxLabel="1000 g"
+        />
+      </Field>
+      <Disclosure title="Storage" summary="Dry box 2" open={disclosed} onOpenChange={setDisclosed}>
+        <Text variant="bodySm">Fields that are only needed now and then.</Text>
+      </Disclosure>
       <Tabs
         id={`${idPrefix}-tabs`}
         tabs={[
@@ -122,6 +142,7 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
 function Overlays() {
   const [confirming, setConfirming] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [dark, setDark] = useState(true);
 
@@ -147,6 +168,18 @@ function Overlays() {
         <Modal title="About tags" closeOnBackdropClick onCancel={() => setInfoOpen(false)}>
           <p>Escape or a backdrop click closes this one.</p>
         </Modal>
+      )}
+      <Button variant="secondary" onClick={() => setPanelOpen(true)}>
+        Open side panel
+      </Button>
+      {panelOpen && (
+        <SidePanel
+          title="Edit spool"
+          onClose={() => setPanelOpen(false)}
+          footer={<Button onClick={() => setPanelOpen(false)}>Save changes</Button>}
+        >
+          <p>The body scrolls; the title and the buttons stay put. Full screen on phones.</p>
+        </SidePanel>
       )}
       <Menu
         label="Spool options"
@@ -233,6 +266,9 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <Button>Primary</Button>
           <Button variant="secondary">Secondary</Button>
           <Button variant="ghost">Ghost</Button>
+          <Button variant="dashed" icon={<PlusIcon size={12} />}>
+            Empty slot
+          </Button>
           <Button variant="destructive">Destructive</Button>
           <Button disabled>Disabled</Button>
         </div>
@@ -256,6 +292,7 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
       <Section title="IconButton & icons">
         <div className={styles.row}>
           <IconButton label="Options" variant="outline" icon={<MoreIcon size={18} />} />
+          <IconButton label="More" size="lg" variant="outline" icon={<PlusIcon size={18} />} />
           <IconButton label="Close" icon={<CloseIcon />} />
           <IconButton label="Settings" size="sm" icon={<GearIcon size={14} />} />
           <IconButton label="Switch" size="sm" icon={<SwapIcon size={14} />} />
@@ -263,6 +300,8 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <SearchIcon />
           <FilterIcon />
           <PlusIcon />
+          <MinusIcon />
+          <ChevronDownIcon />
           <GripIcon />
           <span className={styles.brandTone}>
             <NfcIcon size={22} />

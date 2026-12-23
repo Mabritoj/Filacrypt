@@ -510,9 +510,13 @@ The phases above aligned the app with its own tokens. This work then changed the
       - Tiles show finish and nozzle range. They don't repeat the material, and have no NFC badge or
         progress bar.
 - [x] **Header.** Search (inventory only) and "Add spool" moved into `AppHeader`, which stays in view above
-      640px. The low-stock chip and Filters sit across from the title. "Add spool" is off on the scan page
-      and while a spool is being edited.
-- New primitives: `SpoolGraphic`, `SearchInput`, `VisuallyHidden`, and the plus, search, filter and grip
+      640px. The low-stock chip and Filters sit across from the title. "Add spool" is off on the scan page.
+- [x] **Spool page.** One card at the top says what the spool is, what's left and how to print with it; "Update
+      weight" swaps the print settings for a slider that the drawing follows, one gram at a time. Everything
+      else is edited in a side panel in everyday units (dollars, meters, hours). Blank facts are buttons
+      that open the panel at that field. Each saved weight is added to the spool's weight history. "Reorder
+      spool" and the options menu are gone.
+- New primitives: `Slider`, `SidePanel`, `Disclosure`, `SpoolGraphic`, `SearchInput`, `VisuallyHidden`, and the plus, search, filter and grip
   icons. New options: `Button` size `xl`, `Badge` size `lg`, `Chip` `tone` and `size`.
 
 ## 5. Risks and decisions needed

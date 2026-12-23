@@ -39,16 +39,13 @@ export function useSpool(workspaceId: string, id: string) {
 
 export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
 
+/** The fields to change. `null` clears an optional one. */
+export type SpoolUpdates = { [Key in keyof Spool]?: Spool[Key] | null };
+
 export function useUpdateSpool(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({
-      id,
-      updates,
-    }: {
-      id: string;
-      updates: Partial<Spool>;
-    }): Promise<Spool> => {
+    mutationFn: async ({ id, updates }: { id: string; updates: SpoolUpdates }): Promise<Spool> => {
       const response = await apiFetch(`/workspaces/${workspaceId}/spools/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(updates),
@@ -58,8 +55,12 @@ export function useUpdateSpool(workspaceId: string) {
       const { spool } = await response.json();
       return spool;
     },
-    onSuccess: async (spool) => {
+    onSuccess: async (spool, { updates }) => {
       queryClient.setQueryData(['spools', workspaceId, spool.id], spool);
+      // The API adds each new weight to the spool's history.
+      if (updates.remainingWeightG !== undefined) {
+        void queryClient.invalidateQueries({ queryKey: ['usageEvents', workspaceId, spool.id] });
+      }
       const existing = await queryClient.ensureQueryData({
         queryKey: ['spools', workspaceId],
         queryFn: () => fetchSpools(workspaceId),

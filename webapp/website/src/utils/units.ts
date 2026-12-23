@@ -13,6 +13,12 @@ export function formatWeight(grams: number, unit: WeightUnit): string {
   return `${Math.round(grams)} g`;
 }
 
+/** A weight down to the gram, for a difference or a scale that moves by one: "42 g", "0.042 kg". */
+export function formatExactWeight(grams: number, unit: WeightUnit): string {
+  if (unit === 'kg') return `${(grams / 1000).toFixed(3)} kg`;
+  return `${Math.round(grams)} g`;
+}
+
 export function formatTemperature(celsius: number, unit: TemperatureUnit): string {
   if (unit === 'F') return `${Math.round((celsius * 9) / 5 + 32)} °F`;
   return `${Math.round(celsius)} °C`;
