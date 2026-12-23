@@ -21,9 +21,30 @@ describe('SpoolCard', () => {
     renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
 
     const link = screen.getByRole('link', {
-      name: `${spool.materialName}, ${spool.brand}, 720 g left`,
+      name: `${spool.materialName}, ${spool.brand}, Glitter, 720 g left`,
     });
     expect(link).toHaveAttribute('href', `/inventory/${spool.id}`);
+  });
+
+  it('shows the finish and nozzle temperature', () => {
+    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
+
+    expect(screen.getByText('Glitter')).toBeInTheDocument();
+    expect(screen.getByText('205–225 °C')).toBeInTheDocument();
+  });
+
+  it("uses the reader's temperature unit", () => {
+    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} temperatureUnit="F" />);
+
+    expect(screen.getByText('401–437 °F')).toBeInTheDocument();
+  });
+
+  it('mentions the diameter only when it is unusual', () => {
+    const { rerender } = renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
+    expect(screen.queryByText(/ mm$/)).not.toBeInTheDocument();
+
+    rerender(<SpoolCard spool={{ ...spool, filamentDiameterMm: 2.85 }} lowStockThresholdG={100} />);
+    expect(screen.getByText('2.85 mm')).toBeInTheDocument();
   });
 
   it('names the material in a section that mixes several', () => {

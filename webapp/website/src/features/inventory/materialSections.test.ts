@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { mockSpools } from '../../api/mock/spools';
 import type { MaterialType, Spool } from '../../api/types';
-import { orderMaterials, sectionsOnPage, sectionSpools, toMaterialOrder } from './materialSections';
+import { sectionsOnPage, sectionSpools, toMaterialOrder } from './materialSections';
+import { moveItem } from './useSectionDrag';
 
 let nextId = 0;
 function spoolsOf(...types: MaterialType[]): Spool[] {
@@ -14,45 +15,58 @@ function titles(spools: Spool[], materialOrder: MaterialType[] = [], visible = s
   );
 }
 
-/** What the editor would save after dragging `from` to `to`. */
-function drag(spools: Spool[], from: MaterialType, to: number, saved: MaterialType[] = []) {
-  const list = orderMaterials(spools, saved);
-  const [moved] = list.splice(
-    list.findIndex(({ materialType }) => materialType === from),
-    1,
-  );
-  list.splice(to, 0, moved);
-  return toMaterialOrder(list, saved);
+/** What gets saved after moving the section at `from` to `to`. */
+function drag(spools: Spool[], from: number, to: number, saved: MaterialType[] = []) {
+  const sections = sectionSpools({
+    spools,
+    visible: spools,
+    materialOrder: saved,
+    lowStockThresholdG: 0,
+  });
+  const keys = sections.flatMap(({ key }) => (key === 'other' ? [] : [key]));
+  return toMaterialOrder(sections, moveItem(keys, from, to), saved);
 }
 
 describe('sectionSpools', () => {
-  it('puts the biggest section first and gathers one-offs at the end', () => {
-    const spools = spoolsOf('PC', 'PETG', 'PLA', 'PETG', 'PLA', 'PLA', 'ASA');
-    expect(titles(spools)).toEqual(['PLA', 'PETG', 'Other materials']);
+  it('puts the biggest section first', () => {
+    const spools = spoolsOf('PC', 'PETG', 'PLA', 'PETG', 'PLA', 'PLA');
+    expect(titles(spools)).toEqual(['PLA', 'PETG', 'PC']);
   });
 
-  it('gives a new material its own section once it has a second spool', () => {
-    expect(titles(spoolsOf('PLA', 'PLA', 'ASA', 'PC'))).toEqual(['PLA', 'Other materials']);
-    expect(titles(spoolsOf('PLA', 'PLA', 'ASA', 'PC', 'ASA'))).toEqual(['ASA', 'PLA', 'PC']);
+  it('gives a few one-offs their own sections, but gathers a crowd of them', () => {
+    expect(titles(spoolsOf('PLA', 'PLA', 'PETG', 'PC', 'ASA'))).toEqual([
+      'PLA',
+      'ASA',
+      'PC',
+      'PETG',
+    ]);
+    expect(titles(spoolsOf('PLA', 'PLA', 'PETG', 'PC', 'ASA', 'TPU'))).toEqual([
+      'PLA',
+      'Other materials',
+    ]);
   });
 
-  it('names a lone leftover by its material instead of "Other"', () => {
-    expect(titles(spoolsOf('PLA', 'PLA', 'PC'))).toEqual(['PLA', 'PC']);
+  it('pulls a material out of "Other" once it has a second spool', () => {
+    expect(titles(spoolsOf('PLA', 'PLA', 'PETG', 'PC', 'ASA', 'TPU', 'ABS', 'ASA'))).toEqual([
+      'ASA',
+      'PLA',
+      'Other materials',
+    ]);
   });
 
   it('does not say "Other" when there is nothing else', () => {
-    expect(titles(spoolsOf('PLA', 'PC', 'ASA'))).toEqual(['All materials']);
+    expect(titles(spoolsOf('PLA', 'PC', 'ASA', 'PETG'))).toEqual(['All materials']);
   });
 
-  it('follows the saved order, and gives a placed one-off its own section', () => {
-    const spools = spoolsOf('PLA', 'PLA', 'PETG', 'PC', 'ASA');
+  it('follows the saved order, and keeps a placed one-off out of "Other"', () => {
+    const spools = spoolsOf('PLA', 'PLA', 'PETG', 'PC', 'ASA', 'TPU', 'ABS');
     expect(titles(spools, ['PETG', 'PLA'])).toEqual(['PETG', 'PLA', 'Other materials']);
   });
 
   it('drops sections with no matches without reshuffling the rest', () => {
     const spools = spoolsOf('PLA', 'PLA', 'PETG', 'PETG', 'PC', 'ASA');
     const visible = spools.filter(({ materialType }) => materialType !== 'PETG');
-    expect(titles(spools, [], visible.slice(1))).toEqual(['PLA', 'Other materials']);
+    expect(titles(spools, [], visible.slice(1))).toEqual(['PLA', 'ASA', 'PC']);
   });
 
   it('lists low spools first, and totals what is visible', () => {
@@ -73,27 +87,34 @@ describe('sectionSpools', () => {
 });
 
 describe('toMaterialOrder', () => {
-  it('saves a one-off dragged above a bigger section, leaving other one-offs out', () => {
-    expect(drag(spoolsOf('PLA', 'PLA', 'PETG', 'PC'), 'PETG', 0)).toEqual(['PETG', 'PLA']);
+  it('saves the sections in their new order', () => {
+    expect(drag(spoolsOf('PLA', 'PLA', 'PETG', 'PC'), 2, 0)).toEqual(['PETG', 'PLA', 'PC']);
   });
 
-  it('works when every material is a one-off', () => {
-    expect(drag(spoolsOf('PLA', 'PETG', 'PC'), 'PLA', 0)).toEqual(['PLA']);
+  it('leaves "Other materials" out, so new one-offs still gather there', () => {
+    const spools = spoolsOf('PLA', 'PLA', 'PLA', 'TPU', 'TPU', 'PETG', 'PC', 'ASA', 'ABS');
+    expect(drag(spools, 1, 0)).toEqual(['TPU', 'PLA']);
   });
 
-  it('returns a one-off to "Other materials" when it is dragged back down', () => {
-    const spools = spoolsOf('PLA', 'PLA', 'PETG', 'PC');
-    expect(drag(spools, 'PETG', 2, ['PETG', 'PLA'])).toEqual(['PLA']);
-  });
-
-  it('keeps the order of bigger sections even when the counts later change', () => {
-    const order = drag(spoolsOf('PLA', 'PLA', 'PLA', 'PETG', 'PETG'), 'PETG', 0);
+  it('keeps the order even when the counts later change', () => {
+    const order = drag(spoolsOf('PLA', 'PLA', 'PLA', 'PETG', 'PETG'), 1, 0);
     expect(titles(spoolsOf('PLA', 'PLA', 'PLA', 'PLA', 'PETG'), order)).toEqual(['PETG', 'PLA']);
   });
 
   it('remembers a placed material that has run out', () => {
-    const order = drag(spoolsOf('PLA', 'PLA', 'PC', 'PC'), 'PLA', 0, ['TPU', 'PC']);
-    expect(order).toEqual(['PLA', 'PC', 'TPU']);
+    const spools = spoolsOf('PLA', 'PLA', 'PC', 'PC');
+    expect(drag(spools, 1, 0, ['TPU', 'PC'])).toEqual(['PLA', 'PC', 'TPU']);
+  });
+
+  it('moves only the sections on this page', () => {
+    const spools = spoolsOf('PLA', 'PLA', 'PLA', 'PLA', 'PETG', 'PETG', 'PETG', 'ASA', 'ASA');
+    const sections = sectionSpools({
+      spools,
+      visible: spools,
+      materialOrder: [],
+      lowStockThresholdG: 0,
+    });
+    expect(toMaterialOrder(sections, ['ASA', 'PETG'], [])).toEqual(['PLA', 'ASA', 'PETG']);
   });
 });
 

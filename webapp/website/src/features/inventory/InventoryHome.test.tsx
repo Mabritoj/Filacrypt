@@ -24,6 +24,26 @@ function serveSpools(spools: Spool[]) {
   );
 }
 
+/** Saves preference changes like the API does, returning what it was sent. */
+function acceptPreferences(): object[] {
+  const saved: object[] = [];
+  server.use(
+    http.patch(`${import.meta.env.VITE_API_URL}/me`, async ({ request }) => {
+      const { preferences } = (await request.json()) as { preferences: object };
+      saved.push(preferences);
+      return HttpResponse.json({
+        user: { ...mockUser, preferences: { ...mockUser.preferences, ...preferences } },
+      });
+    }),
+  );
+  return saved;
+}
+
+async function moveSection(material: string, action: string) {
+  fireEvent.click(await screen.findByRole('button', { name: `Move ${material} section` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+}
+
 function sectionTitles() {
   return screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
 }
@@ -93,41 +113,39 @@ describe('InventoryHome', () => {
     expect(screen.queryByText('Fresh Roll')).not.toBeInTheDocument();
   });
 
-  it('gathers spools under material sections, with one-offs sharing the last', async () => {
+  it('groups spools under material sections, biggest first', async () => {
     serveSpools(mixedSpools);
     renderWithProviders(<InventoryHome />);
     await screen.findByRole('heading', { name: 'Inventory' });
 
-    expect(sectionTitles()).toEqual(['PLA', 'Other materials']);
+    expect(sectionTitles()).toEqual(['PLA', 'PC', 'PETG']);
     const pla = screen.getByRole('region', { name: 'PLA' });
     expect(within(pla).getAllByRole('link')).toHaveLength(2);
   });
 
-  it('saves a new section order and shows it', async () => {
+  it('moves a section from its menu, shows it at once and saves it', async () => {
     serveSpools(mixedSpools);
-    let saved: unknown;
-    server.use(
-      http.patch(`${import.meta.env.VITE_API_URL}/me`, async ({ request }) => {
-        const { preferences } = (await request.json()) as { preferences: object };
-        saved = preferences;
-        return HttpResponse.json({
-          user: { ...mockUser, preferences: { ...mockUser.preferences, ...preferences } },
-        });
-      }),
-    );
+    const saved = acceptPreferences();
     renderWithProviders(<InventoryHome />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
-    // PLA, PC, PETG -> PETG, PLA, PC
-    fireEvent.click(screen.getByRole('button', { name: 'Move PETG up' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Move PETG up' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await moveSection('PETG', 'Move up');
+    expect(sectionTitles()).toEqual(['PLA', 'PETG', 'PC']);
+    await moveSection('PETG', 'Move up');
+    expect(sectionTitles()).toEqual(['PETG', 'PLA', 'PC']);
 
-    await waitFor(() => expect(sectionTitles()).toEqual(['PETG', 'PLA', 'PC']));
-    expect(saved).toEqual({ materialOrder: ['PETG', 'PLA'] });
+    await waitFor(() =>
+      expect(saved).toEqual([
+        { materialOrder: ['PLA', 'PETG', 'PC'] },
+        { materialOrder: ['PETG', 'PLA', 'PC'] },
+      ]),
+    );
+    expect(sectionTitles()).toEqual(['PETG', 'PLA', 'PC']);
+
+    await moveSection('PLA', 'Use automatic order');
+    expect(sectionTitles()).toEqual(['PLA', 'PC', 'PETG']);
   });
 
-  it('keeps the editor open with a message when the order fails to save', async () => {
+  it('puts the sections back with a message when the order fails to save', async () => {
     serveSpools(mixedSpools);
     server.use(
       http.patch(`${import.meta.env.VITE_API_URL}/me`, () =>
@@ -136,11 +154,22 @@ describe('InventoryHome', () => {
     );
     renderWithProviders(<InventoryHome />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Move PETG up' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await moveSection('PETG', 'Move up');
 
-    expect(await screen.findByText(/couldn't save the order/i)).toBeInTheDocument();
+    expect(await screen.findByText(/couldn't save the new order/i)).toBeInTheDocument();
+    expect(sectionTitles()).toEqual(['PLA', 'PC', 'PETG']);
+  });
+
+  it('locks the order while a search is hiding sections', async () => {
+    serveSpools(mixedSpools);
+    renderWithProviders(<InventoryHome />);
+    expect(await screen.findByRole('button', { name: 'Move PLA section' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search spools' }), {
+      target: { value: 'e' },
+    });
+
+    expect(screen.queryByRole('button', { name: /move .* section/i })).not.toBeInTheDocument();
   });
 
   it('filters the grid by search query', async () => {

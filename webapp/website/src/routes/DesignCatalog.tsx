@@ -11,9 +11,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field } from '../components/Field';
 import { IconButton } from '../components/IconButton';
 import {
-  ChevronDownIcon,
   ChevronLeftIcon,
-  ChevronUpIcon,
   CloseIcon,
   GearIcon,
   GripIcon,
@@ -257,8 +255,6 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <IconButton label="Settings" size="sm" icon={<GearIcon size={14} />} />
           <IconButton label="Switch" size="sm" icon={<SwapIcon size={14} />} />
           <IconButton label="Back" size="sm" to="/inventory" icon={<ChevronLeftIcon />} />
-          <IconButton label="Move up" size="sm" icon={<ChevronUpIcon />} />
-          <IconButton label="Move down" size="sm" icon={<ChevronDownIcon />} />
           <SearchIcon />
           <GripIcon />
           <span className={styles.brandTone}>

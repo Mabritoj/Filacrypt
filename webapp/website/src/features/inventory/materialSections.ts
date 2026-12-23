@@ -43,34 +43,27 @@ export function orderMaterials(spools: Spool[], materialOrder: MaterialType[]): 
   return [...placed, ...rest.sort(biggestFirst)];
 }
 
+/** One-offs keep their own sections until there are more of them than this. */
+const MAX_LONE_SECTIONS = 3;
+
 /**
- * The part of an arranged list worth saving as `materialOrder`: up to the last
- * material with several spools, or the last one that isn't already where the
- * automatic order would put it. Trailing one-offs stay out, which is what keeps
- * them in "Other materials"; a one-off placed above a bigger section gets in.
- *
- * Materials that were placed before but have run out keep their place in the
- * queue, behind the ones on the shelf, for when they're bought again.
+ * The `materialOrder` to save after some sections were moved. `moved` are the
+ * sections on screen in their new order; ones on other pages keep their places.
+ * Materials that were placed before but have run out stay in the queue, behind
+ * the ones on the shelf, for when they're bought again.
  */
 export function toMaterialOrder(
-  arranged: MaterialSummary[],
+  sections: MaterialSection[],
+  moved: MaterialType[],
   previousOrder: MaterialType[],
 ): MaterialType[] {
-  let length = 0;
-  arranged.forEach(({ count }, index) => {
-    if (count > 1) length = index + 1;
+  const queue = [...moved];
+  const movable = new Set(moved);
+  const order = sections.flatMap(({ key }) => {
+    if (key === 'other') return [];
+    return [movable.has(key) ? queue.shift()! : key];
   });
-  const followsAutomatically = (from: number) => {
-    const rest = arranged.slice(from);
-    return [...rest].sort(biggestFirst).every((material, index) => material === rest[index]);
-  };
-  while (!followsAutomatically(length)) length += 1;
-
-  const onShelf = new Set(arranged.map(({ materialType }) => materialType));
-  return [
-    ...arranged.slice(0, length).map(({ materialType }) => materialType),
-    ...previousOrder.filter((type) => !onShelf.has(type)),
-  ];
+  return [...order, ...previousOrder.filter((type) => !order.includes(type))];
 }
 
 export interface SectionSpoolsInput {
@@ -84,8 +77,8 @@ export interface SectionSpoolsInput {
 
 /**
  * Groups the visible spools by material. A material gets its own section when
- * it has several spools or the user has placed it; two or more leftovers share
- * "Other materials", always last. Sections with nothing visible are dropped.
+ * it has several spools or the user has placed it. One-offs do too while there
+ * are only a few; beyond that they share "Other materials", always last. Sections with nothing visible are dropped.
  */
 export function sectionSpools({
   spools,
@@ -98,7 +91,9 @@ export function sectionSpools({
   const oneOffs = materials.filter(
     ({ materialType, count }) => count === 1 && !placed.has(materialType),
   );
-  const shared = new Set(oneOffs.length > 1 ? oneOffs.map(({ materialType }) => materialType) : []);
+  const shared = new Set(
+    oneOffs.length > MAX_LONE_SECTIONS ? oneOffs.map(({ materialType }) => materialType) : [],
+  );
   const own = materials.filter(({ materialType }) => !shared.has(materialType));
 
   const isLow = (spool: Spool) => spool.remainingWeightG < lowStockThresholdG;
