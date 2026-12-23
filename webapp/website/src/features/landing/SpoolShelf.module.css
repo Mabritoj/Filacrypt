@@ -1,0 +1,28 @@
+.shelf {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 10px;
+  height: 112px;
+  overflow: hidden;
+  border-bottom: 10px solid var(--color-hero-border);
+}
+
+/* The two side borders are the spool's flanges. */
+.spool {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  width: 54px;
+  height: 104px;
+  border: solid var(--spool-flange-to);
+  border-width: 0 7px;
+  border-radius: 3px;
+}
+
+.winding {
+  width: 100%;
+  height: var(--fill);
+  background: var(--filament);
+}

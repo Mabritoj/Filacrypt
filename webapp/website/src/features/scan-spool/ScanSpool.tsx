@@ -280,7 +280,7 @@ export function ScanSpool() {
             <Text variant="h1">Scan a spool</Text>
             <Text tone="muted" className={styles.subtitle}>
               {nfc.isScanning
-                ? 'Hold your tagged spool against the back of your phone — the OpenPrintTag is read and every field fills in automatically.'
+                ? "Hold the spool to the back of your phone. We'll fill in the rest."
                 : 'Tap the reader above to start scanning, then hold your tagged spool against the back of your phone.'}
             </Text>
             <div className={styles.readerStatus} data-armed={nfc.isScanning}>
@@ -304,7 +304,7 @@ export function ScanSpool() {
               <div className={styles.detectedBanner}>
                 <span className={styles.detectedDot} />
                 <div className={styles.detectedText}>
-                  <div className={styles.detectedTitle}>Tag detected — new spool</div>
+                  <div className={styles.detectedTitle}>Got it. New spool found.</div>
                   <div className={styles.detectedMeta}>
                     OpenPrintTag · {scannedTag.status.standard} · UID {scannedTag.status.uid}
                   </div>
@@ -351,7 +351,7 @@ export function ScanSpool() {
               )}
 
               <Text variant="label" as="div" className={styles.reviewLabel}>
-                {source === 'tag' ? 'Review & confirm — pre-filled from tag' : 'Spool details'}
+                {source === 'tag' ? 'Straight from the tag. Look right?' : 'Spool details'}
               </Text>
 
               {addSpool.isError && <ErrorMessage message={addSpool.error.message} />}

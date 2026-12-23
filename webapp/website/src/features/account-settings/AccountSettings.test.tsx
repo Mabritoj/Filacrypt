@@ -232,7 +232,9 @@ describe('AccountSettings', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
 
-      expect(await screen.findByText(/resolve ownership/i)).toBeInTheDocument();
+      expect(
+        await screen.findByText(/choose what happens to your workspaces/i),
+      ).toBeInTheDocument();
       expect(screen.queryByText(/type.*to confirm/i)).not.toBeInTheDocument();
     });
 
@@ -249,7 +251,9 @@ describe('AccountSettings', () => {
 
       // Step 1: open the deletion-impact resolution modal.
       fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
-      const impactDialog = await screen.findByRole('dialog', { name: /resolve ownership/i });
+      const impactDialog = await screen.findByRole('dialog', {
+        name: /choose what happens to your workspaces/i,
+      });
 
       // Step 2: resolve the one listed workspace ("Grace's Garage", ws-2) as
       // "delete this workspace", then continue.
@@ -259,7 +263,7 @@ describe('AccountSettings', () => {
       // Step 3: the resolution modal closes and the email-confirm modal opens.
       await waitFor(() =>
         expect(
-          screen.queryByRole('dialog', { name: /resolve ownership/i }),
+          screen.queryByRole('dialog', { name: /choose what happens to your workspaces/i }),
         ).not.toBeInTheDocument(),
       );
       const confirmDialog = await screen.findByRole('dialog', { name: /delete your account/i });

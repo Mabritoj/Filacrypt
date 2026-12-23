@@ -1,7 +1,7 @@
 .track {
   overflow: hidden;
   border-radius: var(--radius-full);
-  background: var(--color-border);
+  background: var(--color-bg);
 }
 
 .sm {

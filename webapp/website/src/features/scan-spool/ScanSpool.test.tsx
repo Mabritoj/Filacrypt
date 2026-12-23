@@ -239,7 +239,7 @@ describe('ScanSpool', () => {
 
       presentRealTag();
 
-      expect(await screen.findByText('Tag detected — new spool')).toBeInTheDocument();
+      expect(await screen.findByText('Got it. New spool found.')).toBeInTheDocument();
       expect(screen.getByDisplayValue('PC Blend Carbon Fiber Black')).toBeInTheDocument();
       expect(screen.getByDisplayValue('Prusament')).toBeInTheDocument();
     });
@@ -265,7 +265,7 @@ describe('ScanSpool', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Scan a spool' }));
       presentRealTag();
 
-      await screen.findByText('Tag detected — new spool');
+      await screen.findByText('Got it. New spool found.');
       expect(screen.getByText(/E0:04:01:08:66:2F:D9:3C/)).toBeInTheDocument();
     });
 
@@ -274,7 +274,7 @@ describe('ScanSpool', () => {
       await screen.findByRole('heading', { name: 'Scan a spool' });
       fireEvent.click(screen.getByRole('button', { name: 'Scan a spool' }));
       presentRealTag();
-      await screen.findByText('Tag detected — new spool');
+      await screen.findByText('Got it. New spool found.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
       await screen.findByRole('heading', { name: 'Added to inventory' });
@@ -309,7 +309,7 @@ describe('ScanSpool', () => {
       await screen.findByRole('heading', { name: 'Scan a spool' });
       fireEvent.click(screen.getByRole('button', { name: 'Scan a spool' }));
       presentRealTag();
-      await screen.findByText('Tag detected — new spool');
+      await screen.findByText('Got it. New spool found.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Rescan' }));
 
@@ -321,7 +321,7 @@ describe('ScanSpool', () => {
       await screen.findByRole('heading', { name: 'Scan a spool' });
       fireEvent.click(screen.getByRole('button', { name: 'Scan a spool' }));
       presentRealTag();
-      await screen.findByText('Tag detected — new spool');
+      await screen.findByText('Got it. New spool found.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
@@ -347,7 +347,7 @@ describe('ScanSpool', () => {
       expect(screen.getByText('Listening for a tag')).toBeInTheDocument();
 
       presentRealTag();
-      expect(await screen.findByText('Tag detected — new spool')).toBeInTheDocument();
+      expect(await screen.findByText('Got it. New spool found.')).toBeInTheDocument();
     });
 
     it('returns a manual-preference user to the reader, not manual entry, on cancel', async () => {
@@ -356,7 +356,7 @@ describe('ScanSpool', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Switch to NFC' }));
       fireEvent.click(screen.getByRole('button', { name: 'Scan a spool' }));
       presentRealTag();
-      await screen.findByText('Tag detected — new spool');
+      await screen.findByText('Got it. New spool found.');
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
@@ -371,7 +371,7 @@ describe('ScanSpool', () => {
         FakeNDEFReader.last.onreading?.({ serialNumber: 'x', message: { records: [] } });
       });
 
-      expect(await screen.findByText(/hasn't been written with filament data/)).toBeInTheDocument();
+      expect(await screen.findByText(/this tag is blank/i)).toBeInTheDocument();
       // Presenting another tag should just work, with no restart needed.
       expect(screen.getByText('Listening for a tag')).toBeInTheDocument();
     });

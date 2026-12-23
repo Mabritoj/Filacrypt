@@ -1,0 +1,56 @@
+.spool {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.flange {
+  fill: var(--spool-flange-to);
+}
+
+.rim {
+  fill: none;
+  stroke: var(--spool-flange-from);
+  stroke-width: 6;
+}
+
+.hub {
+  fill: var(--spool-hub);
+}
+
+.spindle {
+  fill: var(--spool-spindle);
+}
+
+/* Holes cut through the spool, showing the card behind it. */
+.opening {
+  fill: var(--spool-core);
+}
+
+.windingLines {
+  fill: none;
+  stroke: var(--spool-scale-ink);
+  stroke-opacity: 0.26;
+  stroke-width: 1.5;
+}
+
+.scale {
+  fill: var(--spool-scale);
+  stroke: var(--spool-scale-ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.marks {
+  fill: var(--spool-scale-ink);
+}
+
+.marks path {
+  stroke: var(--spool-scale-ink);
+  stroke-width: 2;
+}
+
+.marks text {
+  font: 700 var(--text-sm) var(--font-sans);
+  text-anchor: middle;
+}
