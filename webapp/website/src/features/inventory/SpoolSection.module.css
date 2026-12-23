@@ -1,0 +1,22 @@
+.section + .section {
+  margin-top: 30px;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 12px;
+}
+
+.action {
+  /* Shares the heading's baseline without making the row any taller. */
+  margin: -10px 0 -10px auto;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 14px;
+}

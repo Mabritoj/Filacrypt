@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { screen, fireEvent, waitFor } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../../test/msw/server';
 import { renderWithProviders } from '../../test/helpers';
@@ -7,6 +7,26 @@ import { InventoryHome } from './InventoryHome';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
 import { mockSpools } from '../../api/mock/spools';
+import type { Spool } from '../../api/types';
+
+const mixedSpools: Spool[] = [
+  { ...mockSpools[0], id: 'a', materialType: 'PLA', materialName: 'Red' },
+  { ...mockSpools[0], id: 'b', materialType: 'PLA', materialName: 'Blue' },
+  { ...mockSpools[0], id: 'c', materialType: 'PETG', materialName: 'Clear' },
+  { ...mockSpools[0], id: 'd', materialType: 'PC', materialName: 'Smoke' },
+];
+
+function serveSpools(spools: Spool[]) {
+  server.use(
+    http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools`, () =>
+      HttpResponse.json({ spools }),
+    ),
+  );
+}
+
+function sectionTitles() {
+  return screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+}
 
 describe('InventoryHome', () => {
   beforeEach(() => {
@@ -23,7 +43,7 @@ describe('InventoryHome', () => {
     );
   });
 
-  it('renders the loaded inventory with computed stats and all mock spools', async () => {
+  it('renders the loaded inventory with a summary and all mock spools', async () => {
     renderWithProviders(<InventoryHome />);
 
     expect(await screen.findByRole('heading', { name: 'Inventory' })).toBeInTheDocument();
@@ -33,12 +53,10 @@ describe('InventoryHome', () => {
     expect(screen.getByText('Sakura Pink')).toBeInTheDocument();
 
     // (720 + 310 + 880) g = 1910 g, default weight unit is grams
-    expect(screen.getByText('1910')).toBeInTheDocument();
-    // 3 distinct brands: Prusament, Bambu Lab, Polymaker
-    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByText('3 spools, 1910 g left')).toBeInTheDocument();
   });
 
-  it("shows the filament remaining stat in the user's preferred weight unit", async () => {
+  it("shows the total in the user's preferred weight unit", async () => {
     server.use(
       http.get(`${import.meta.env.VITE_API_URL}/me`, () =>
         HttpResponse.json({
@@ -51,8 +69,78 @@ describe('InventoryHome', () => {
     await screen.findByRole('heading', { name: 'Inventory' });
 
     // 1910 g = 1.91 kg
-    expect(screen.getByText('1.91')).toBeInTheDocument();
-    expect(screen.getByText('kg')).toBeInTheDocument();
+    expect(screen.getByText('3 spools, 1.91 kg left')).toBeInTheDocument();
+  });
+
+  it('offers the low stock filter only when something is low', async () => {
+    renderWithProviders(<InventoryHome />);
+    await screen.findByRole('heading', { name: 'Inventory' });
+    expect(screen.queryByRole('button', { name: /\d+ low/ })).not.toBeInTheDocument();
+  });
+
+  it('narrows to low spools from the low stock button', async () => {
+    serveSpools([
+      { ...mockSpools[0], id: 'low', materialName: 'Nearly Gone', remainingWeightG: 5 },
+      { ...mockSpools[0], id: 'full', materialName: 'Fresh Roll', remainingWeightG: 1000 },
+    ]);
+    renderWithProviders(<InventoryHome />);
+
+    const lowButton = await screen.findByRole('button', { name: '1 low' });
+    fireEvent.click(lowButton);
+
+    expect(lowButton).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Nearly Gone')).toBeInTheDocument();
+    expect(screen.queryByText('Fresh Roll')).not.toBeInTheDocument();
+  });
+
+  it('gathers spools under material sections, with one-offs sharing the last', async () => {
+    serveSpools(mixedSpools);
+    renderWithProviders(<InventoryHome />);
+    await screen.findByRole('heading', { name: 'Inventory' });
+
+    expect(sectionTitles()).toEqual(['PLA', 'Other materials']);
+    const pla = screen.getByRole('region', { name: 'PLA' });
+    expect(within(pla).getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('saves a new section order and shows it', async () => {
+    serveSpools(mixedSpools);
+    let saved: unknown;
+    server.use(
+      http.patch(`${import.meta.env.VITE_API_URL}/me`, async ({ request }) => {
+        const { preferences } = (await request.json()) as { preferences: object };
+        saved = preferences;
+        return HttpResponse.json({
+          user: { ...mockUser, preferences: { ...mockUser.preferences, ...preferences } },
+        });
+      }),
+    );
+    renderWithProviders(<InventoryHome />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
+    // PLA, PC, PETG -> PETG, PLA, PC
+    fireEvent.click(screen.getByRole('button', { name: 'Move PETG up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move PETG up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    await waitFor(() => expect(sectionTitles()).toEqual(['PETG', 'PLA', 'PC']));
+    expect(saved).toEqual({ materialOrder: ['PETG', 'PLA'] });
+  });
+
+  it('keeps the editor open with a message when the order fails to save', async () => {
+    serveSpools(mixedSpools);
+    server.use(
+      http.patch(`${import.meta.env.VITE_API_URL}/me`, () =>
+        HttpResponse.json({ error: { code: 'INTERNAL_ERROR', message: 'x' } }, { status: 500 }),
+      ),
+    );
+    renderWithProviders(<InventoryHome />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reorder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move PETG up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    expect(await screen.findByText(/couldn't save the order/i)).toBeInTheDocument();
   });
 
   it('filters the grid by search query', async () => {

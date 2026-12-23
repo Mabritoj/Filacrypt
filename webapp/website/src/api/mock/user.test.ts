@@ -14,6 +14,7 @@ describe('mockUser', () => {
       currency: 'USD',
       theme: 'dark',
       defaultEntryMode: 'nfc',
+      materialOrder: [],
     });
   });
 });

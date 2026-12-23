@@ -59,11 +59,12 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   currency: 'USD',
   theme: 'dark',
   defaultEntryMode: 'nfc',
+  materialOrder: [],
 };
 
 export function usePreferences(): UserPreferences {
   const { data } = useUser();
-  return data?.preferences ?? DEFAULT_PREFERENCES;
+  return { ...DEFAULT_PREFERENCES, ...data?.preferences };
 }
 
 export interface SetupProfileInput {

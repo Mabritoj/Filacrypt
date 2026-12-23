@@ -13,7 +13,11 @@ export interface UserPreferences {
   currency: string;
   theme: string;
   defaultEntryMode: string;
+  /** Material types the user has put in order on the inventory page, first to last. Empty means automatic. */
+  materialOrder: string[];
 }
+
+type TextPreferenceKey = Exclude<keyof UserPreferences, 'materialOrder'>;
 
 export interface UserProfile {
   id: string;
@@ -49,9 +53,10 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   currency: 'USD',
   theme: 'dark',
   defaultEntryMode: 'nfc',
+  materialOrder: [],
 };
 
-const PREFERENCE_KEYS: (keyof UserPreferences)[] = [
+const TEXT_PREFERENCE_KEYS: TextPreferenceKey[] = [
   'weightUnit',
   'temperatureUnit',
   'lengthUnit',
@@ -60,7 +65,7 @@ const PREFERENCE_KEYS: (keyof UserPreferences)[] = [
   'defaultEntryMode',
 ];
 
-const ALLOWED_PREFERENCE_VALUES: { [K in keyof UserPreferences]?: readonly string[] } = {
+const ALLOWED_PREFERENCE_VALUES: { [K in TextPreferenceKey]?: readonly string[] } = {
   weightUnit: ['g', 'kg'],
   temperatureUnit: ['C', 'F'],
   lengthUnit: ['m', 'ft'],
@@ -68,11 +73,28 @@ const ALLOWED_PREFERENCE_VALUES: { [K in keyof UserPreferences]?: readonly strin
   defaultEntryMode: ['nfc', 'manual'],
 };
 
+// The shape of an OpenPrintTag material abbreviation (PLA, PA612). The full
+// vocabulary belongs to the clients: a newer one must not fail to save here.
+const MATERIAL_TYPE_PATTERN = /^[A-Z0-9]{1,16}$/;
+const MAX_MATERIAL_ORDER = 100;
+
 const profileKey = (userId: string) => ({ PK: `USER#${userId}`, SK: 'PROFILE' });
 const reservationKey = (username: string) => ({ PK: `USERNAME#${username.toLowerCase()}`, SK: 'RESERVATION' });
 
 const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
 const usernameTaken = () => httpError(409, 'USERNAME_TAKEN', 'Username is already taken');
+
+function toMaterialOrder(value: unknown): string[] {
+  const isMaterialType = (entry: unknown): entry is string =>
+    typeof entry === 'string' && MATERIAL_TYPE_PATTERN.test(entry);
+  if (!Array.isArray(value) || value.length > MAX_MATERIAL_ORDER || !value.every(isMaterialType)) {
+    throw validationError('materialOrder must be a list of material types');
+  }
+  if (new Set(value).size !== value.length) {
+    throw validationError('materialOrder must not repeat a material type');
+  }
+  return value;
+}
 
 /** The API shape of a profile item: only these fields, never index keys. */
 function toUserProfile(item: Record<string, unknown>): UserProfile {
@@ -90,8 +112,9 @@ function toUserProfile(item: Record<string, unknown>): UserProfile {
       lengthUnit: preferences.lengthUnit!,
       currency: preferences.currency!,
       theme: preferences.theme!,
-      // Profiles stored before this setting existed read as the original default.
+      // Profiles stored before these settings existed read as the original default.
       defaultEntryMode: preferences.defaultEntryMode ?? 'nfc',
+      materialOrder: preferences.materialOrder ?? [],
     },
     createdAt: item.createdAt as string,
   };
@@ -134,13 +157,13 @@ export class UserService {
 
   /**
    * The preference changes in a `PATCH /me` body (`{ preferences: {...} }`).
-   * Unknown keys are ignored; known keys must be strings, and most have a
-   * fixed set of values.
+   * Unknown keys are ignored. Known keys must be strings, most with a fixed
+   * set of values, except `materialOrder`, a list of material types.
    */
   toPreferenceUpdates(body: Record<string, unknown>): Partial<UserPreferences> {
     const preferences = (body.preferences ?? {}) as Record<string, unknown>;
     const updates: Partial<UserPreferences> = {};
-    for (const key of PREFERENCE_KEYS) {
+    for (const key of TEXT_PREFERENCE_KEYS) {
       if (!(key in preferences)) continue;
       const value = preferences[key];
 
@@ -152,6 +175,9 @@ export class UserService {
         throw validationError(`${key} must be one of: ${allowedValues.join(', ')}`);
       }
       updates[key] = value;
+    }
+    if ('materialOrder' in preferences) {
+      updates.materialOrder = toMaterialOrder(preferences.materialOrder);
     }
     return updates;
   }

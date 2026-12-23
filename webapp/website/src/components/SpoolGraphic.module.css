@@ -27,6 +27,13 @@
   fill: var(--spool-core);
 }
 
+/* An edge, so white or clear filament doesn't melt into the light flange. */
+.winding {
+  stroke: var(--spool-scale-ink);
+  stroke-opacity: 0.4;
+  stroke-width: 3;
+}
+
 .windingLines {
   fill: none;
   stroke: var(--spool-scale-ink);

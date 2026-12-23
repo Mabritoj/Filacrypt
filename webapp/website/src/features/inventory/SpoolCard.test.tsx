@@ -7,27 +7,30 @@ import { mockSpools } from '../../api/mock/spools';
 const spool = mockSpools[0];
 
 describe('SpoolCard', () => {
-  it('renders the spool name, brand, and material', () => {
+  it('renders the spool name, brand, and what is left', () => {
     renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
 
     expect(screen.getByText(spool.materialName)).toBeInTheDocument();
     expect(screen.getByText(spool.brand)).toBeInTheDocument();
-    expect(screen.getByText(spool.materialType)).toBeInTheDocument();
+    expect(screen.getByText('720 g')).toBeInTheDocument();
+    expect(screen.getByText('72%')).toBeInTheDocument();
+    expect(screen.queryByText(spool.materialType)).not.toBeInTheDocument();
   });
 
   it('is a link to the spool, named by what it opens', () => {
     renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
 
-    const link = screen.getByRole('link', { name: `${spool.materialName}, ${spool.brand}` });
+    const link = screen.getByRole('link', {
+      name: `${spool.materialName}, ${spool.brand}, 720 g left`,
+    });
     expect(link).toHaveAttribute('href', `/inventory/${spool.id}`);
   });
 
-  it('shows remaining filament as a progress bar', () => {
-    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
+  it('names the material in a section that mixes several', () => {
+    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} showMaterial />);
 
-    const bar = screen.getByRole('progressbar', { name: 'Filament remaining' });
-    expect(bar).toHaveAttribute('aria-valuenow', String(spool.remainingWeightG));
-    expect(bar).toHaveAttribute('aria-valuemax', String(spool.netWeightG));
+    expect(screen.getByText(spool.materialType)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: new RegExp(spool.materialType) })).toBeInTheDocument();
   });
 
   it('flags low stock with a badge and in the link name', () => {
