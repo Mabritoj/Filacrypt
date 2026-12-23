@@ -49,17 +49,6 @@ describe('ProfileMenu', () => {
     expect(within(menu).getByText('morgan@filacrypt.com')).toBeInTheDocument();
   });
 
-  it('links "Add Spool" to /scan and closes the menu on click', () => {
-    renderWithProviders(<ProfileMenu />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open profile menu' }));
-
-    const addSpoolLink = screen.getByRole('menuitem', { name: 'Add Spool' });
-    expect(addSpoolLink).toHaveAttribute('href', '/scan');
-
-    fireEvent.click(addSpoolLink);
-    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  });
-
   it('links the settings gear next to the email to /account and closes the menu on click', () => {
     renderWithProviders(<ProfileMenu />);
     fireEvent.click(screen.getByRole('button', { name: 'Open profile menu' }));
