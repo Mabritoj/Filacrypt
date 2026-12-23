@@ -90,7 +90,7 @@ export function useNfcScan({ onResult, onError }: UseNfcScanOptions): NfcScanCon
       if (records.length === 0) {
         onErrorRef.current({
           kind: 'no-records',
-          message: "This tag is empty — it hasn't been written with filament data yet.",
+          message: 'This tag is blank. Add the spool manually instead.',
         });
         return;
       }
@@ -135,7 +135,7 @@ export function useNfcScan({ onResult, onError }: UseNfcScanOptions): NfcScanCon
       // so the natural recovery is simply holding the spool steadier.
       onErrorRef.current({
         kind: 'read-error',
-        message: 'Lost the tag — hold it against the phone and try again.',
+        message: 'Lost the tag. Hold it steady and try again.',
       });
     };
 

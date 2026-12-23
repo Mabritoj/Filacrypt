@@ -8,6 +8,7 @@ import { Button } from '../../components/Button';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { Field } from '../../components/Field';
 import { ChevronLeftIcon } from '../../components/icons';
+import { SpoolGraphic } from '../../components/SpoolGraphic';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
 import styles from './Login.module.css';
@@ -117,79 +118,17 @@ export function Login() {
           </Link>
 
           <div className={styles.illustration}>
-            <svg viewBox="0 0 230 230" aria-hidden="true">
-              <defs>
-                <radialGradient id="loginSpoolFlange" cx="42%" cy="36%" r="78%">
-                  <stop offset="0%" stopColor="var(--spool-flange-from)" />
-                  <stop offset="100%" stopColor="var(--spool-flange-to)" />
-                </radialGradient>
-              </defs>
-              <circle
-                cx={115}
-                cy={115}
-                r={104}
-                fill="url(#loginSpoolFlange)"
-                stroke="rgba(255,255,255,.09)"
-                strokeWidth={2}
-              />
-              <circle
-                cx={115}
-                cy={115}
-                r={64}
-                fill="none"
-                stroke="var(--spool-core)"
-                strokeWidth={48}
-              />
-              <circle
-                cx={115}
-                cy={115}
-                r={79}
-                fill="none"
-                stroke="var(--color-brand)"
-                strokeWidth={30}
-              />
-              <g stroke="rgba(0,0,0,.22)" strokeWidth={1} fill="none">
-                <circle cx={115} cy={115} r={70} />
-                <circle cx={115} cy={115} r={86} />
-              </g>
-              <circle
-                cx={115}
-                cy={115}
-                r={94}
-                fill="none"
-                stroke="rgba(255,255,255,.24)"
-                strokeWidth={1.5}
-              />
-              <circle
-                cx={115}
-                cy={115}
-                r={16}
-                fill="var(--spool-core)"
-                stroke="rgba(255,255,255,.08)"
-                strokeWidth={1.5}
-              />
-              <path
-                d="M155 78a52 52 0 0 1 0 36"
-                stroke="var(--color-brand)"
-                strokeWidth={5}
-                fill="none"
-                strokeLinecap="round"
-                opacity={0.8}
-              />
-              <path
-                d="M168 66a70 70 0 0 1 0 60"
-                stroke="var(--color-brand)"
-                strokeWidth={5}
-                fill="none"
-                strokeLinecap="round"
-                opacity={0.4}
-              />
-            </svg>
+            <SpoolGraphic
+              colorHex="var(--color-brand)"
+              remainingWeightG={720}
+              netWeightG={1000}
+              showScale={false}
+              className={styles.spool}
+            />
             <div className={styles.illustrationCaption}>
               <div className={styles.illustrationTitle}>No passwords here</div>
               <p className={styles.illustrationBody}>
-                Just like a spool&apos;s tag, your sign-in is quick and secure — no password to
-                remember.
+                Tap a spool to track it. Enter a code to sign in. That&apos;s it.
               </p>
             </div>
           </div>
@@ -202,7 +141,7 @@ export function Login() {
                 Welcome back
               </Text>
               <Text variant="bodySm" tone="muted" className={styles.subtitle}>
-                No password to remember — we&apos;ll email you a one-time code.
+                No password needed. We&apos;ll email you a code.
               </Text>
               <Field label="Email" className={styles.field}>
                 <TextInput

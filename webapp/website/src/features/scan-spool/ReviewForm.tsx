@@ -162,7 +162,7 @@ export function ReviewForm({ initialValues, isSubmitting, onCancel, onSubmit }: 
         checked={values.markFull}
         onChange={(event) => update('markFull', event.target.checked)}
       >
-        Mark full — remaining = net weight ({values.netWeightG} g)
+        Brand new spool ({values.netWeightG} g)
       </Checkbox>
 
       <div className={styles.actions}>

@@ -26,6 +26,7 @@ import { Popover } from '../components/Popover';
 import { ProgressBar } from '../components/ProgressBar';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
+import { SpoolGraphic } from '../components/SpoolGraphic';
 import { Stat } from '../components/Stat';
 import { Switch } from '../components/Switch';
 import { TabPanel, Tabs } from '../components/Tabs';
@@ -233,6 +234,8 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <Button size="sm" variant="secondary" icon={<NfcIcon size={14} />}>
             With icon
           </Button>
+          <Button size="lg">Large</Button>
+          <Button size="xl">Marketing</Button>
           <Button loading>Saving…</Button>
           <Button to="/inventory" variant="secondary">
             Router link
@@ -286,6 +289,26 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <Badge variant="status" tone="success" size="sm">
             Verified
           </Badge>
+          <Badge variant="status" tone="warning" size="lg">
+            Low stock
+          </Badge>
+        </div>
+      </Section>
+
+      <Section title="SpoolGraphic">
+        <div className={styles.row}>
+          <SpoolGraphic
+            colorHex="#cf9161"
+            remainingWeightG={720}
+            netWeightG={1000}
+            className={styles.spool}
+          />
+          <SpoolGraphic
+            colorHex="#26272f"
+            remainingWeightG={90}
+            netWeightG={750}
+            className={styles.spool}
+          />
         </div>
       </Section>
 
