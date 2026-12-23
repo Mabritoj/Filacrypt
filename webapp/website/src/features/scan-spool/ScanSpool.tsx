@@ -240,6 +240,7 @@ export function ScanSpool() {
         centered
         header={
           <AppHeader
+            showAddSpool={false}
             breadcrumb={
               <Breadcrumb
                 items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Add Spool' }]}
@@ -256,6 +257,7 @@ export function ScanSpool() {
   return (
     <PageShell>
       <AppHeader
+        showAddSpool={false}
         breadcrumb={
           <Breadcrumb items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Add Spool' }]} />
         }

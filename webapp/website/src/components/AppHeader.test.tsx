@@ -1,16 +1,20 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
 import { renderWithProviders } from '../test/helpers';
 import { AppHeader } from './AppHeader';
 import { mockUser } from '../api/mock/user';
+import { mockWorkspace } from '../api/mock/workspace';
 
 describe('AppHeader', () => {
   beforeEach(() => {
     server.use(
       http.get(`${import.meta.env.VITE_API_URL}/me`, () =>
         HttpResponse.json({ user: mockUser, workspaceIds: ['ws-1'] }),
+      ),
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () =>
+        HttpResponse.json({ workspace: mockWorkspace }),
       ),
     );
   });
@@ -40,5 +44,35 @@ describe('AppHeader', () => {
 
     expect(await screen.findByText(mockUser.name)).toBeInTheDocument();
     expect(screen.getByText(mockUser.email)).toBeInTheDocument();
+  });
+
+  it('links to adding a spool, unless the page opts out', async () => {
+    renderWithProviders(
+      <>
+        <AppHeader />
+        <AppHeader showAddSpool={false} />
+      </>,
+    );
+    // Both headers share the loaded workspace, so finding just one means the other opted out.
+    expect(await screen.findByRole('link', { name: 'Add spool' })).toHaveAttribute('href', '/scan');
+  });
+
+  it('leaves out adding a spool for a member who may not', async () => {
+    const queried: string[] = [];
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () => {
+        queried.push('workspace');
+        return HttpResponse.json({
+          workspace: {
+            ...mockWorkspace,
+            callerRole: 'member',
+            callerFilamentPermissions: { create: false, read: true, update: false, delete: false },
+          },
+        });
+      }),
+    );
+    renderWithProviders(<AppHeader />);
+    await waitFor(() => expect(queried).toHaveLength(1));
+    expect(screen.queryByRole('link', { name: 'Add spool' })).not.toBeInTheDocument();
   });
 });

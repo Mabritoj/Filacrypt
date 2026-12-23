@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import type { MaterialType } from '../../api/types';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
 import type { TemperatureUnit, WeightUnit } from '../../utils/units';
 import type { MaterialSection } from './materialSections';
 import { SpoolSection } from './SpoolSection';
-import styles from './SpoolSections.module.css';
 import { moveItem, useSectionDrag } from './useSectionDrag';
 
 export interface SpoolSectionsProps {
@@ -65,9 +65,7 @@ export function SpoolSections({
           }
         />
       ))}
-      <div className={styles.announcement} aria-live="polite">
-        {announcement}
-      </div>
+      <VisuallyHidden aria-live="polite">{announcement}</VisuallyHidden>
     </div>
   );
 }
