@@ -2,7 +2,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  margin-bottom: 20px;
+  margin-bottom: 26px;
   gap: 12px;
   flex-wrap: wrap;
 }
@@ -11,58 +11,21 @@
   margin-top: 6px;
 }
 
-.scanButton {
-  white-space: nowrap;
-}
-
 .controls {
-  position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 26px;
-  flex-wrap: wrap;
+  gap: 10px;
 }
 
-.searchBox {
-  flex: 1;
-  min-width: 200px;
+.phoneSearch {
   display: flex;
   align-items: center;
-  gap: 9px;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-md);
-  padding: 9px 13px;
+  gap: 8px;
+  margin-bottom: 24px;
 }
 
-.searchIcon {
-  flex: none;
-  color: var(--color-text-muted);
-}
-
-.searchInput {
+.phoneSearch > :first-child {
   flex: 1;
-  min-width: 0;
-  background: none;
-  border: none;
-  font: 500 var(--text-md) var(--font-sans);
-  color: var(--color-text);
-}
-
-.searchInput::placeholder {
-  color: var(--color-text-subtle);
-  opacity: 1;
-}
-
-/* The ring belongs on the visible box, not the borderless input inside it. */
-.searchBox:focus-within {
-  outline: 2px solid var(--color-focus-ring);
-  outline-offset: 2px;
-}
-
-.searchInput:focus-visible {
-  outline: none;
 }
 
 .filterPopover {
@@ -93,21 +56,6 @@
 
 @media (max-width: 640px) {
   .titleRow {
-    align-items: stretch;
-  }
-
-  .scanButton {
-    width: 100%;
-  }
-
-  .searchBox {
-    flex-basis: 100%;
-  }
-}
-
-/* Same rule as TextInput: under 16px, iOS zooms the page into the field. */
-@media (pointer: coarse) {
-  .searchInput {
-    font-size: 16px;
+    margin-bottom: 14px;
   }
 }

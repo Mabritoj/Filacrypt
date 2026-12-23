@@ -10,12 +10,14 @@ import { PageShell } from '../../components/PageShell';
 import { Popover } from '../../components/Popover';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { formatWeight } from '../../utils/units';
-import { canFilament } from '../../utils/permissions';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
-import { SearchIcon } from '../../components/icons';
+import { FilterIcon } from '../../components/icons';
 import { Pagination } from '../../components/Pagination';
+import { SearchInput } from '../../components/SearchInput';
 import { Text } from '../../components/Text';
+import { VisuallyHidden } from '../../components/VisuallyHidden';
+import { useIsPhone } from '../../hooks/useMediaQuery';
 import { FilterPanel } from './FilterPanel';
 import { sectionsOnPage, sectionSpools, toMaterialOrder } from './materialSections';
 import { SpoolSections } from './SpoolSections';
@@ -29,6 +31,7 @@ export function InventoryHome() {
   const preferences = usePreferences();
   const spoolsQuery = useSpools(workspaceId ?? '');
   const workspaceQuery = useWorkspace(workspaceId ?? '');
+  const isPhone = useIsPhone();
   const [search, setSearch] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const [page, setPage] = useState(1);
@@ -39,8 +42,6 @@ export function InventoryHome() {
   const spoolsData = spoolsQuery.data;
   const spools = useMemo(() => spoolsData ?? [], [spoolsData]);
   const lowStockThresholdG = workspaceQuery.data?.lowStockThresholdG ?? 0;
-  const workspace = workspaceQuery.data;
-  const canAddSpool = canFilament(workspace, 'create');
 
   const {
     filters,
@@ -108,9 +109,48 @@ export function InventoryHome() {
     );
   }
 
+  const searchInput = (
+    <SearchInput label="Search spools" value={search} onValueChange={updateSearch} />
+  );
+  const filterControl = (
+    <Popover
+      open={filterOpen}
+      onOpenChange={setFilterOpen}
+      label="Filters"
+      width={344}
+      className={styles.filterPopover}
+      trigger={(triggerProps) => (
+        <Button {...triggerProps} variant="secondary" icon={<FilterIcon />}>
+          {isPhone ? <VisuallyHidden>Filters</VisuallyHidden> : 'Filters'}
+          {activeFilterCount > 0 && <span className={styles.filterCount}>{activeFilterCount}</span>}
+        </Button>
+      )}
+    >
+      <FilterPanel
+        availableMaterialTypes={availableMaterialTypes}
+        availableTags={availableTags}
+        availableColors={availableColors}
+        availableBrands={availableBrands}
+        materialTypes={filters.materialTypes}
+        tags={filters.tags}
+        colors={filters.colors}
+        brand={filters.brand}
+        lowStockOnly={filters.lowStockOnly}
+        onToggleMaterialType={toggleMaterialType}
+        onToggleTag={toggleTag}
+        onToggleColor={toggleColor}
+        onSetBrand={setBrand}
+        onToggleLowStockOnly={toggleLowStockOnly}
+        onReset={resetFilters}
+        onClose={() => setFilterOpen(false)}
+      />
+    </Popover>
+  );
+
   return (
     <PageShell>
-      <AppHeader />
+      {/* Phones have no room for search in the bar, so it gets a row of its own there. */}
+      <AppHeader search={isPhone ? undefined : searchInput} />
 
       <div className={styles.titleRow}>
         <div>
@@ -120,72 +160,30 @@ export function InventoryHome() {
             {formatWeight(totalRemainingG, preferences.weightUnit)} left
           </Text>
         </div>
-        {canAddSpool && (
-          <Button to="/scan" className={styles.scanButton}>
-            + Scan / Add spool
-          </Button>
-        )}
+        <div className={styles.controls}>
+          {showLowStock && (
+            <Chip
+              size="lg"
+              tone="warning"
+              pressed={filters.lowStockOnly}
+              onClick={() => {
+                toggleLowStockOnly();
+                setPage(1);
+              }}
+            >
+              {lowStockCount} low
+            </Chip>
+          )}
+          {!isPhone && filterControl}
+        </div>
       </div>
 
-      <div className={styles.controls}>
-        <div className={styles.searchBox}>
-          <SearchIcon className={styles.searchIcon} />
-          <input
-            className={styles.searchInput}
-            placeholder="Search brand, material, color…"
-            value={search}
-            onChange={(event) => updateSearch(event.target.value)}
-            aria-label="Search spools"
-          />
+      {isPhone && (
+        <div className={styles.phoneSearch}>
+          {searchInput}
+          {filterControl}
         </div>
-        {showLowStock && (
-          <Chip
-            size="lg"
-            tone="warning"
-            pressed={filters.lowStockOnly}
-            onClick={() => {
-              toggleLowStockOnly();
-              setPage(1);
-            }}
-          >
-            {lowStockCount} low
-          </Chip>
-        )}
-        <Popover
-          open={filterOpen}
-          onOpenChange={setFilterOpen}
-          label="Filters"
-          width={344}
-          className={styles.filterPopover}
-          trigger={(triggerProps) => (
-            <Button {...triggerProps} variant="secondary">
-              Filters
-              {activeFilterCount > 0 && (
-                <span className={styles.filterCount}>{activeFilterCount}</span>
-              )}
-            </Button>
-          )}
-        >
-          <FilterPanel
-            availableMaterialTypes={availableMaterialTypes}
-            availableTags={availableTags}
-            availableColors={availableColors}
-            availableBrands={availableBrands}
-            materialTypes={filters.materialTypes}
-            tags={filters.tags}
-            colors={filters.colors}
-            brand={filters.brand}
-            lowStockOnly={filters.lowStockOnly}
-            onToggleMaterialType={toggleMaterialType}
-            onToggleTag={toggleTag}
-            onToggleColor={toggleColor}
-            onSetBrand={setBrand}
-            onToggleLowStockOnly={toggleLowStockOnly}
-            onReset={resetFilters}
-            onClose={() => setFilterOpen(false)}
-          />
-        </Popover>
-      </div>
+      )}
 
       {updatePreferences.isError && (
         <ErrorMessage message="Couldn't save the new order. Try again." />

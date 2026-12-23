@@ -11,8 +11,8 @@ import { flushSync } from 'react-dom';
 const DRAG_THRESHOLD_PX = 5;
 /** How far the held section reaches into a neighbour before they trade places. */
 const SWAP_DEPTH_PX = 80;
-/** Holding this close to the top or bottom of the screen scrolls the page. */
-const SCROLL_EDGE_PX = 90;
+/** Holding this close to the top or bottom of the screen scrolls the page. Reaches past the header. */
+const SCROLL_EDGE_PX = 120;
 const MAX_SCROLL_STEP_PX = 16;
 /** Matches the transition in SpoolSection.module.css. */
 const SLIDE_MS = 220;

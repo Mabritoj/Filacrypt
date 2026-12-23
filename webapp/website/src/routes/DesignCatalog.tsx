@@ -13,10 +13,12 @@ import { IconButton } from '../components/IconButton';
 import {
   ChevronLeftIcon,
   CloseIcon,
+  FilterIcon,
   GearIcon,
   GripIcon,
   MoreIcon,
   NfcIcon,
+  PlusIcon,
   SearchIcon,
   SpoolIcon,
   SwapIcon,
@@ -26,6 +28,7 @@ import { Modal } from '../components/Modal';
 import { NumberInput } from '../components/NumberInput';
 import { Popover } from '../components/Popover';
 import { ProgressBar } from '../components/ProgressBar';
+import { SearchInput } from '../components/SearchInput';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
 import { SpoolGraphic } from '../components/SpoolGraphic';
@@ -53,6 +56,7 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
   const [lowOnly, setLowOnly] = useState(false);
   const [emails, setEmails] = useState(true);
   const [tab, setTab] = useState('general');
+  const [search, setSearch] = useState('petg');
 
   return (
     <>
@@ -63,6 +67,7 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
         <Field label="Username" error="That username is taken">
           <TextInput defaultValue="morgan" />
         </Field>
+        <SearchInput label="Search spools" value={search} onValueChange={setSearch} />
         <Field label="Low-stock alert below">
           <NumberInput unit="grams" defaultValue={150} />
         </Field>
@@ -256,6 +261,8 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <IconButton label="Switch" size="sm" icon={<SwapIcon size={14} />} />
           <IconButton label="Back" size="sm" to="/inventory" icon={<ChevronLeftIcon />} />
           <SearchIcon />
+          <FilterIcon />
+          <PlusIcon />
           <GripIcon />
           <span className={styles.brandTone}>
             <NfcIcon size={22} />

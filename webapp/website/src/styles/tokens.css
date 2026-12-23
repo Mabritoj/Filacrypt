@@ -63,10 +63,15 @@
   --shadow-modal: 0 30px 70px rgb(0 0 0 / 0.4);
   --shadow-hero: 0 40px 90px rgb(0 0 0 / 0.45);
 
-  /* Layering: floating chat < popovers/menus < modals/sheets. */
+  /* Layering: floating chat < popovers/menus < sticky header < modals/sheets.
+     The header is above popovers so an open one scrolls under it with its page. */
   --z-floating: 40;
   --z-popover: 50;
+  --z-header: 60;
   --z-modal: 1000;
+
+  /* The sticky AppHeader's height, for whatever has to stay clear of it. */
+  --app-header-height: 72px;
 
   /* Motion */
   --duration-fast: 120ms;
