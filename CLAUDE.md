@@ -70,7 +70,7 @@ Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive
 - **Surfaces are separated by lightness, not by a hairline on near-black.** `styles/tokenContrast.test.ts` fails the build if a card gets too close to the page (1.3:1 dark, 1.15:1 light), if text drops under 4.5:1 on any ground it's used on, or if control borders drop under 3:1. The status `-bg` tints are solid colors, not alpha, for the same reason. When adding a color token, add its pairings to that test.
 - **Draw a spool with `SpoolGraphic`** (landing hero, sign-in, spool detail). Its flange stays light in both themes so dark filament remains visible.
 - **Write labels in sentence case.** Caps are a style (`Text variant="label"`/`"eyebrow"`, Field labels), so JSX says `"Net weight"`, never `"NET WEIGHT"` — screen readers may spell out all-caps strings, and tests query the real text.
-- Formatting helpers live in `website/src/utils/format.ts` (`humanizeEnum`, `formatDate`, `formatRelativeTime`, `formatDuration`) and `utils/units.ts` — don't redefine them per component.
+- Formatting helpers live in `website/src/utils/format.ts` (`humanizeEnum`, `formatCalendarDate` for a picked date, `formatDay` for when something happened, `formatRelativeTime`, `formatHours`) and `utils/units.ts` — don't redefine them per component.
 
 ## State Management
 
