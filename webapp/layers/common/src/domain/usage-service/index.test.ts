@@ -1,5 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
-import { DynamoDBDocumentClient, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
 import { UsageService } from './index.js';
 
@@ -39,4 +39,43 @@ test('returns an empty array when there are none', async () => {
   const result = await service.listUsageEvents('spool-1');
 
   expect(result).toEqual([]);
+});
+
+describe('recordWeight', () => {
+  const record = { workspaceId: 'ws-1', spoolId: 'spool-1', loggedBy: 'user-1' };
+  const written = () => ddbMock.commandCalls(PutCommand)[0].args[0].input.Item!;
+
+  beforeEach(() => ddbMock.on(PutCommand).resolves({}));
+
+  test("stores the new weight and what was used, under the spool's history", async () => {
+    const event = await service.recordWeight({ ...record, previousWeightG: 890, remainingWeightG: 848 });
+
+    expect(event).toMatchObject({ ...record, remainingWeightG: 848, usedWeightG: 42 });
+    expect(event).not.toHaveProperty('PK');
+    expect(written()).toEqual({
+      ...event,
+      PK: 'SPOOL#spool-1',
+      SK: `EVENT#${event.occurredAt}#${event.id}`,
+      type: 'USAGE_EVENT',
+    });
+  });
+
+  test('a weight that went up is a negative amount used', async () => {
+    const event = await service.recordWeight({ ...record, previousWeightG: 500, remainingWeightG: 890 });
+
+    expect(event.usedWeightG).toBe(-390);
+  });
+
+  test('keeps float noise out of the amount used', async () => {
+    const event = await service.recordWeight({ ...record, previousWeightG: 868.3, remainingWeightG: 700.1 });
+
+    expect(event.usedWeightG).toBe(168.2);
+  });
+
+  test('the first record of a spool has no amount used', async () => {
+    await service.recordWeight({ ...record, remainingWeightG: 1000 });
+
+    expect(written()).toMatchObject({ remainingWeightG: 1000 });
+    expect(written()).not.toHaveProperty('usedWeightG');
+  });
 });

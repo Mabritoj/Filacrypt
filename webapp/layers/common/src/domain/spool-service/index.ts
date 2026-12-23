@@ -75,6 +75,15 @@ export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
 /** A create request's fields: everything except what the server derives. */
 export type SpoolInput = Omit<NewSpool, 'workspaceId' | 'addedBy'>;
 
+/** A PATCH's changes. `null` clears an optional field. */
+export type SpoolUpdate = { [Key in keyof Spool]?: Spool[Key] | null };
+
+/** A saved update, with the spool as it was just before. */
+export interface UpdatedSpool {
+  spool: Spool;
+  previous: Spool;
+}
+
 const REQUIRED_STRING_FIELDS = ['brand', 'materialType', 'materialName', 'status'] as const;
 const REQUIRED_NUMBER_FIELDS = ['netWeightG', 'remainingWeightG', 'filamentDiameterMm'] as const;
 
@@ -130,6 +139,9 @@ const ALLOWED_UPDATE_KEYS: (keyof Spool)[] = [...NUMBER_UPDATE_KEYS, ...STRING_U
 
 /** What a create request may set: the updatable fields plus the NFC tag record. */
 const CREATE_KEYS: (keyof Spool)[] = [...ALLOWED_UPDATE_KEYS, 'tag'];
+
+/** Every spool has these, so an update can change them but not clear them. */
+const REQUIRED_KEYS: (keyof Spool)[] = [...REQUIRED_STRING_FIELDS, ...REQUIRED_NUMBER_FIELDS, 'tags'];
 
 const spoolKey = (workspaceId: string, spoolId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `SPOOL#${spoolId}` });
 
@@ -295,18 +307,23 @@ export class SpoolService {
   }
 
   /**
-   * The fields a PATCH body changes, type-checked. Any key that isn't an
+   * The fields a PATCH body changes, type-checked. `null` clears an optional
+   * field; a required one can't be cleared, so there it is a type error. Any key that isn't an
    * updatable field -- including server-owned ones like id, workspaceId and
    * updatedAt -- is a 400, so a typo fails loudly instead of being a silent
    * no-op.
    */
-  toSpoolUpdate(body: Record<string, unknown>): Partial<Spool> {
-    const updates: Partial<Spool> = {};
+  toSpoolUpdate(body: Record<string, unknown>): SpoolUpdate {
+    const updates: SpoolUpdate = {};
     for (const key of Object.keys(body) as (keyof Spool)[]) {
       if (!ALLOWED_UPDATE_KEYS.includes(key)) {
         throw validationError(`Unrecognized field: ${key}`);
       }
 
+      if (body[key] === null && !REQUIRED_KEYS.includes(key)) {
+        (updates as Record<string, unknown>)[key] = null;
+        continue;
+      }
       if (NUMBER_UPDATE_KEYS.includes(key) && typeof body[key] !== 'number') {
         throw validationError(`${key} must be a number`);
       }
@@ -321,33 +338,51 @@ export class SpoolService {
     return updates;
   }
 
-  /** Null when the spool doesn't exist. With nothing to change, it's a plain read. */
+  /**
+   * Null when the spool doesn't exist. With nothing to change, it's a plain
+   * read. The write itself returns the previous values, so `previous` is right
+   * even when two people save at once.
+   */
   async updateSpool(
     workspaceId: string,
     spoolId: string,
-    updates: Partial<Spool>,
-  ): Promise<Spool | null> {
+    updates: SpoolUpdate,
+  ): Promise<UpdatedSpool | null> {
     const requestedKeys = Object.keys(updates) as (keyof Spool)[];
     if (requestedKeys.length === 0) {
-      return this.getSpool(workspaceId, spoolId);
+      const spool = await this.getSpool(workspaceId, spoolId);
+      return spool && { spool, previous: spool };
     }
 
     // updatedAt is server-controlled -- always bumped on a real update,
     // regardless of what the caller asked to change.
-    const values: Partial<Spool> = { ...updates, updatedAt: new Date().toISOString() };
+    const values = {
+      ...Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== null)),
+      updatedAt: new Date().toISOString(),
+    } as Partial<Spool>;
     const keys = Object.keys(values) as (keyof Spool)[];
+    const cleared = requestedKeys.filter((key) => updates[key] === null);
+
+    const set = `SET ${keys.map((_key, i) => `#k${i} = :v${i}`).join(', ')}`;
+    const remove = cleared.length > 0 ? ` REMOVE ${cleared.map((_key, i) => `#r${i}`).join(', ')}` : '';
 
     try {
       const attributes = await this.table.update({
         Key: spoolKey(workspaceId, spoolId),
-        UpdateExpression: `SET ${keys.map((_key, i) => `#k${i} = :v${i}`).join(', ')}`,
-        ExpressionAttributeNames: Object.fromEntries(keys.map((key, i) => [`#k${i}`, key])),
+        UpdateExpression: set + remove,
+        ExpressionAttributeNames: Object.fromEntries([
+          ...keys.map((key, i) => [`#k${i}`, key]),
+          ...cleared.map((key, i) => [`#r${i}`, key]),
+        ]),
         ExpressionAttributeValues: Object.fromEntries(keys.map((key, i) => [`:v${i}`, values[key]])),
         ConditionExpression: 'attribute_exists(PK)',
-        ReturnValues: 'ALL_NEW',
+        ReturnValues: 'ALL_OLD',
       });
       logger.info('Spool updated', { workspaceId, spoolId, keys: requestedKeys });
-      return omitDynamoKeys<Spool>(attributes!);
+      const previous = omitDynamoKeys<Spool>(attributes!);
+      const spool: Spool = { ...previous, ...values };
+      for (const key of cleared) delete spool[key];
+      return { spool, previous };
     } catch (err) {
       if (isConditionalCheckFailed(err)) return null;
       throw err;

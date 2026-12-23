@@ -1,20 +1,41 @@
+import { randomUUID } from 'crypto';
 import { getMainTable, type Table } from 'data-layer';
 import { omitDynamoKeys } from 'dynamo-utils';
 import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('usage-service');
 
+// Matches website/src/api/types/spool.ts's UsageEvent interface exactly.
 export interface UsageEvent {
   id: string;
   spoolId: string;
   workspaceId: string;
-  printJobName: string;
-  usedWeightG: number;
+  /** What was left after this event. Absent only on events from before it was recorded. */
+  remainingWeightG?: number;
+  /**
+   * How much went since the event before: negative when some was added back,
+   * absent on the first event, when the spool was added.
+   */
+  usedWeightG?: number;
+  printJobName?: string;
   durationMin?: number;
   printerId?: string;
   loggedBy: string;
   occurredAt: string;
 }
+
+/** A spool's weight at one moment, and who set it. */
+export interface WeightRecord {
+  workspaceId: string;
+  spoolId: string;
+  remainingWeightG: number;
+  /** Leave out when the spool was just added. */
+  previousWeightG?: number;
+  loggedBy: string;
+}
+
+/** Keeps float noise (868.3 - 700.1) out of a stored difference. */
+const roundGrams = (grams: number) => Math.round(grams * 100) / 100;
 
 export class UsageService {
   private readonly table: Table;
@@ -33,6 +54,25 @@ export class UsageService {
       ExpressionAttributeValues: { ':pk': `SPOOL#${spoolId}`, ':skPrefix': 'EVENT#' },
     });
     return items.map((item) => omitDynamoKeys<UsageEvent>(item));
+  }
+
+  /** Adds the spool's new weight to its history. The caller has already saved it to the spool. */
+  async recordWeight({ workspaceId, spoolId, remainingWeightG, previousWeightG, loggedBy }: WeightRecord): Promise<UsageEvent> {
+    const event: UsageEvent = {
+      id: randomUUID(),
+      spoolId,
+      workspaceId,
+      remainingWeightG,
+      ...(previousWeightG === undefined ? {} : { usedWeightG: roundGrams(previousWeightG - remainingWeightG) }),
+      loggedBy,
+      occurredAt: new Date().toISOString(),
+    };
+    await this.table.put({
+      // The timestamp comes first in the key, so history reads back oldest first.
+      Item: { ...event, PK: `SPOOL#${spoolId}`, SK: `EVENT#${event.occurredAt}#${event.id}`, type: 'USAGE_EVENT' },
+    });
+    logger.info('Spool weight recorded', { workspaceId, spoolId });
+    return event;
   }
 
   /** Deletes every item under the spool's partition (its usage events). */
