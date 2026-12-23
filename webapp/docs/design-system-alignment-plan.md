@@ -1,6 +1,6 @@
 # Design System Alignment Plan — `website/`
 
-Status: proposal · Date: 2026-10-24 · Scope: `website/src` only (backend untouched)
+Status: done, with a redesign since (see "After the plan") · Date: 2026-10-24 · Scope: `website/src` only (backend untouched)
 
 ## 1. Summary
 
@@ -486,6 +486,34 @@ becomes a link).
       after a button-to-link change.
 - [x] Visual catalog: no new dependency. The dev-only `/__design` route (added in Phase 2a) shows every
       primitive in both themes, including the form controls and overlays.
+
+### After the plan: the December 2026 redesign
+
+The phases above aligned the app with its own tokens. This work then changed the look itself (PRs #11 to
+#13). The live reference is the **Filacrypt** design system in Claude, synced from this code.
+
+- [x] **Colors.** Both themes were redrawn. The old dark theme put a card on a page at about 1.1:1, which
+      reads as one flat black without an HDR display. Surfaces now separate by lightness (at least 1.3:1 in
+      dark, 1.15:1 in light), all text reads at 4.5:1 or better, control borders at 3:1.
+      `styles/tokenContrast.test.ts` fails the build below that. Landing and Login use the app's dark theme
+      instead of a private palette.
+- [x] **The spool drawing.** `SpoolGraphic` replaced three separate illustrations. Its winding shows the
+      filament's color and how much is left, and its flange is light in both themes so dark filament stays
+      visible.
+- [x] **Copy.** Shorter and led by what the person gets, with no em dashes. Link previews were added.
+- [x] **Inventory.** The row of stat tiles became one line under the title. Spools are grouped by material:
+      - A material has its own section with two or more spools, or once the person has dragged it into place.
+        Up to three single-spool materials keep their own sections; from the fourth they share "Other
+        materials", always last.
+      - Sections are dragged by their headings, with a menu that does the same by keyboard. The order is
+        saved to the account (`materialOrder`).
+      - Tiles show finish and nozzle range. They don't repeat the material, and have no NFC badge or
+        progress bar.
+- [x] **Header.** Search (inventory only) and "Add spool" moved into `AppHeader`, which stays in view above
+      640px. The low-stock chip and Filters sit across from the title. "Add spool" is off on the scan page
+      and while a spool is being edited.
+- New primitives: `SpoolGraphic`, `SearchInput`, `VisuallyHidden`, and the plus, search, filter and grip
+  icons. New options: `Button` size `xl`, `Badge` size `lg`, `Chip` `tone` and `size`.
 
 ## 5. Risks and decisions needed
 
