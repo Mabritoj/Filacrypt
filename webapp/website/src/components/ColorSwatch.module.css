@@ -19,6 +19,15 @@
   cursor: pointer;
 }
 
+/*
+ * The ring stands clear of the color, or it would vanish on copper filament. It
+ * grows outward, so the row doesn't move and the color stays about as big.
+ */
 .toggle[aria-pressed='true'] {
+  width: 28px;
+  height: 28px;
+  margin: -3px;
+  padding: 2px;
   border: 2px solid var(--color-brand);
+  background-clip: content-box;
 }
