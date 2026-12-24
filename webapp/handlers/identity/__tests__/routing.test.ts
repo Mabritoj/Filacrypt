@@ -1,8 +1,7 @@
 /**
  * Route parity for the identity web layer. Every orchestrator is replaced
  * with a stub that echoes its own name, so each case asserts exactly which
- * workflow a method + path dispatches to. ROUTES mirrors the pre-refactor
- * routing (index.ts -> me.ts / user/index.ts) 1:1, quirks included.
+ * workflow a method + path dispatches to.
  *
  * No OPTIONS / 401 / `/api` cases: API Gateway answers CORS preflight and
  * its Cognito JWT authorizer rejects unauthenticated calls before this
@@ -12,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { httpError } from 'domain-errors';
 import type { Response } from '../types.js';
+import { routesTo } from '../../__tests__/sources.js';
 import { identityEvent } from './helpers.js';
 
 const ORCHESTRATOR_NAMES = fs
@@ -45,7 +45,7 @@ afterEach(() => jest.restoreAllMocks());
 const send = (method: string, url: string, opts: Parameters<typeof identityEvent>[2] = {}) =>
   handler(identityEvent(method, url, { body: {}, ...opts }));
 
-/** [method, path, expectedOrchestrator], in the original route order. */
+/** [method, path, expectedOrchestrator] */
 const ROUTES: [string, string, string][] = [
   ['GET', '/me/deletion-impact', 'handleGetDeletionImpact'],
   ['GET', '/me', 'handleGetMe'],
@@ -64,9 +64,8 @@ describe('route dispatch', () => {
     expect([...new Set(ROUTES.map((r) => r[2]))].sort()).toEqual([...ORCHESTRATOR_NAMES].sort());
   });
 
-  it.each(['POST', 'DELETE', 'PUT'])('dispatches %s /me/deletion-impact too, as the old router did', async (method) => {
-    const res = await send(method, '/me/deletion-impact');
-    expect(res.body).toBe('handleGetDeletionImpact');
+  it('serves exactly the routes template.yaml sends here', () => {
+    expect(ROUTES.map(([method, url]) => `${method} ${url}`).sort()).toEqual(routesTo('identity'));
   });
 
   it("passes API Gateway's request ID as the correlation id, with the caller and the raw body", async () => {
@@ -120,7 +119,7 @@ describe('web layer concerns', () => {
     ['PATCH', '/me', 'Failed to update user preferences'],
     ['DELETE', '/me', 'Failed to delete account'],
     ['POST', '/user/setup', 'Failed to set up user'],
-  ])("keeps the pre-refactor 500 message for %s %s, never the internal error", async (method, url, message) => {
+  ])("answers a failure of %s %s in its own words, never the internal error", async (method, url, message) => {
     orchestratorBehaviour = () => {
       throw new Error('ResourceNotFound: table prod-secret key AKIA123');
     };
