@@ -155,7 +155,10 @@ describe('useChatStream', () => {
     expect(result.current.error).toMatch(message);
     expect(result.current.isStreaming).toBe(false);
 
-    vi.stubGlobal('fetch', mockFetchStreaming(['{"type":"text","delta":"Hello"}\n']));
+    vi.stubGlobal(
+      'fetch',
+      mockFetchStreaming(['{"type":"text","delta":"Hello"}\n{"type":"done"}\n']),
+    );
     await act(() => result.current.send('hi again'));
     expect(result.current.error).toBeNull();
     expect(result.current.messages.at(-1)?.text).toBe('Hello');
@@ -174,5 +177,34 @@ describe('useChatStream', () => {
     act(() => void result.current.send('second'));
     expect(result.current.messages.map(({ text }) => text)).toEqual(['first', '']);
     expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  describe('an answer that is cut off', () => {
+    const PARTIAL = '{"type":"text","delta":"You have thr"}\n';
+
+    test.each([
+      ['ends early', (controller: ReadableStreamDefaultController) => controller.close()],
+      [
+        'loses its connection',
+        (controller: ReadableStreamDefaultController) => controller.error(new Error('network')),
+      ],
+    ])('says so when it %s, and keeps what arrived', async (_how, stop) => {
+      let read = 0;
+      const body = new ReadableStream({
+        pull(controller) {
+          read += 1;
+          if (read === 1) controller.enqueue(new TextEncoder().encode(PARTIAL));
+          else stop(controller);
+        },
+      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body }));
+      const { result } = renderHook(() => useChatStream('ws-1'));
+
+      await act(() => result.current.send('How many?'));
+
+      expect(result.current.error).toBe('The answer was cut off. Try asking again.');
+      expect(result.current.messages.at(-1)?.text).toBe('You have thr');
+      expect(result.current.isStreaming).toBe(false);
+    });
   });
 });
