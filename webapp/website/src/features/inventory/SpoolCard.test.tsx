@@ -84,4 +84,17 @@ describe('SpoolCard', () => {
 
     expect(screen.queryByText('Low')).not.toBeInTheDocument();
   });
+
+  it('manages with only the facts every spool has', () => {
+    const { id, brand, materialType, materialName, workspaceId, addedBy } = spool;
+    const bare = {
+      ...{ id, brand, materialType, materialName, workspaceId, addedBy, tags: [] },
+      ...{ netWeightG: 0, remainingWeightG: 0, filamentDiameterMm: 1.75, status: 'empty' as const },
+      ...{ createdAt: spool.createdAt, updatedAt: spool.updatedAt },
+    };
+    renderWithProviders(<SpoolCard spool={bare} {...UNITS} lowStockThresholdG={100} />);
+
+    expect(screen.getByText('0%')).toBeInTheDocument();
+    expect(screen.queryByText(/°C|undefined|NaN/)).not.toBeInTheDocument();
+  });
 });

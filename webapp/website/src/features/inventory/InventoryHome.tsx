@@ -4,11 +4,13 @@ import { useSpools } from '../../api/spools';
 import { usePreferences, useUpdateUserPreferences } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import { AppHeader } from '../../components/AppHeader';
+import { EmptyState } from '../../components/EmptyState';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { Popover } from '../../components/Popover';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
+import { canFilament } from '../../utils/permissions';
 import { formatWeight } from '../../utils/units';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
@@ -105,6 +107,25 @@ export function InventoryHome() {
     return (
       <PageShell centered header={<AppHeader />}>
         <ErrorMessage message="Something went wrong loading your inventory." />
+      </PageShell>
+    );
+  }
+
+  // Nothing to search, filter or page through yet.
+  if (spools.length === 0) {
+    const canAdd = canFilament(workspaceQuery.data, 'create');
+    return (
+      <PageShell>
+        <AppHeader showAddSpool={false} />
+        <Text variant="h1">Inventory</Text>
+        <EmptyState
+          title="No spools yet"
+          action={canAdd && <Button to="/scan">Add your first spool</Button>}
+        >
+          {canAdd
+            ? "Add one to keep track of what's left on it."
+            : 'Spools added to this workspace will show up here.'}
+        </EmptyState>
       </PageShell>
     );
   }

@@ -161,7 +161,11 @@ export class UserService {
    * set of values, except `materialOrder`, a list of material types.
    */
   toPreferenceUpdates(body: Record<string, unknown>): Partial<UserPreferences> {
-    const preferences = (body.preferences ?? {}) as Record<string, unknown>;
+    const input = body.preferences ?? {};
+    if (typeof input !== 'object' || Array.isArray(input)) {
+      throw validationError('preferences must be an object');
+    }
+    const preferences = input as Record<string, unknown>;
     const updates: Partial<UserPreferences> = {};
     for (const key of TEXT_PREFERENCE_KEYS) {
       if (!(key in preferences)) continue;

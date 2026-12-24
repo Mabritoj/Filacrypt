@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw/server';
 import { renderWithProviders } from '../../test/helpers';
@@ -113,4 +113,115 @@ test("the workspace owner's own row has no remove button", async () => {
 
   await waitFor(() => expect(screen.getByText('Ada Lovelace')).toBeInTheDocument());
   expect(screen.queryByRole('button', { name: /remove ada lovelace/i })).not.toBeInTheDocument();
+});
+
+/** Accepts a change to Hedy, returning what was sent. */
+function acceptChange(what: 'role' | 'permissions', change: object, status = 200) {
+  const sent: unknown[] = [];
+  server.use(
+    http.patch(`${API_URL}/workspaces/workspace-1/members/user-3/${what}`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(
+        status === 200
+          ? { member: { ...mockMembers[2], ...change } }
+          : { error: { message: "That didn't work." } },
+        { status },
+      );
+    }),
+  );
+  return sent;
+}
+
+test('an owner can make a member an admin, who then has full access', async () => {
+  stubMembers();
+  const sent = acceptChange('role', { role: 'admin' });
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="owner" />);
+
+  fireEvent.change(await screen.findByLabelText('Role for Hedy Lamarr'), {
+    target: { value: 'admin' },
+  });
+
+  await waitFor(() => expect(screen.getByLabelText('Role for Hedy Lamarr')).toHaveValue('admin'));
+  expect(sent).toEqual([{ role: 'admin' }]);
+  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  expect(screen.getAllByText('Full access')).toHaveLength(3);
+});
+
+test('permissions are changed one at a time', async () => {
+  stubMembers();
+  const filamentPermissions = { create: false, read: true, update: true, delete: false };
+  const sent = acceptChange('permissions', { filamentPermissions });
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="admin" />);
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'update' }));
+
+  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'update' })).toBeChecked());
+  expect(sent).toEqual([{ filamentPermissions: { update: true } }]);
+});
+
+test('says when a change to a member fails, and leaves them as they were', async () => {
+  stubMembers();
+  acceptChange('permissions', {}, 500);
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="admin" />);
+
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'update' }));
+
+  expect(await screen.findByText("That didn't work.")).toBeInTheDocument();
+  expect(screen.getByRole('checkbox', { name: 'update' })).not.toBeChecked();
+});
+
+test('keeps the question open when removing someone fails', async () => {
+  stubMembers();
+  server.use(
+    http.delete(`${API_URL}/workspaces/workspace-1/members/user-3`, () =>
+      HttpResponse.json({ error: { message: 'Failed to remove member' } }, { status: 500 }),
+    ),
+  );
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="owner" />);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove Hedy Lamarr' }));
+  const dialog = screen.getByRole('dialog', { name: 'Remove Hedy Lamarr?' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+  expect(await within(dialog).findByText('Failed to remove member')).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByText('Hedy Lamarr')).toBeInTheDocument();
+});
+
+test('lists the owner first, then admins, then members by when they joined', async () => {
+  const [ada, grace, hedy] = mockMembers;
+  const earlier = {
+    ...hedy,
+    userId: 'user-9',
+    name: 'Mary Shaw',
+    joinedAt: '2025-03-01T00:00:00Z',
+  };
+  server.use(
+    http.get(`${API_URL}/workspaces/workspace-1/members`, () =>
+      HttpResponse.json({ members: [hedy, grace, earlier, ada] }),
+    ),
+  );
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="member" />);
+
+  const rows = await screen.findAllByRole('listitem');
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringContaining('Ada Lovelace'),
+    expect.stringContaining('Grace Hopper'),
+    expect.stringContaining('Mary Shaw'),
+    expect.stringContaining('Hedy Lamarr'),
+  ]);
+  // Someone who can't change permissions still sees what they are.
+  expect(rows[3]).toHaveTextContent('read');
+});
+
+test('says when the roster does not load', async () => {
+  server.use(
+    http.get(`${API_URL}/workspaces/workspace-1/members`, () =>
+      HttpResponse.json({ error: { message: 'Failed to list members' } }, { status: 500 }),
+    ),
+  );
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="owner" />);
+
+  expect(await screen.findByText('Failed to list members')).toBeInTheDocument();
 });

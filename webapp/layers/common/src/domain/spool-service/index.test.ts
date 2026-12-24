@@ -237,16 +237,40 @@ test('toSpoolInput keeps only known spool fields', () => {
   );
 });
 
-test.each([
-  ['vendor', 7, 'vendor must be a string'],
-  ['maxNozzleTempC', '220', 'maxNozzleTempC must be a number'],
-  ['certifications', 'ul_2818', 'certifications must be an array'],
-  ['tag', 'E0:04', 'tag must be an object'],
-])('toSpoolInput rejects a %s of the wrong type, as an update does', (field, value, message) => {
+describe('field values', () => {
   const body = {
     brand: 'Prusament', materialType: 'PLA', materialName: 'Galaxy Black', status: 'in_use',
     netWeightG: 1000, remainingWeightG: 1000, filamentDiameterMm: 1.75, tags: [],
   };
 
-  expect(() => service.toSpoolInput({ ...body, [field]: value })).toThrow(message);
+  test.each([
+    ['vendor', 7, 'vendor must be a string'],
+    ['maxNozzleTempC', '220', 'maxNozzleTempC must be a number'],
+    ['netWeightG', Infinity, 'netWeightG must be a number'], // what JSON.parse makes of 1e999
+    ['totalLengthMm', 1e300, 'totalLengthMm must be a number'],
+    ['status', 'banana', 'status must be one of: in_use, stored, empty, archived'],
+    ['tags', ['matte', 5], 'tags must be an array of strings'],
+    ['certifications', 'ul_2818', 'certifications must be an array of strings'],
+  ])('a %s of %j is a 400, on create and on update', (field, value, message) => {
+    const rejection = expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message });
+
+    expect(() => service.toSpoolInput({ ...body, [field]: value })).toThrow(rejection);
+    expect(() => service.toSpoolUpdate({ [field]: value })).toThrow(rejection);
+  });
+
+  test.each(['E0:04', null, []])('a tag of %j is a 400', (tag) => {
+    expect(() => service.toSpoolInput({ ...body, tag })).toThrow('tag must be an object');
+  });
+});
+
+// "Not found" is read off a failed condition. A database that is throttled or
+// down must not be mistaken for it.
+test.each([
+  ['updateSpool', () => service.updateSpool('ws-1', 'spool-1', { brand: 'X' })],
+  ['deleteSpool', () => service.deleteSpool('ws-1', 'spool-1')],
+])('%s passes on a database failure as it is', async (_name, call) => {
+  ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
+  ddbMock.on(DeleteCommand).rejects(new Error('throttled'));
+
+  await expect(call()).rejects.toThrow('throttled');
 });

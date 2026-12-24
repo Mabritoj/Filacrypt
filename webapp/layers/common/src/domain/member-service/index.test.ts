@@ -177,7 +177,7 @@ describe('updateMemberPermissions', () => {
     ddbMock.on(UpdateCommand).resolves({
       Attributes: { role: 'member', filamentPermissions: { read: true }, joinedAt: '2026-01-01T00:00:00.000Z' },
     });
-    ddbMock.on(GetCommand).resolves({ Item: { name: 'Grace', email: 'grace@example.com' } });
+    ddbMock.on(GetCommand).resolves({ Item: { role: 'member', name: 'Grace', email: 'grace@example.com' } });
 
     await expect(service.updateMemberPermissions('ws-1', 'user-2', { read: true })).resolves.toEqual({
       userId: 'user-2',
@@ -194,7 +194,8 @@ describe('updateMemberPermissions', () => {
     expect(call.args[0].input.ReturnValues).toBe('ALL_NEW');
   });
 
-  test('returns null when the target is not a member', async () => {
+  test('returns null when the member is removed while their permissions are being saved', async () => {
+    ddbMock.on(GetCommand).resolves({ Item: { role: 'member' } });
     ddbMock.on(UpdateCommand).rejects(Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' }));
 
     await expect(service.updateMemberPermissions('ws-1', 'user-2', { read: true })).resolves.toBeNull();
@@ -388,4 +389,20 @@ describe('access rules', () => {
   test('isRemovable: everyone but the owner, including a non-member', () => {
     expect([owner, admin, member(), null].map(isRemovable)).toEqual([false, true, true, true]);
   });
+});
+
+// "Not found" and "already there" are read off a failed condition. A database
+// that is throttled or down must not be mistaken for either.
+test.each([
+  ['addMember', () => service.addMember('ws-1', 'user-2')],
+  ['updateMemberRole', () => service.updateMemberRole('ws-1', 'user-2', 'admin')],
+  ['updateMemberPermissions', () => service.updateMemberPermissions('ws-1', 'user-2', { read: true })],
+  ['removeMember', () => service.removeMember('ws-1', 'user-2')],
+])('%s passes on a database failure as it is', async (_name, call) => {
+  ddbMock.on(GetCommand).resolves({ Item: { role: 'member' } });
+  ddbMock.on(PutCommand).rejects(new Error('throttled'));
+  ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
+  ddbMock.on(DeleteCommand).rejects(new Error('throttled'));
+
+  await expect(call()).rejects.toThrow('throttled');
 });

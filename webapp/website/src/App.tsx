@@ -1,4 +1,4 @@
-import { useEffect, Suspense, type ReactNode } from 'react';
+import { useEffect, useState, Suspense, type ReactNode } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Landing } from './features/landing/Landing';
@@ -20,8 +20,6 @@ const DesignCatalog = import.meta.env.DEV
   ? lazyPage(() => import('./routes/DesignCatalog'), 'DesignCatalog')
   : null;
 
-const queryClient = new QueryClient();
-
 /** Keyed on the path, so navigating away from a crashed page clears the error. */
 function RouteErrorBoundary({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
@@ -30,6 +28,7 @@ function RouteErrorBoundary({ children }: { children: ReactNode }) {
 
 export function App() {
   const theme = useThemeStore((state) => state.theme);
+  const [queryClient] = useState(() => new QueryClient());
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);

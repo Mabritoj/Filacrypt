@@ -1,12 +1,6 @@
-import { describe, expect, test, vi, beforeEach, afterEach } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useChatStream } from './useChatStream';
-
-vi.mock('aws-amplify/auth', () => ({
-  fetchAuthSession: vi.fn().mockResolvedValue({
-    tokens: { idToken: { toString: () => 'test-id-token' } },
-  }),
-}));
 
 /** Streams the given chunks as a fetch Response body. */
 function mockFetchStreaming(chunks: string[]) {
@@ -21,9 +15,6 @@ function mockFetchStreaming(chunks: string[]) {
     }),
   });
 }
-
-beforeEach(() => vi.clearAllMocks());
-afterEach(() => vi.unstubAllEnvs());
 
 describe('useChatStream', () => {
   test('accumulates text deltas into one assistant message', async () => {
@@ -122,6 +113,98 @@ describe('useChatStream', () => {
     expect(result.current.messages[0]).toMatchObject({
       role: 'user',
       text: 'what black filament?',
+    });
+  });
+
+  test('sends the conversation so far, for this workspace, as the signed-in user', async () => {
+    const fetchSpy = mockFetchStreaming(['{"type":"text","delta":"Three."}\n{"type":"done"}\n']);
+    vi.stubGlobal('fetch', fetchSpy);
+    const { result } = renderHook(() => useChatStream('ws-1'));
+
+    await act(() => result.current.send('How many?'));
+    vi.stubGlobal(
+      'fetch',
+      fetchSpy.mockResolvedValue({
+        ok: true,
+        body: new ReadableStream({ start: (c) => c.close() }),
+      }),
+    );
+    await act(() => result.current.send('Which are low?'));
+
+    const [url, request] = fetchSpy.mock.calls[1];
+    expect(url).toBe('https://chat.test/chat');
+    expect(request.headers.Authorization).toBe('Bearer test-id-token');
+    expect(JSON.parse(request.body)).toEqual({
+      workspaceId: 'ws-1',
+      messages: [
+        { role: 'user', content: 'How many?' },
+        { role: 'assistant', content: 'Three.' },
+        { role: 'user', content: 'Which are low?' },
+      ],
+    });
+  });
+
+  test.each([
+    ['the server refuses', () => Promise.resolve({ ok: false, status: 502 }), /502/],
+    ['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch')), /fetch/],
+  ])('says so when %s, and can be used again', async (_when, answer, message) => {
+    vi.stubGlobal('fetch', vi.fn(answer));
+    const { result } = renderHook(() => useChatStream('ws-1'));
+
+    await act(() => result.current.send('hi'));
+    expect(result.current.error).toMatch(message);
+    expect(result.current.isStreaming).toBe(false);
+
+    vi.stubGlobal(
+      'fetch',
+      mockFetchStreaming(['{"type":"text","delta":"Hello"}\n{"type":"done"}\n']),
+    );
+    await act(() => result.current.send('hi again'));
+    expect(result.current.error).toBeNull();
+    expect(result.current.messages.at(-1)?.text).toBe('Hello');
+  });
+
+  test('sends nothing for a blank question, or while an answer is still coming', async () => {
+    const fetchSpy = vi.fn(() => new Promise(() => {}));
+    vi.stubGlobal('fetch', fetchSpy);
+    const { result } = renderHook(() => useChatStream('ws-1'));
+
+    await act(() => result.current.send('   '));
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    act(() => void result.current.send('first'));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce());
+    act(() => void result.current.send('second'));
+    expect(result.current.messages.map(({ text }) => text)).toEqual(['first', '']);
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  describe('an answer that is cut off', () => {
+    const PARTIAL = '{"type":"text","delta":"You have thr"}\n';
+
+    test.each([
+      ['ends early', (controller: ReadableStreamDefaultController) => controller.close()],
+      [
+        'loses its connection',
+        (controller: ReadableStreamDefaultController) => controller.error(new Error('network')),
+      ],
+    ])('says so when it %s, and keeps what arrived', async (_how, stop) => {
+      let read = 0;
+      const body = new ReadableStream({
+        pull(controller) {
+          read += 1;
+          if (read === 1) controller.enqueue(new TextEncoder().encode(PARTIAL));
+          else stop(controller);
+        },
+      });
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body }));
+      const { result } = renderHook(() => useChatStream('ws-1'));
+
+      await act(() => result.current.send('How many?'));
+
+      expect(result.current.error).toBe('The answer was cut off. Try asking again.');
+      expect(result.current.messages.at(-1)?.text).toBe('You have thr');
+      expect(result.current.isStreaming).toBe(false);
     });
   });
 });

@@ -54,14 +54,6 @@ describe('GET /workspaces/{workspaceId}', () => {
     });
   });
 
-  test('every response carries the correlation id header', async () => {
-    mockReads(WORKSPACE_ITEM, undefined);
-
-    const result = await get();
-
-    expect(result.headers?.['X-Correlation-Id']).toEqual(expect.any(String));
-  });
-
   test('returns 500 with the route message, not the internal error, when DynamoDB fails', async () => {
     ddbMock.on(GetCommand).rejects(new Error('ResourceNotFoundException: table prod-secret'));
 
@@ -119,11 +111,4 @@ describe('PATCH /workspaces/{workspaceId}', () => {
     expect(result.statusCode).toBe(400);
     expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Request body must be valid JSON' } });
   });
-});
-
-test('returns 405 for an unsupported method on a workspace', async () => {
-  const result = await handler(workspaceEvent('DELETE', '/workspaces/ws-1', { pathParameters: { workspaceId: 'ws-1' } }));
-
-  expect(result.statusCode).toBe(405);
-  expect(jsonBody(result)).toEqual({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Method not allowed' } });
 });

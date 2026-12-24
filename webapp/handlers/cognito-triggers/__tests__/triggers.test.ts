@@ -33,7 +33,7 @@ describe('CustomMessage_Authentication (the sign-in code)', () => {
     expect(result.response.emailSubject).toBe('Your Filacrypt sign-in code');
   });
 
-  test('sends exactly the same email HTML as before the refactor', async () => {
+  test('sends the approved email, to the letter (sign-in-code-email.fixture.html)', async () => {
     const result = await handler(triggerEvent('CustomMessage_Authentication'));
 
     expect(result.response.emailMessage).toBe(FIXTURE);
