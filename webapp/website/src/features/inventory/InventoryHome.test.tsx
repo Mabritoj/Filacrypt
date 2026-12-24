@@ -361,4 +361,39 @@ describe('InventoryHome', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
     expect(screen.queryByText('Material type')).not.toBeInTheDocument();
   });
+
+  describe('with no spools yet', () => {
+    it('offers to add the first one, and nothing to search or filter', async () => {
+      serveSpools([]);
+      renderWithProviders(<InventoryHome />);
+
+      expect(await screen.findByRole('heading', { name: 'No spools yet' })).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Add your first spool' })).toHaveAttribute(
+        'href',
+        '/scan',
+      );
+      expect(screen.queryByText(/match your search/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /filters/i })).not.toBeInTheDocument();
+    });
+
+    it('does not offer it to someone who may not add spools', async () => {
+      serveSpools([]);
+      server.use(
+        http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () =>
+          HttpResponse.json({
+            workspace: {
+              ...mockWorkspace,
+              callerRole: 'member',
+              callerFilamentPermissions: { create: false, read: true, update: true, delete: true },
+            },
+          }),
+        ),
+      );
+      renderWithProviders(<InventoryHome />);
+
+      expect(await screen.findByText(/will show up here/i)).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /add/i })).not.toBeInTheDocument();
+    });
+  });
 });
