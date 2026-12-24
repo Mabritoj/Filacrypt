@@ -1,0 +1,225 @@
+.summary {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  align-items: center;
+  gap: 40px;
+  padding: 28px 32px;
+}
+
+.content {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.identity {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.nameRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* As tall as its tallest control, so swapping them moves nothing. */
+.weight {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  min-height: 46px;
+}
+
+.left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+/* Digits all as wide as each other, so the number holds still as it counts. */
+.grams {
+  font: 800 var(--text-display-2) / 1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.actions,
+.steps {
+  display: flex;
+  gap: 8px;
+}
+
+/* The facts and the slider share one cell. The facts keep their place while
+   hidden, so the card stays the same height and the page below doesn't jump. */
+.lower {
+  display: grid;
+  min-height: 110px;
+}
+
+.lower > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  align-content: start;
+  gap: 18px 24px;
+  margin: 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--color-border);
+}
+
+.adjusting .facts {
+  visibility: hidden;
+}
+
+.facts .factValue {
+  margin-top: 4px;
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+
+.adjust {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.adjustEnd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.adjustEnd .change {
+  font-weight: 600;
+}
+
+.adjustActions {
+  display: flex;
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .summary {
+    grid-template-columns: 180px minmax(0, 1fr);
+    gap: 28px;
+    padding: 24px;
+  }
+}
+
+/* Phones: the drawing sits beside the name, everything else runs full width.
+   With the slider out, the drawing takes over and the name steps aside. */
+@media (max-width: 640px) {
+  .summary {
+    grid-template-columns: 116px minmax(0, 1fr);
+    gap: 18px;
+    padding: 20px;
+  }
+
+  .content {
+    display: contents;
+  }
+
+  .name {
+    font-size: var(--text-3xl);
+    line-height: 1.1;
+  }
+
+  .weight,
+  .lower,
+  .adjusting .spool {
+    grid-column: 1 / -1;
+  }
+
+  /* The minus and plus stay beside the number, which wraps instead. */
+  .adjusting .weight {
+    flex-wrap: nowrap;
+  }
+
+  .left {
+    min-width: 0;
+  }
+
+  .steps {
+    flex: none;
+  }
+
+  .actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    width: 100%;
+  }
+
+  .actions > :first-child:not(:only-child) {
+    grid-column: span 2;
+  }
+
+  .lower {
+    min-height: 0;
+  }
+
+  .facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .facts .factValue {
+    font-size: var(--text-xl);
+  }
+
+  .adjusting .spool {
+    max-width: 220px;
+    margin: 0 auto;
+  }
+
+  .adjusting .identity {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .adjusting .facts {
+    display: none;
+  }
+
+  .adjustActions {
+    width: 100%;
+  }
+
+  .adjustActions > * {
+    flex: 1;
+  }
+
+  .adjustActions > :last-child {
+    flex: 2;
+  }
+}

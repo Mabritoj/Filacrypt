@@ -83,6 +83,28 @@ describe('POST /workspaces/{workspaceId}/spools', () => {
     });
   });
 
+  test("opens the spool's history with its starting weight", async () => {
+    ddbMock.on(PutCommand).resolves({});
+
+    const { spool } = jsonBody(await create(VALID_BODY));
+
+    const item = ddbMock.commandCalls(PutCommand)[1].args[0].input.Item!;
+    expect(item).toMatchObject({ PK: `SPOOL#${spool.id}`, type: 'USAGE_EVENT', remainingWeightG: 1000, loggedBy: 'user-1' });
+    expect(item).not.toHaveProperty('usedWeightG');
+  });
+
+  test('still 201 if the history write fails -- the spool is saved -- and logs it', async () => {
+    ddbMock.on(PutCommand).resolvesOnce({}).rejects(new Error('throttled'));
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => {});
+
+    expect((await create(VALID_BODY)).statusCode).toBe(201);
+    expect(error).toHaveBeenCalledWith(
+      'Spool created but its starting weight was not added to its history',
+      expect.objectContaining({ error: 'throttled' }),
+    );
+    error.mockRestore();
+  });
+
   test('ignores client-supplied workspaceId and addedBy, using the path and authorizer instead', async () => {
     ddbMock.on(PutCommand).resolves({});
 
@@ -178,13 +200,74 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
     Object.values(ddbMock.commandCalls(UpdateCommand)[0].args[0].input.ExpressionAttributeNames!);
 
   test('writes the given fields, bumps updatedAt, and returns the updated spool', async () => {
-    ddbMock.on(UpdateCommand).resolves({ Attributes: { ...SPOOL_ITEM, brand: 'New Brand' } });
+    ddbMock.on(UpdateCommand).resolves({ Attributes: SPOOL_ITEM });
 
     const result = await update({ brand: 'New Brand' });
 
     expect(result.statusCode).toBe(200);
-    expect(jsonBody(result)).toEqual({ spool: { ...SPOOL, brand: 'New Brand' } });
+    expect(jsonBody(result)).toEqual({ spool: { ...SPOOL, brand: 'New Brand', updatedAt: expect.any(String) } });
+    expect(jsonBody(result).spool.updatedAt).not.toBe(SPOOL.updatedAt);
     expect(writtenKeys()).toEqual(['brand', 'updatedAt']);
+  });
+
+  test('adds a weight change to the history, logged by the caller', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: SPOOL_ITEM });
+    ddbMock.on(PutCommand).resolves({});
+
+    const result = await update({ remainingWeightG: 958 }, { userId: 'user-2' });
+
+    expect(jsonBody(result).spool.remainingWeightG).toBe(958);
+    expect(ddbMock.commandCalls(PutCommand)).toHaveLength(1);
+    expect(ddbMock.commandCalls(PutCommand)[0].args[0].input.Item).toMatchObject({
+      PK: 'SPOOL#spool-1',
+      type: 'USAGE_EVENT',
+      workspaceId: 'ws-1',
+      remainingWeightG: 958,
+      usedWeightG: 42,
+      loggedBy: 'user-2',
+    });
+  });
+
+  test.each([
+    ['other fields change', { brand: 'New Brand' }],
+    ['the same weight is saved again', { remainingWeightG: 1000 }],
+  ])('leaves the history alone when %s', async (_case, body) => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: SPOOL_ITEM });
+
+    expect((await update(body)).statusCode).toBe(200);
+    expect(ddbMock.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  test("adds nothing to the history of a spool that isn't in this workspace", async () => {
+    ddbMock.on(UpdateCommand).rejects(conditionalCheckFailed());
+
+    expect((await update({ remainingWeightG: 10 })).statusCode).toBe(404);
+    expect(ddbMock.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  test('still 200 if the history write fails -- the weight is saved -- and logs it', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: SPOOL_ITEM });
+    ddbMock.on(PutCommand).rejects(new Error('throttled'));
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => {});
+
+    const result = await update({ remainingWeightG: 958 });
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result).spool.remainingWeightG).toBe(958);
+    expect(error).toHaveBeenCalledWith(
+      'Spool weight saved but not added to its history',
+      expect.objectContaining({ spoolId: 'spool-1', error: 'throttled' }),
+    );
+    error.mockRestore();
+  });
+
+  test('null clears an optional field', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: { ...SPOOL_ITEM, vendor: 'Prusa' } });
+
+    const result = await update({ vendor: null });
+
+    expect(result.statusCode).toBe(200);
+    expect(jsonBody(result).spool).not.toHaveProperty('vendor');
   });
 
   test('forwards loadedInPrinterId and certifications', async () => {

@@ -1,0 +1,55 @@
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+}
+
+.card {
+  padding: 20px 24px 14px;
+}
+
+.rows {
+  margin: 8px 0 0;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.row:first-child {
+  border-top: none;
+}
+
+.row .value {
+  min-width: 0;
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.blanks {
+  padding: 8px 0 10px;
+}
+
+.blankButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+@media (pointer: coarse) {
+  .blankButtons > * {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 18px 20px 10px;
+  }
+}

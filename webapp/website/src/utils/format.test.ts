@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatDate, formatDuration, formatRelativeTime, humanizeEnum } from './format';
+import {
+  formatCalendarDate,
+  formatDay,
+  formatHours,
+  formatRelativeTime,
+  humanizeEnum,
+} from './format';
 
 describe('humanizeEnum', () => {
   it('title-cases snake_case values', () => {
@@ -12,13 +18,21 @@ describe('humanizeEnum', () => {
   });
 });
 
-describe('formatDate', () => {
-  it('formats an ISO date', () => {
-    expect(formatDate('2025-11-20T12:00:00Z')).toBe('Nov 20, 2025');
+describe('formatCalendarDate', () => {
+  it('shows the day that was picked, whatever the time zone', () => {
+    // Midnight UTC is still Nov 19 anywhere in the Americas.
+    expect(formatCalendarDate('2025-11-20T00:00:00.000Z')).toBe('Nov 20, 2025');
+    expect(formatCalendarDate('2025-11-20')).toBe('Nov 20, 2025');
   });
+});
 
-  it('shows an em dash for a missing date', () => {
-    expect(formatDate(undefined)).toBe('—');
+describe('formatDay', () => {
+  const now = new Date(2026, 11, 23, 18);
+
+  it('is as short as it can be', () => {
+    expect(formatDay(new Date(2026, 11, 23, 9).toISOString(), now)).toBe('Today');
+    expect(formatDay(new Date(2026, 11, 14, 9).toISOString(), now)).toBe('Dec 14');
+    expect(formatDay(new Date(2025, 11, 14, 9).toISOString(), now)).toBe('Dec 14, 2025');
   });
 });
 
@@ -38,13 +52,9 @@ describe('formatRelativeTime', () => {
   });
 });
 
-describe('formatDuration', () => {
-  it('formats minutes as hours and padded minutes', () => {
-    expect(formatDuration(65)).toBe('1h 05m');
-    expect(formatDuration(131)).toBe('2h 11m');
-  });
-
-  it('shows an em dash when unknown', () => {
-    expect(formatDuration(undefined)).toBe('—');
+describe('formatHours', () => {
+  it('shows whole hours plainly and the rest to one decimal', () => {
+    expect(formatHours(240)).toBe('4 h');
+    expect(formatHours(90)).toBe('1.5 h');
   });
 });

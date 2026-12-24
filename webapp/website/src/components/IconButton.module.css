@@ -28,6 +28,11 @@
   height: 34px;
 }
 
+.lg {
+  width: 44px;
+  height: 44px;
+}
+
 .ghost {
   background: none;
   color: var(--color-text-muted);

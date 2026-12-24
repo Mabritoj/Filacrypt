@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { formatWeight, formatTemperature, formatLength, formatCurrency } from './units';
+import {
+  formatExactWeight,
+  formatWeight,
+  formatTemperature,
+  formatLength,
+  formatCurrency,
+} from './units';
 
 describe('formatWeight', () => {
   it('renders grams as-is', () => {
@@ -46,5 +52,12 @@ describe('formatCurrency', () => {
 
   it('falls back to the currency code for an unmapped currency', () => {
     expect(formatCurrency(2999, 'JPY')).toBe('29.99 JPY');
+  });
+});
+
+describe('formatExactWeight', () => {
+  it('keeps every gram visible in kilograms', () => {
+    expect(formatExactWeight(42, 'g')).toBe('42 g');
+    expect(formatExactWeight(42, 'kg')).toBe('0.042 kg');
   });
 });

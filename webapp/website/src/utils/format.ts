@@ -6,16 +6,6 @@ export function humanizeEnum(value: string): string {
   return value.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-/** "Nov 20, 2025", or an em dash when there's no date. */
-export function formatDate(iso?: string): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 /** "Just now", "5 hours ago", "108 days ago" -- or "Never" when there's no date. */
 export function formatRelativeTime(iso?: string, now: number = Date.now()): string {
   if (!iso) return 'Never';
@@ -26,10 +16,32 @@ export function formatRelativeTime(iso?: string, now: number = Date.now()): stri
   return `${days} day${days === 1 ? '' : 's'} ago`;
 }
 
-/** Minutes as "1h 05m", or an em dash when unknown. */
-export function formatDuration(minutes?: number): string {
-  if (!minutes) return '—';
-  const hours = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  return `${hours}h ${String(mins).padStart(2, '0')}m`;
+/**
+ * A calendar date someone picked, such as when a spool was bought: "Nov 20,
+ * 2025". These are stored as midnight UTC, so they're read back in UTC too --
+ * in local time, anywhere west of it would show the day before.
+ */
+export function formatCalendarDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** The day something happened, as short as it can be: "Today", "Dec 14", "Dec 14, 2025". */
+export function formatDay(iso: string, now: Date = new Date()): string {
+  const date = new Date(iso);
+  if (date.toDateString() === now.toDateString()) return 'Today';
+  return date.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  });
+}
+
+/** Minutes as hours: "4 h", "1.5 h". */
+export function formatHours(minutes: number): string {
+  return `${Math.round((minutes / 60) * 10) / 10} h`;
 }

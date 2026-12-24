@@ -150,6 +150,10 @@ Every `Spool` field is updatable **except**: `id`, `workspaceId`, `addedBy`, `cr
 
 Each present field is type-checked (numbers must be numbers, strings must be strings, `tags` must be an array) — a mismatch returns `400` naming the field, same pattern as `PATCH /workspaces/{workspaceId}`.
 
+Send `null` to clear an optional field. Required ones (`brand`, `materialType`, `materialName`, `status`, `tags`, `netWeightG`, `remainingWeightG`, `filamentDiameterMm`) can change but not be cleared, so `null` there is a `400`.
+
+When `remainingWeightG` changes, the new weight is also added to the spool's history (see `GET .../usage`). If only that second write fails, the update still succeeds and the miss is logged.
+
 - **200** → `{ "spool": {...} }` (the full, merged spool)
 - **400** → a present field has the wrong type, or invalid JSON
 - **403** → not a member
@@ -165,7 +169,7 @@ Delete a spool. Immediate and permanent — no soft-delete/undo.
 
 ### `GET /workspaces/{workspaceId}/spools/{spoolId}/usage`
 
-List a spool's print-job usage history.
+List a spool's weight history, oldest first: one event when it was added, then one per change to its weight. The API writes these itself when a spool is created or updated; spools from before that existed start with their next change.
 
 - **200** → `{ "usageEvents": [...] }` (empty array, not a 404, if the spool has no logged usage yet)
 - **403** → not a member of the workspace
@@ -175,7 +179,7 @@ List a spool's print-job usage history.
 
 ## What's not here yet
 
-- **No usage-event creation.** There's no way to log a new print job's usage via this API yet — `GET .../usage` is read-only. Editing `remainingWeightG` directly via `PATCH .../spools/{spoolId}` is supported and persisted; that's distinct from usage-event logging (a running history of individual print jobs), which still doesn't exist.
+- **No print-job logging.** The weight history records how a spool's weight changed and when, not which print used it. `UsageEvent` has fields for a job name, duration and printer, but nothing writes them yet.
 - **No `Printer` resource.** `Spool.loadedInPrinterId` and `Workspace.defaultPrinterId` are plain string fields with no corresponding CRUD API or referential validation.
 - **No multi-workspace switching UI**, even though the API shape (`workspaceIds: string[]`, explicit `{workspaceId}` in every URL) already supports a user belonging to more than one workspace.
 - **No server-side pagination on `GET /workspaces/{workspaceId}/spools`.** The endpoint returns every spool in the workspace, and the frontend paginates, searches, and filters client-side. The underlying DynamoDB query pages correctly (no silent truncation), so this is a payload concern rather than a correctness one — the whole workspace crosses the wire on every inventory load. It becomes a real problem somewhere in the low thousands of spools, at which point the fix is cursor pagination (`?limit=&cursor=`, opaque cursor, `hasMore`) *plus* moving search, filtering, and the stat-tile aggregates server-side, since all three currently depend on the client holding the full list.

@@ -5,10 +5,11 @@ import { SpoolIcon } from './icons';
 import styles from './Button.module.css';
 import spinStyles from './spoolSpin.module.css';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'dashed' | 'destructive';
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'xl';
 
 interface ButtonOwnProps {
+  /** `dashed` marks an empty slot and fills it: "Location", with a plus. */
   variant?: ButtonVariant;
   size?: ButtonSize;
   /** Rendered before the label. */
