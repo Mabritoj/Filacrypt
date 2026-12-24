@@ -1,0 +1,114 @@
+/**
+ * What the code needs from its infrastructure, checked against the files that
+ * provide it. None of these mistakes fails a build: they show up as a function
+ * that crashes, a call that is denied or a deploy that stops half-way.
+ */
+import fs from 'fs';
+import path from 'path';
+import { BEDROCK_MODEL_ID } from 'assistant-service';
+import { ROUTE_REQUIREMENTS } from '../permission-authorizer/util/routeRequirements.js';
+import { WEBAPP, functions, handlers, importsOf, packageNames, packages, template, type Source } from './sources.js';
+
+const PIPELINE = path.join(WEBAPP, '..', 'codepipeline');
+const read = (...parts: string[]) => fs.readFileSync(path.join(...parts), 'utf8');
+const names = packageNames();
+
+const layerImports = (sources: Source[]) => [...new Set(sources.flatMap(importsOf))].filter((name) => names.includes(name)).sort();
+
+/** The packages `sources` load, and everything those load in turn. */
+function loadedPackages(sources: Source[], seen = new Set<string>()): Set<string> {
+  for (const name of layerImports(sources)) {
+    if (seen.has(name)) continue;
+    seen.add(name);
+    loadedPackages(packages.find((pkg) => pkg.name === name)!.sources, seen);
+  }
+  return seen;
+}
+
+const functionsWithSources = functions.map((fn) => ({ ...fn, sources: handlers.find(({ name }) => name === fn.handler)!.all }));
+
+describe('template.yaml: functions', () => {
+  it('deploys every handler', () => {
+    expect(functions.map(({ handler }) => handler).sort()).toEqual(handlers.map(({ name }) => name));
+  });
+
+  // esbuild bundles whatever isn't listed, so a missing name doesn't fail the
+  // build: it silently ships a second copy of the package inside the function.
+  it.each(functionsWithSources)('$handler lists exactly the layer packages it imports as External', ({ external, sources }) => {
+    expect(external).toEqual(layerImports(sources));
+  });
+
+  it.each(functionsWithSources)('$handler gets every environment variable its code asks for', ({ env, sources }) => {
+    const loaded = [...loadedPackages(sources)].flatMap((name) => packages.find((pkg) => pkg.name === name)!.sources);
+    const needed = [...sources, ...loaded].flatMap(({ text }) => [...text.matchAll(/requireEnv\('(\w+)'\)/g)].map((match) => match[1]));
+    // Lambda sets AWS_REGION itself.
+    expect([...new Set(needed)].filter((name) => name !== 'AWS_REGION').sort()).toEqual([...env].sort());
+  });
+
+  it('caps every function role with the permissions boundary', () => {
+    expect(template).toMatch(/^Globals:\n {2}Function:\n(?: {4}.*\n)*? {4}PermissionsBoundary: .*filacrypt-webapp-boundary-policy/m);
+  });
+});
+
+describe('template.yaml: routes', () => {
+  it('puts every workspace route behind the permission authorizer', () => {
+    const unprotected = functions.flatMap(({ routes, authorizedRoutes }) =>
+      routes.filter((route) => route.includes('/workspaces/') && !authorizedRoutes.includes(route)),
+    );
+    expect(unprotected).toEqual([]);
+  });
+
+  // A route missing from ROUTE_REQUIREMENTS is denied to everyone.
+  it('has a rule for exactly the routes behind it', () => {
+    expect(Object.keys(ROUTE_REQUIREMENTS).sort()).toEqual(functions.flatMap(({ authorizedRoutes }) => authorizedRoutes).sort());
+  });
+});
+
+describe('the assistant model', () => {
+  const arns = [`inference-profile/${BEDROCK_MODEL_ID}`, `foundation-model/${BEDROCK_MODEL_ID.replace(/^us\./, '')}`];
+
+  it.each([
+    ['the function role', template],
+    ['its permissions boundary', read(PIPELINE, 'iam', 'webapp-boundary-policy.json')],
+  ])('may be called by %s', (_where, policy) => {
+    expect(arns.filter((arn) => !policy.includes(arn))).toEqual([]);
+  });
+});
+
+describe('the pipeline', () => {
+  const pipeline = read(PIPELINE, 'template.yaml');
+  const deploy = read(PIPELINE, 'infrastructure', 'buildspec', 'deploy.yml');
+  const nestedStacks = [...template.matchAll(/^ {2}(\w+):\n {4}Type: AWS::CloudFormation::Stack/gm)].map((match) => match[1]);
+  const parameters = [.../^Parameters:\n((?: .*\n)+)/m.exec(template)![1].matchAll(/^ {2}(\w+):/gm)].map((match) => match[1]);
+
+  // Nested stacks are allowed by name, so a new one can't deploy until it's in all three.
+  it.each([
+    ['the deploy role', pipeline],
+    ['webapp-backend-policy.json', read(PIPELINE, 'iam', 'webapp-backend-policy.json')],
+    ['codepipeline-boundary-policy.json', read(PIPELINE, 'iam', 'codepipeline-boundary-policy.json')],
+  ])('may deploy every nested stack, according to %s', (_where, policy) => {
+    expect(nestedStacks.length).toBeGreaterThan(0);
+    expect(nestedStacks.filter((stack) => !policy.includes(`-${stack}-*/*`))).toEqual([]);
+  });
+
+  it('passes every parameter of template.yaml on to the deploy', () => {
+    const example = read(PIPELINE, 'samconfig.toml.example');
+    expect(parameters.length).toBeGreaterThan(0);
+    expect(parameters.filter((name) => !deploy.includes(`"${name}=$`))).toEqual([]);
+    expect(parameters.filter((name) => !pipeline.includes(`!Ref ${name}`))).toEqual([]);
+    expect(parameters.filter((name) => example.split(`"${name}=`).length !== 3)).toEqual([]); // dev and prd
+  });
+
+  it('reads only outputs that template.yaml has', () => {
+    const outputs = [...template.split(/^Outputs:$/m)[1].matchAll(/^ {2}(\w+):/gm)].map((match) => match[1]);
+    const used = [...deploy.matchAll(/\$\(output (\w+)\)/g)].map((match) => match[1]);
+    expect(used.length).toBeGreaterThan(0);
+    expect(used.filter((name) => !outputs.includes(name))).toEqual([]);
+  });
+
+  it('gives every role it creates a permissions boundary', () => {
+    const roles = pipeline.split(/\n(?=  \w+:\n)/).filter((block) => block.includes('Type: AWS::IAM::Role'));
+    expect(roles.length).toBeGreaterThan(0);
+    expect(roles.filter((block) => !block.includes('PermissionsBoundary:'))).toEqual([]);
+  });
+});

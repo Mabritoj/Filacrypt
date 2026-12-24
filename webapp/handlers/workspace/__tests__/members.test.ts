@@ -160,6 +160,8 @@ describe('PATCH /workspaces/{workspaceId}/members/{userId}/permissions', () => {
   const setPermissions = (body: unknown) =>
     handler(workspaceEvent('PATCH', '/workspaces/ws-1/members/user-2/permissions', { ...target, body }));
 
+  beforeEach(() => ddbMock.on(GetCommand, { Key: MEMBER_KEY }).resolves({ Item: { role: 'member', filamentPermissions: NO_PERMISSIONS } }));
+
   test('updates the specified permissions and returns the updated member', async () => {
     ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolves({ Item: { name: 'Grace', email: 'grace@example.com' } });
     ddbMock.on(UpdateCommand).resolves({
@@ -190,11 +192,23 @@ describe('PATCH /workspaces/{workspaceId}/members/{userId}/permissions', () => {
   });
 
   test('returns 404 when the target is not a member', async () => {
-    ddbMock.on(UpdateCommand).rejects(conditionalCheckFailed());
+    ddbMock.on(GetCommand, { Key: MEMBER_KEY }).resolves({});
 
     const result = await setPermissions({ filamentPermissions: { read: true } });
 
     expect(result.statusCode).toBe(404);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
+  });
+
+  // An owner's membership stores no permissions, so DynamoDB would reject the write.
+  test("returns 400, not 500, for the workspace owner's permissions, which can't be changed", async () => {
+    ddbMock.on(GetCommand, { Key: MEMBER_KEY }).resolves({ Item: { role: 'owner' } });
+
+    const result = await setPermissions({ filamentPermissions: { read: false } });
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'The workspace owner always has full access' } });
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 });
 

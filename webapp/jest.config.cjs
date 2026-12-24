@@ -20,6 +20,9 @@ function layerPackageMappings() {
 
 module.exports = {
   testEnvironment: 'node',
+  // Every request logs several lines. Tests that are about logs read them from a
+  // spy; to see them while debugging, run with --silent=false.
+  silent: true,
   transform: {
     '^.+\\.tsx?$': 'babel-jest',
   },

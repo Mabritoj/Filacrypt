@@ -76,4 +76,34 @@ describe('useSpoolFilters', () => {
       'matte',
     ]);
   });
+
+  it('filters by color, which leaves out a spool without one', () => {
+    const spools = [
+      { ...mockSpools[0], id: 'black', colorHex: '#000000' },
+      { ...mockSpools[0], id: 'white', colorHex: '#ffffff' },
+      { ...mockSpools[0], id: 'unknown', colorHex: undefined },
+    ];
+    const { result } = renderHook(() => useSpoolFilters(spools, lowStockThresholdG, ''));
+    expect(result.current.availableColors).toEqual(['#000000', '#ffffff']);
+
+    act(() => result.current.toggleColor('#ffffff'));
+    expect(result.current.filteredSpools.map((s) => s.id)).toEqual(['white']);
+  });
+
+  it('shows spools matching any of several picks of one kind, until they are unpicked', () => {
+    const { result } = renderHook(() => useSpoolFilters(mockSpools, lowStockThresholdG, ''));
+    act(() => result.current.toggleTag('matte'));
+    act(() => result.current.toggleTag('glitter'));
+    expect(result.current.filteredSpools).toHaveLength(2);
+    expect(result.current.activeFilterCount).toBe(2);
+
+    act(() => result.current.toggleTag('matte'));
+    expect(result.current.filteredSpools.map((s) => s.id)).toEqual(['spool-galaxy-black']);
+  });
+
+  it('does not count a spool exactly at the threshold as low', () => {
+    const { result } = renderHook(() => useSpoolFilters(mockSpools, 310, ''));
+    act(() => result.current.toggleLowStockOnly());
+    expect(result.current.filteredSpools).toEqual([]);
+  });
 });

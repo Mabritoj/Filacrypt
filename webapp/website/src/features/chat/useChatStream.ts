@@ -24,6 +24,9 @@ interface WireMessage {
   content: string;
 }
 
+/** For an answer that stops short: the connection dropped, or the server ran out of time. */
+const CUT_OFF_MESSAGE = 'The answer was cut off. Try asking again.';
+
 export function useChatStream(workspaceId: string) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -79,9 +82,12 @@ export function useChatStream(workspaceId: string) {
         // A chunk can end mid-JSON, so hold the trailing partial line back
         // until the next chunk completes it.
         let buffer = '';
+        let isComplete = false;
 
         for (;;) {
-          const { done, value } = await reader.read();
+          const { done, value } = await reader.read().catch(() => {
+            throw new Error(CUT_OFF_MESSAGE);
+          });
           if (done) break;
 
           buffer += decoder.decode(value, { stream: true });
@@ -92,8 +98,11 @@ export function useChatStream(workspaceId: string) {
             if (!line.trim()) continue;
             const event = JSON.parse(line) as ChatEvent;
             applyEvent(event, setMessages, setError);
+            if (event.type === 'done') isComplete = true;
           }
         }
+        // The server ends every answer with `done`, even one that failed.
+        if (!isComplete) throw new Error(CUT_OFF_MESSAGE);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Something went wrong.');
       } finally {

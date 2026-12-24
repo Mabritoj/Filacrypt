@@ -1,4 +1,4 @@
-import { correlationIdFor, getPathParam, getUserId } from './index.js';
+import { correlationIdFor, getPathParam, getUserId, parseJsonBody } from './index.js';
 
 describe('getPathParam', () => {
   test('returns the named path parameter when present', () => {
@@ -30,6 +30,26 @@ describe('getUserId', () => {
 
   test('throws when the sub claim is missing', () => {
     expect(() => getUserId(jwtEvent(undefined))).toThrow(/sub/i);
+  });
+});
+
+describe('parseJsonBody', () => {
+  test('returns the object, and an empty one when there is no body', () => {
+    expect(parseJsonBody('{"brand":"Prusament"}')).toEqual({ brand: 'Prusament' });
+    expect(parseJsonBody(undefined)).toEqual({});
+    expect(parseJsonBody('')).toEqual({});
+  });
+
+  test.each(['{not json', '{"a":1', 'undefined'])('malformed JSON is a 400: %s', (body) => {
+    expect(() => parseJsonBody(body)).toThrow(
+      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: 'Request body must be valid JSON' }),
+    );
+  });
+
+  test.each(['null', '"text"', '42', 'true', '[{"brand":"X"}]'])('JSON that is not an object is a 400: %s', (body) => {
+    expect(() => parseJsonBody(body)).toThrow(
+      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: 'Request body must be a JSON object' }),
+    );
   });
 });
 

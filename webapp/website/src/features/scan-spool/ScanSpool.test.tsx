@@ -338,6 +338,30 @@ describe('ScanSpool', () => {
       expect(screen.getByRole('heading', { name: 'Scan a spool' })).toBeInTheDocument();
     });
 
+    it('is ready for the next spool after adding one', async () => {
+      renderScanSpoolRaw('nfc');
+      await screen.findByRole('heading', { name: 'Scan a spool' });
+      presentRealTag();
+      fireEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
+      const readers = FakeNDEFReader.instances.length;
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Scan another' }));
+
+      expect(screen.getByRole('heading', { name: 'Scan a spool' })).toBeInTheDocument();
+      expect(screen.getByText('Listening for a tag')).toBeInTheDocument();
+      expect(FakeNDEFReader.instances).toHaveLength(readers + 1);
+    });
+
+    it('returns to the reader on cancel from manual entry', async () => {
+      renderScanSpoolRaw('nfc');
+      fireEvent.click(await screen.findByRole('button', { name: /enter manually/i }));
+      expect(screen.getByRole('heading', { name: 'Manual entry' })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+      expect(screen.getByRole('heading', { name: 'Scan a spool' })).toBeInTheDocument();
+    });
+
     it('returns to the reader on cancel from a scanned review', async () => {
       renderScanSpoolRaw('nfc');
       await screen.findByRole('heading', { name: 'Scan a spool' });
@@ -412,5 +436,17 @@ describe('ScanSpool', () => {
       expect(screen.getByRole('heading', { name: 'Scan a spool' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Enter manually instead' })).toBeInTheDocument();
     });
+  });
+
+  it('says so when the workspace does not load, rather than offer a form that cannot save', async () => {
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () =>
+        HttpResponse.json({}, { status: 500 }),
+      ),
+    );
+    renderScanSpoolRaw();
+
+    expect(await screen.findByText(/went wrong loading your workspace/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to inventory' })).not.toBeInTheDocument();
   });
 });

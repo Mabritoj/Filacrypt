@@ -1,5 +1,5 @@
-import { COLOR_FAMILIES } from 'spool-service';
-import { MATERIAL_TYPES, MATERIAL_TAGS, SPOOL_STATUSES } from './vocabularies.js';
+import { COLOR_FAMILIES, SPOOL_STATUSES } from 'spool-service';
+import { MATERIAL_TYPES, MATERIAL_TAGS } from './vocabularies.js';
 
 /**
  * The inventory tools the assistant may call, and how often it may call them.

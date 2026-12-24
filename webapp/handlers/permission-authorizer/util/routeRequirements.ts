@@ -10,7 +10,7 @@ export type RouteRequirement =
 /**
  * Keyed by the exact HTTP API routeKey ("{METHOD} {path-with-braces}", e.g.
  * "GET /workspaces/{workspaceId}"). Add an entry in the same commit as the
- * template.yaml route and the handler that serves it; __tests__/routes.test.ts
+ * template.yaml route and the handler that serves it; __tests__/infrastructure.test.ts
  * fails until the two match. An unknown routeKey is denied.
  */
 export const ROUTE_REQUIREMENTS: Record<string, RouteRequirement> = {

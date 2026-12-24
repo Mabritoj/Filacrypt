@@ -1,6 +1,6 @@
 import { getMainTable, isConditionalCheckFailed, type ItemKey, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
-import { omitDynamoKeys } from 'dynamo-utils';
+import { isStorableNumber, omitDynamoKeys } from 'dynamo-utils';
 import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('workspace-service');
@@ -133,7 +133,7 @@ export class WorkspaceService {
       if (!ALLOWED_UPDATE_KEYS.includes(key)) {
         throw httpError(400, 'VALIDATION_ERROR', `Unrecognized field: ${key}`);
       }
-      if (NUMBER_UPDATE_KEYS.includes(key) && typeof body[key] !== 'number') {
+      if (NUMBER_UPDATE_KEYS.includes(key) && !isStorableNumber(body[key])) {
         throw httpError(400, 'VALIDATION_ERROR', `${key} must be a number`);
       }
       if (STRING_UPDATE_KEYS.includes(key) && typeof body[key] !== 'string') {

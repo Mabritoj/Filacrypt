@@ -4,11 +4,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Login } from './Login';
 
-vi.mock('aws-amplify/auth', () => ({
-  signIn: vi.fn(),
-  confirmSignIn: vi.fn(),
-}));
-
 import { signIn, confirmSignIn } from 'aws-amplify/auth';
 
 const mockSignIn = vi.mocked(signIn);
@@ -37,7 +32,6 @@ function enterAndSendCode(digits: string) {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
   mockSignIn.mockResolvedValue({
     isSignedIn: false,
     nextStep: {
@@ -144,6 +138,22 @@ describe('Login', () => {
     expect(screen.getByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
   });
 
+  it('says so when a new code cannot be sent, and stays on this step', async () => {
+    vi.useFakeTimers();
+    renderLogin();
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'jo@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    await act(async () => {});
+    act(() => vi.advanceTimersByTime(30_000));
+    mockSignIn.mockRejectedValue(new Error('LimitExceeded'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resend code' }));
+    await act(async () => {});
+
+    expect(screen.getByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Enter your code' })).toBeInTheDocument();
+  });
+
   it('disables resend for 30s, then allows resending', async () => {
     // Fake timers must be active before the interval is created (i.e. before
     // the code step's countdown starts), so this avoids RTL's real-time-based
@@ -171,8 +181,6 @@ describe('Login', () => {
     });
 
     expect(mockSignIn).toHaveBeenCalledTimes(2);
-
-    vi.useRealTimers();
   });
 
   it('lets the user go back and try a different email', async () => {

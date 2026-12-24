@@ -115,8 +115,8 @@ describe('toUpdateInput', () => {
     );
   });
 
-  test('rejects a numeric setting with the wrong type', () => {
-    expect(() => service.toUpdateInput({ lowStockThresholdG: 'not-a-number' })).toThrow(
+  test.each(['not-a-number', null, Infinity, 1e300])('rejects a numeric setting of %j', (lowStockThresholdG) => {
+    expect(() => service.toUpdateInput({ lowStockThresholdG })).toThrow(
       expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: 'lowStockThresholdG must be a number' }),
     );
   });
@@ -126,4 +126,10 @@ describe('toUpdateInput', () => {
       expect.objectContaining({ statusCode: 400, message: 'defaultPrinterId must be a string' }),
     );
   });
+});
+
+test('updateWorkspace passes on a database failure, rather than call it a missing workspace', async () => {
+  ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
+
+  await expect(service.updateWorkspace('ws-1', { lowStockThresholdG: 100 })).rejects.toThrow('throttled');
 });

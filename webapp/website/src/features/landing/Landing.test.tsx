@@ -4,10 +4,6 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { renderWithProviders } from '../../test/helpers';
 import { Landing } from './Landing';
 
-vi.mock('aws-amplify/auth', () => ({
-  fetchAuthSession: vi.fn(),
-}));
-
 import { fetchAuthSession } from 'aws-amplify/auth';
 
 const mockFetchAuthSession = vi.mocked(fetchAuthSession);
@@ -25,7 +21,6 @@ function renderAtRoot() {
 
 describe('Landing', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     mockFetchAuthSession.mockResolvedValue({ tokens: undefined } as never);
   });
 
