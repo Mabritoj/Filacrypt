@@ -80,11 +80,11 @@
 
   /* Marketing / auth extras (Landing, Login). Those pages always sit in a
      data-theme="dark" subtree and use its colors; these are the additions. */
-  --color-hero-surface-from: #523d2c;
-  --color-hero-surface-to: #3a2d23;
-  --color-hero-surface-lit: #61482f; /* top of the hero spool card */
-  --color-hero-glow: #58391f; /* copper light behind the page */
-  --color-hero-border: #7d6653;
+  --color-hero-surface-from: #3a3632;
+  --color-hero-surface-to: #2a2b2e;
+  --color-hero-surface-lit: #4a4038; /* top of the hero spool card */
+  --color-hero-glow: #35291f; /* copper light behind the page */
+  --color-hero-border: #6b6259;
 
   /* Numerals on the spool scale, whose plate is light in both themes. */
   --spool-scale: #ece8e2;
@@ -92,6 +92,10 @@
 }
 
 /*
+  Graphite: every ground, border and text tone is a near-neutral grey, so copper
+  is the only accent and nothing tints the filament colors people compare.
+  Keep new grounds neutral; a hue here means something.
+
   Contrast rules, checked by tokenContrast.test.ts: a card must read as a
   separate surface from the page (on a non-HDR display, 1.1:1 is one flat
   black), text needs 4.5:1 wherever it's used, control borders 3:1. The -bg
@@ -105,33 +109,39 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --color-bg: #261d16;
-  --color-surface: #403328;
-  --color-surface-alt: #30251c;
-  --color-chip: #504135;
-  --color-border: #64513f;
-  --color-border-strong: #a18a75;
+  --color-bg: #17181a;
+  --color-surface: #2f3135;
+  --color-surface-alt: #212326;
+  --color-chip: #3e4146;
+  --color-border: #4d5157;
+  --color-border-strong: #90959d;
   --color-overlay: rgb(0 0 0 / 0.6);
-  --color-text: #ece8e2;
-  --color-text-muted: #beb3a5;
-  --color-text-muted-2: #d2c8bb;
-  --color-text-subtle: #a89c8d;
-  --color-brand: #cf9161;
-  --color-brand-hover: #e0a878;
-  --color-brand-deep: #8a5227;
-  --color-brand-ink: #1a120b;
+  --color-text: #eeeff1;
+  --color-text-muted: #b9bcc2;
+  --color-text-muted-2: #cdd0d5;
+  --color-text-subtle: #a3a7ae;
+  --color-brand: #e0935a;
+  --color-brand-hover: #eda874;
+  --color-brand-deep: #8f5024;
+  --color-brand-ink: #1b1008;
   --color-knob: #ffffff;
   /* Needs attention but not an error: low stock, unhealthy tag. */
-  --color-warning: #e39a7b;
-  --color-warning-bg: #331f16;
-  --color-success: #9cc495;
-  --color-success-bg: #232b1c;
+  --color-warning: #e8bd55;
+  --color-warning-bg: #2e2716;
+  --color-success: #8fcb9b;
+  --color-success-bg: #1b2a20;
   /* Errors and irreversible actions (delete, remove). */
-  --color-destructive: #f08c82;
-  --color-destructive-bg: #3d1f1a;
-  --color-accent-tint-bg: #36271b;
-  --color-accent-tint-border: #8f6a48;
-  --color-focus-ring: #e0a878;
+  --color-destructive: #f58d86;
+  --color-destructive-bg: #3a1f20;
+  --color-accent-tint-bg: #30271f;
+  --color-accent-tint-border: #8a6040;
+  --color-focus-ring: #eda874;
+  /* The inventory assistant, and nothing else. */
+  --color-chat: #6db6e3;
+  --color-chat-hover: #8cc7ec;
+  --color-chat-ink: #08131b;
+  --color-chat-tint-bg: #1f3442;
+  --color-chat-tint-border: #4a86ab;
 
   /* Spool illustration (flange, hub, spindle holes, center core). */
   --spool-flange-from: #e6e0d5;
@@ -143,31 +153,36 @@
 
 [data-theme='light'] {
   color-scheme: light;
-  --color-bg: #f0e8dc;
-  --color-surface: #fffdf9;
-  --color-surface-alt: #f7f1e8;
-  --color-chip: #eadfce;
-  --color-border: #d8c9b5;
-  --color-border-strong: #94806b;
+  --color-bg: #e9ebee;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f5f6f8;
+  --color-chip: #dfe2e6;
+  --color-border: #cfd3d9;
+  --color-border-strong: #7f858e;
   --color-overlay: rgb(0 0 0 / 0.55);
-  --color-text: #22201c;
-  --color-text-muted: #5f574d;
-  --color-text-muted-2: #544c42;
-  --color-text-subtle: #6f6558;
-  --color-brand: #9c5726;
-  --color-brand-hover: #834619;
-  --color-brand-deep: #6f3c16;
+  --color-text: #1d1f22;
+  --color-text-muted: #555a62;
+  --color-text-muted-2: #484d54;
+  --color-text-subtle: #636871;
+  --color-brand: #a5501a;
+  --color-brand-hover: #8a4012;
+  --color-brand-deep: #74360f;
   --color-brand-ink: #ffffff;
   --color-knob: #ffffff;
-  --color-warning: #a8451f;
-  --color-warning-bg: #fbe9e0;
-  --color-success: #35704a;
-  --color-success-bg: #e6f0e6;
-  --color-destructive: #b03024;
-  --color-destructive-bg: #fbe9e6;
-  --color-accent-tint-bg: #f9ead9;
-  --color-accent-tint-border: #d9b28c;
-  --color-focus-ring: #9c5726;
+  --color-warning: #7a5800;
+  --color-warning-bg: #fbf1d6;
+  --color-success: #2b6f47;
+  --color-success-bg: #e3f1e8;
+  --color-destructive: #b3261e;
+  --color-destructive-bg: #fbe8e6;
+  --color-accent-tint-bg: #fbeee3;
+  --color-accent-tint-border: #dca880;
+  --color-focus-ring: #a5501a;
+  --color-chat: #1c6796;
+  --color-chat-hover: #145579;
+  --color-chat-ink: #ffffff;
+  --color-chat-tint-bg: #ddecf6;
+  --color-chat-tint-border: #86b4d0;
 
   --spool-flange-from: #e6e0d5;
   --spool-flange-to: #cbc3b6;

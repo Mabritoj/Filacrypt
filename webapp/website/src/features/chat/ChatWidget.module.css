@@ -1,3 +1,13 @@
+/* The assistant's own color. Inside it the brand tokens mean the chat color, so
+   its buttons and focus rings follow without variants of their own. */
+.badge,
+.panel {
+  --color-brand: var(--color-chat);
+  --color-brand-hover: var(--color-chat-hover);
+  --color-brand-ink: var(--color-chat-ink);
+  --color-focus-ring: var(--color-chat);
+}
+
 .badge {
   position: fixed;
   right: 20px;
@@ -27,7 +37,7 @@
   width: min(380px, calc(100vw - 32px));
   /* 88px below, and the header plus a small gap above. */
   max-height: min(560px, calc(100vh - 96px - var(--app-header-height)));
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--color-chat-tint-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   overflow: hidden;
@@ -38,7 +48,8 @@
   align-items: center;
   justify-content: space-between;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-chat-tint-border);
+  background: var(--color-chat-tint-bg);
 }
 
 .log {
