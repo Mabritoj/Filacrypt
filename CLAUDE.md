@@ -164,7 +164,7 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 - `infrastructure/` — CloudFormation nested stacks for non-SAM-native resources (DynamoDB, Cognito, CloudFront, API custom domain, SES), wired into `template.yaml`
 - `template.yaml` — root stack: SAM-native resources only (functions, layers, nested-stack references)
 
-Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls are mocked with `aws-sdk-client-mock`, never hit against real AWS resources in unit tests. Two files in `handlers/__tests__/` check what no single handler can: `infrastructure.test.ts` (`template.yaml` and the pipeline provide what the code needs) and `website-contract.test.ts` (types, word lists and events written down on both sides still match).
+Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls are mocked with `aws-sdk-client-mock`, never hit against real AWS resources in unit tests. Three files in `handlers/__tests__/` check what no single handler can: `infrastructure.test.ts` (`template.yaml` and the pipeline provide what the code needs), `website-contract.test.ts` (types, word lists and events written down on both sides still match) and `api-docs.test.ts` (`openapi.yaml` and `docs/api.md` have every route, error code and spool field; a new one goes in both in the same commit).
 
 ## CodePipeline (`codepipeline/`)
 
