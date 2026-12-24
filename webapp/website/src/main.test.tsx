@@ -15,8 +15,7 @@ it('starts the app, and reloads it once when part of it fails to download', asyn
   await act(() => import('./main'));
   expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
 
-  // jsdom can't reload a page, and says so.
-  vi.spyOn(console, 'error').mockImplementation(() => {});
+  // jsdom can't reload a page: it logs "Not implemented: navigation" instead.
   expect(failedDownload().defaultPrevented).toBe(true);
 
   // It reloaded a moment ago, so the ErrorBoundary gets to explain this one.
