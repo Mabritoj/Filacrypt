@@ -1,6 +1,6 @@
 import { WorkspaceService } from 'workspace-service';
 import { MemberService } from 'member-service';
-import { success, requestError } from '../response.js';
+import { success, requestError } from 'http-response';
 import type { Caller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';

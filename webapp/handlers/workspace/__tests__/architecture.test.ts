@@ -79,7 +79,7 @@ describe('web layer (index.ts)', () => {
 // it.each throws on an empty table, so pin every table this file iterates.
 it('finds every file set it checks', () => {
   expect(orchestratorFiles.length).toBeGreaterThan(0);
-  expect(utilFiles.length).toBeGreaterThan(1);
+  expect(utilFiles.length).toBeGreaterThan(0);
   // Every service has source to check; a package may span several files.
   expect(SERVICE_LAYERS.filter((name) => layerSources(name).length === 0)).toEqual([]);
 });
@@ -181,10 +181,13 @@ describe('util layer', () => {
     expect(Object.keys(mod).length).toBeGreaterThan(0);
   });
 
-  it.each(utilFiles.filter((f) => f !== 'logger.ts'))('util/%s stays pure (no data layer, no AWS clients)', (file) => {
-    const src = read(path.join(ROOT, 'util', file));
-    expect(src).not.toMatch(dataLayerPattern);
-    expect(src).not.toMatch(sdkPattern);
-    expect(src).not.toMatch(/new\s+\w*Client\(/);
+  // A loop, not it.each: logger.ts is the only util file for now, and it.each rejects an empty table.
+  it('stays pure (no data layer, no AWS clients)', () => {
+    for (const file of utilFiles.filter((f) => f !== 'logger.ts')) {
+      const src = read(path.join(ROOT, 'util', file));
+      expect(src).not.toMatch(dataLayerPattern);
+      expect(src).not.toMatch(sdkPattern);
+      expect(src).not.toMatch(/new\s+\w*Client\(/);
+    }
   });
 });

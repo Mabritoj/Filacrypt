@@ -1,7 +1,7 @@
 import { AccountService } from 'account-service';
 import { UserService } from 'user-service';
-import { noContent, requestError } from '../response.js';
-import { parseJsonBody } from '../util/http.js';
+import { noContent, requestError } from 'http-response';
+import { parseJsonBody } from 'event-utils';
 import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';

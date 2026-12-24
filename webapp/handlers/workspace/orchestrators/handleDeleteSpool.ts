@@ -1,6 +1,6 @@
 import { SpoolService } from 'spool-service';
 import { UsageService } from 'usage-service';
-import { noContent, requestError } from '../response.js';
+import { noContent, requestError } from 'http-response';
 import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';

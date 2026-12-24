@@ -161,6 +161,7 @@ Resources:
         External:
           - logger
           - event-utils
+          - http-response
 
   CognitoTriggersFunction:
     Type: AWS::Serverless::Function
@@ -268,7 +269,7 @@ Resources:
         External:
           - logger
           - event-utils
-          - domain-errors
+          - http-response
           - user-service
           - account-service
 
@@ -407,7 +408,7 @@ Resources:
         External:
           - logger
           - event-utils
-          - domain-errors
+          - http-response
           - workspace-service
           - spool-service
           - member-service
