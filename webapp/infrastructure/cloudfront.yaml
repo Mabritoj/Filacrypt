@@ -127,6 +127,9 @@ Resources:
           CachedMethods:
             - GET
             - HEAD
+          # Off unless asked for: without it the site's JavaScript goes out about
+          # three times the size. (/chat above stays uncompressed, so it can stream.)
+          Compress: true
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # AWS managed: CachingOptimized
         # SPA deep-link support: S3 404s on /inventory/xyz, and this rewrites it
         # to the app shell so the client router can handle the route.
