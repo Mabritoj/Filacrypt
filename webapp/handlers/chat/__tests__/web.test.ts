@@ -24,7 +24,7 @@ const mockVerify = verifyBearerToken as jest.Mock;
 const invoke = handler as unknown as (event: unknown, stream: unknown) => Promise<void>;
 
 const SESSION_EXPIRED = { type: 'error', message: 'Your session has expired. Please sign in again.' };
-const NOT_A_MEMBER = { type: 'error', message: 'You are not a member of this workspace.' };
+const NO_ACCESS = { type: 'error', message: "You don't have access to this workspace's filament." };
 const GENERIC = { type: 'error', message: 'Something went wrong answering that.' };
 const DONE = { type: 'done' };
 
@@ -104,7 +104,7 @@ describe('failures are reported in-band, then done', () => {
 
     const out = await run(chatEvent({ workspaceId: 'ws-1' }));
 
-    expect(out.events()).toEqual([NOT_A_MEMBER, DONE]);
+    expect(out.events()).toEqual([NO_ACCESS, DONE]);
     expect(mockStreamTurn).not.toHaveBeenCalled();
   });
 
@@ -115,7 +115,7 @@ describe('failures are reported in-band, then done', () => {
 
     const out = await run(chatEvent({ workspaceId: 'ws-1' }));
 
-    expect(out.events()).toEqual([NOT_A_MEMBER, DONE]);
+    expect(out.events()).toEqual([NO_ACCESS, DONE]);
   });
 
   test('a missing workspaceId is a generic failure, checked before the token', async () => {

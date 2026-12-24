@@ -4,6 +4,7 @@ import { success, requestError } from 'http-response';
 import { parseJsonBody } from 'event-utils';
 import type { Caller, Response } from '../types.js';
 import { traceAsync } from 'logger';
+import { callerWorkspace } from '../util/callerWorkspace.js';
 import { logger } from '../util/logger.js';
 
 const workspaceService = new WorkspaceService();
@@ -30,9 +31,5 @@ export const handleUpdateWorkspace = traceAsync(logger, 'orchestrator', 'handleU
   ]);
   if (!workspace) return requestError(404, 'NOT_FOUND', 'Workspace not found', correlationId);
 
-  return success(
-    200,
-    { workspace: { ...workspace, callerRole: caller.role, callerFilamentPermissions: member?.filamentPermissions } },
-    correlationId,
-  );
+  return success(200, { workspace: callerWorkspace(workspace, caller, member) }, correlationId);
 });
