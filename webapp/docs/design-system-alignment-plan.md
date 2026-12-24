@@ -497,6 +497,9 @@ The phases above aligned the app with its own tokens. This work then changed the
       dark, 1.15:1 in light), all text reads at 4.5:1 or better, control borders at 3:1.
       `styles/tokenContrast.test.ts` fails the build below that. Landing and Login use the app's dark theme
       instead of a private palette.
+- [x] **Graphite.** The first redesign kept every color at one brown-orange hue, so the app still blurred
+      together. Grounds, borders and text are now neutral grey, copper is the only accent, low stock is
+      yellow instead of near-copper, and the inventory assistant has a color of its own.
 - [x] **The spool drawing.** `SpoolGraphic` replaced three separate illustrations. Its winding shows the
       filament's color and how much is left, and its flange is light in both themes so dark filament stays
       visible.
