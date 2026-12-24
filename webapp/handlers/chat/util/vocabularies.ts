@@ -33,5 +33,3 @@ export const MATERIAL_TAGS = [
   'imitates_metal', 'imitates_marble', 'imitates_stone', 'lithophane',
   'recycled', 'limited_edition',
 ] as const;
-
-export const SPOOL_STATUSES = ['in_use', 'stored', 'empty', 'archived'] as const;

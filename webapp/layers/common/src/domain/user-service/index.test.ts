@@ -113,6 +113,12 @@ describe('preferences', () => {
     expect(service.toPreferenceUpdates({})).toEqual({});
   });
 
+  test.each(['dark', 5, []])('toPreferenceUpdates rejects preferences that are not an object: %j', (preferences) => {
+    expect(() => service.toPreferenceUpdates({ preferences })).toThrow(
+      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: 'preferences must be an object' }),
+    );
+  });
+
   test.each([[['PETG', 'PLA', 'PA612']], [[]]])('toPreferenceUpdates accepts materialOrder %j', (materialOrder) => {
     expect(service.toPreferenceUpdates({ preferences: { materialOrder } })).toEqual({ materialOrder });
   });

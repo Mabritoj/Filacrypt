@@ -1,13 +1,15 @@
 import { randomUUID } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
-import { omitDynamoKeys } from 'dynamo-utils';
+import { isStorableNumber, omitDynamoKeys } from 'dynamo-utils';
 import { createLogger, traceMethods } from 'logger';
 import { colorFamily, type ColorFamily } from './color-family.js';
 
 export { COLOR_FAMILIES, colorFamily, type ColorFamily } from './color-family.js';
 
 const logger = createLogger('spool-service');
+
+export const SPOOL_STATUSES = ['in_use', 'stored', 'empty', 'archived'] as const;
 
 // Matches website/src/api/types/spool.ts's Spool interface exactly.
 export interface Spool {
@@ -43,7 +45,7 @@ export interface Spool {
   purchasedAt?: string;
   vendor?: string;
   storageLocation?: string;
-  status: 'in_use' | 'stored' | 'empty' | 'archived';
+  status: (typeof SPOOL_STATUSES)[number];
   loadedInPrinterId?: string;
   openedAt?: string;
   brandUuid?: string;
@@ -147,16 +149,19 @@ const spoolKey = (workspaceId: string, spoolId: string) => ({ PK: `WORKSPACE#${w
 
 const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
 
-/** A 400 unless `value` has the type the field is stored as. Creating and updating share it. */
+/** A 400 unless `value` is one the field can hold. Creating and updating share it. */
 function assertFieldType(key: keyof Spool, value: unknown): void {
-  if (NUMBER_UPDATE_KEYS.includes(key) && typeof value !== 'number') {
+  if (NUMBER_UPDATE_KEYS.includes(key) && !isStorableNumber(value)) {
     throw validationError(`${key} must be a number`);
   }
   if (STRING_UPDATE_KEYS.includes(key) && typeof value !== 'string') {
     throw validationError(`${key} must be a string`);
   }
-  if (ARRAY_UPDATE_KEYS.includes(key) && !Array.isArray(value)) {
-    throw validationError(`${key} must be an array`);
+  if (key === 'status' && !SPOOL_STATUSES.some((status) => status === value)) {
+    throw validationError(`status must be one of: ${SPOOL_STATUSES.join(', ')}`);
+  }
+  if (ARRAY_UPDATE_KEYS.includes(key) && !(Array.isArray(value) && value.every((entry) => typeof entry === 'string'))) {
+    throw validationError(`${key} must be an array of strings`);
   }
   if (key === 'tag' && (typeof value !== 'object' || value === null || Array.isArray(value))) {
     throw validationError('tag must be an object');
