@@ -1,40 +1,61 @@
-import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
-import { apiFetch, parseApiError } from './client';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { apiFind, apiRequest } from './client';
+import { queryKeys } from './queryKeys';
 import type { Spool } from './types';
-
-async function fetchSpools(workspaceId: string): Promise<Spool[]> {
-  const response = await apiFetch(`/workspaces/${workspaceId}/spools`);
-  if (!response.ok)
-    throw await parseApiError(response, `Failed to fetch spools: ${response.status}`);
-  const { spools } = await response.json();
-  return spools;
-}
 
 export function useSpools(workspaceId: string) {
   return useQuery({
-    queryKey: ['spools', workspaceId],
-    queryFn: () => fetchSpools(workspaceId),
+    queryKey: queryKeys.spools(workspaceId),
+    queryFn: async () => {
+      const { spools } = await apiRequest<{ spools: Spool[] }>(
+        `/workspaces/${workspaceId}/spools`,
+        'fetch spools',
+      );
+      return spools;
+    },
     staleTime: Infinity,
     enabled: !!workspaceId,
   });
 }
 
-async function fetchSpool(workspaceId: string, id: string): Promise<Spool | null> {
-  const response = await apiFetch(`/workspaces/${workspaceId}/spools/${id}`);
-  if (response.status === 404) return null;
-  if (!response.ok)
-    throw await parseApiError(response, `Failed to fetch spool: ${response.status}`);
-  const { spool } = await response.json();
-  return spool;
-}
-
+/** One spool, or `null` when there's no such spool. */
 export function useSpool(workspaceId: string, id: string) {
+  const queryClient = useQueryClient();
   return useQuery({
-    queryKey: ['spools', workspaceId, id],
-    queryFn: () => fetchSpool(workspaceId, id),
+    queryKey: queryKeys.spool(workspaceId, id),
+    queryFn: async () => {
+      const found = await apiFind<{ spool: Spool }>(
+        `/workspaces/${workspaceId}/spools/${id}`,
+        'fetch spool',
+      );
+      return found && found.spool;
+    },
+    // Coming from the inventory, show the copy it already has while this loads.
+    placeholderData: () =>
+      queryClient
+        .getQueryData<Spool[]>(queryKeys.spools(workspaceId))
+        ?.find((spool) => spool.id === id),
     staleTime: Infinity,
     enabled: !!workspaceId && !!id,
   });
+}
+
+/**
+ * Applies a saved change to the cached list. A list that hasn't loaded yet is
+ * left alone: it will include the change when it does.
+ */
+async function updateSpoolList(
+  queryClient: QueryClient,
+  workspaceId: string,
+  change: (spools: Spool[]) => Spool[],
+) {
+  const queryKey = queryKeys.spools(workspaceId);
+  if (queryClient.getQueryData(queryKey) === undefined) {
+    // One already on its way may have been read before the change.
+    await queryClient.invalidateQueries({ queryKey, exact: true });
+    return;
+  }
+  queryClient.setQueryData<Spool[]>(queryKey, (spools) => spools && change(spools));
 }
 
 export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
@@ -45,30 +66,27 @@ export type SpoolUpdates = { [Key in keyof Spool]?: Spool[Key] | null };
 export function useUpdateSpool(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, updates }: { id: string; updates: SpoolUpdates }): Promise<Spool> => {
-      const response = await apiFetch(`/workspaces/${workspaceId}/spools/${id}`, {
-        method: 'PATCH',
-        body: JSON.stringify(updates),
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to update spool: ${response.status}`);
-      const { spool } = await response.json();
+    mutationFn: async ({ id, updates }: { id: string; updates: SpoolUpdates }) => {
+      const { spool } = await apiRequest<{ spool: Spool }>(
+        `/workspaces/${workspaceId}/spools/${id}`,
+        'update spool',
+        { method: 'PATCH', body: updates },
+      );
       return spool;
     },
     onSuccess: async (spool, { updates }) => {
-      queryClient.setQueryData(['spools', workspaceId, spool.id], spool);
+      const queryKey = queryKeys.spool(workspaceId, spool.id);
+      // A read still under way may have started before the change.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, spool);
       // The API adds each new weight to the spool's history.
       if (updates.remainingWeightG !== undefined) {
-        void queryClient.invalidateQueries({ queryKey: ['usageEvents', workspaceId, spool.id] });
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.usageEvents(workspaceId, spool.id),
+        });
       }
-      const existing = await queryClient.ensureQueryData({
-        queryKey: ['spools', workspaceId],
-        queryFn: () => fetchSpools(workspaceId),
-        staleTime: Infinity,
-      });
-      queryClient.setQueryData<Spool[]>(
-        ['spools', workspaceId],
-        existing.map((s) => (s.id === spool.id ? spool : s)),
+      await updateSpoolList(queryClient, workspaceId, (spools) =>
+        spools.map((existing) => (existing.id === spool.id ? spool : existing)),
       );
     },
   });
@@ -77,23 +95,12 @@ export function useUpdateSpool(workspaceId: string) {
 export function useDeleteSpool(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (id: string): Promise<void> => {
-      const response = await apiFetch(`/workspaces/${workspaceId}/spools/${id}`, {
-        method: 'DELETE',
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to delete spool: ${response.status}`);
-    },
+    mutationFn: (id: string) =>
+      apiRequest(`/workspaces/${workspaceId}/spools/${id}`, 'delete spool', { method: 'DELETE' }),
     onSuccess: async (_data, id) => {
-      queryClient.removeQueries({ queryKey: ['spools', workspaceId, id] });
-      const existing = await queryClient.ensureQueryData({
-        queryKey: ['spools', workspaceId],
-        queryFn: () => fetchSpools(workspaceId),
-        staleTime: Infinity,
-      });
-      queryClient.setQueryData<Spool[]>(
-        ['spools', workspaceId],
-        existing.filter((s) => s.id !== id),
+      queryClient.removeQueries({ queryKey: queryKeys.spool(workspaceId, id) });
+      await updateSpoolList(queryClient, workspaceId, (spools) =>
+        spools.filter((spool) => spool.id !== id),
       );
     },
   });
@@ -102,24 +109,17 @@ export function useDeleteSpool(workspaceId: string) {
 export function useAddSpool(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: NewSpool): Promise<Spool> => {
-      const response = await apiFetch(`/workspaces/${workspaceId}/spools`, {
-        method: 'POST',
-        body: JSON.stringify(input),
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to create spool: ${response.status}`);
-      const { spool } = await response.json();
+    mutationFn: async (input: NewSpool) => {
+      const { spool } = await apiRequest<{ spool: Spool }>(
+        `/workspaces/${workspaceId}/spools`,
+        'create spool',
+        { method: 'POST', body: input },
+      );
       return spool;
     },
     onSuccess: async (spool) => {
-      const existing = await queryClient.ensureQueryData({
-        queryKey: ['spools', workspaceId],
-        queryFn: () => fetchSpools(workspaceId),
-        staleTime: Infinity,
-      });
-      queryClient.setQueryData<Spool[]>(['spools', workspaceId], [...existing, spool]);
-      queryClient.setQueryData(['spools', workspaceId, spool.id], spool);
+      queryClient.setQueryData(queryKeys.spool(workspaceId, spool.id), spool);
+      await updateSpoolList(queryClient, workspaceId, (spools) => [...spools, spool]);
     },
   });
 }

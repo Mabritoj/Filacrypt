@@ -1,60 +1,34 @@
-import { useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
-import { fetchAuthSession } from 'aws-amplify/auth';
+import { useEffect, type ReactNode } from 'react';
+import { Navigate } from 'react-router-dom';
 import { useUser } from '../api/user';
 import { useThemeStore } from '../stores/themeStore';
-import { PageShell } from './PageShell';
 import { LoadingSpool } from './LoadingSpool';
+import { PageShell } from './PageShell';
+import { RequireAuth } from './RequireAuth';
 
 export interface RequireProfileProps {
   children: ReactNode;
 }
 
+/** RequireAuth, plus a profile: someone who signed in for the first time goes to set theirs up. */
 export function RequireProfile({ children }: RequireProfileProps) {
-  const location = useLocation();
-  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
-  const [authError, setAuthError] = useState(false);
+  return (
+    <RequireAuth>
+      <ProfileGate>{children}</ProfileGate>
+    </RequireAuth>
+  );
+}
+
+function ProfileGate({ children }: RequireProfileProps) {
   const userQuery = useUser();
   const setTheme = useThemeStore((state) => state.setTheme);
-  const fetchedTheme = userQuery.data?.preferences.theme;
+  const savedTheme = userQuery.data?.preferences.theme;
 
   useEffect(() => {
-    if (fetchedTheme) {
-      setTheme(fetchedTheme);
-    }
-  }, [fetchedTheme, setTheme]);
+    if (savedTheme) setTheme(savedTheme);
+  }, [savedTheme, setTheme]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchAuthSession()
-      .then((session) => {
-        if (cancelled) return;
-        setAuthenticated(!!session.tokens);
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return;
-        console.error('fetchAuthSession failed', err);
-        setAuthError(true);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (authError) {
-    return (
-      <PageShell centered>Something went wrong signing you in. Please refresh the page.</PageShell>
-    );
-  }
-
-  if (authenticated === false) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
-  }
-
-  if (authenticated === null || userQuery.isLoading) {
+  if (userQuery.isPending) {
     return (
       <PageShell centered>
         <LoadingSpool message="Loading…" />
@@ -74,5 +48,5 @@ export function RequireProfile({ children }: RequireProfileProps) {
     return <Navigate to="/setup" replace />;
   }
 
-  return <>{children}</>;
+  return children;
 }

@@ -38,7 +38,7 @@ export const SYSTEM_PROMPT = [
   'Be concise: a sentence or two. The UI renders matching spools as cards below your',
   'answer, so do not list every spool in prose. Weights are grams unless stated.',
   'You cannot add, edit or delete spools. If asked to, say so and suggest the',
-  'Scan / Add spool button.',
+  'Add spool button.',
 ].join(' ');
 
 export { type ModelMessage, type ModelTurn };

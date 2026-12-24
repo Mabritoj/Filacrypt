@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { Radio } from '../../components/Radio';
 import { Select } from '../../components/Select';
 import type { DeletionImpactWorkspace, WorkspaceResolution } from '../../api/user';
 import styles from './DeletionImpactModal.module.css';
@@ -49,9 +50,8 @@ export function DeletionImpactModal({
           <fieldset key={workspace.workspaceId} className={styles.workspace}>
             <legend className={styles.workspaceName}>{workspace.name}</legend>
 
-            <label className={styles.option}>
-              <input
-                type="radio"
+            <div className={styles.option}>
+              <Radio
                 name={`resolution-${workspace.workspaceId}`}
                 onChange={() =>
                   setReassign(
@@ -60,9 +60,11 @@ export function DeletionImpactModal({
                   )
                 }
                 checked={choice?.action === 'reassign'}
-              />
-              Reassign to
+              >
+                Reassign to
+              </Radio>
               <Select
+                aria-label={`New owner of ${workspace.name}`}
                 size="sm"
                 className={styles.select}
                 disabled={choice?.action !== 'reassign'}
@@ -78,17 +80,17 @@ export function DeletionImpactModal({
                   </option>
                 ))}
               </Select>
-            </label>
+            </div>
 
-            <label className={styles.option}>
-              <input
-                type="radio"
+            <div className={styles.option}>
+              <Radio
                 name={`resolution-${workspace.workspaceId}`}
                 onChange={() => setDelete(workspace.workspaceId)}
                 checked={choice?.action === 'delete'}
-              />
-              Delete this workspace for everyone
-            </label>
+              >
+                Delete this workspace for everyone
+              </Radio>
+            </div>
           </fieldset>
         );
       })}

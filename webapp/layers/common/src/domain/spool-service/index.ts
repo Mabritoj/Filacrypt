@@ -147,6 +147,22 @@ const spoolKey = (workspaceId: string, spoolId: string) => ({ PK: `WORKSPACE#${w
 
 const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
 
+/** A 400 unless `value` has the type the field is stored as. Creating and updating share it. */
+function assertFieldType(key: keyof Spool, value: unknown): void {
+  if (NUMBER_UPDATE_KEYS.includes(key) && typeof value !== 'number') {
+    throw validationError(`${key} must be a number`);
+  }
+  if (STRING_UPDATE_KEYS.includes(key) && typeof value !== 'string') {
+    throw validationError(`${key} must be a string`);
+  }
+  if (ARRAY_UPDATE_KEYS.includes(key) && !Array.isArray(value)) {
+    throw validationError(`${key} must be an array`);
+  }
+  if (key === 'tag' && (typeof value !== 'object' || value === null || Array.isArray(value))) {
+    throw validationError('tag must be an object');
+  }
+}
+
 /** Search filters; all optional, combined with AND. */
 export interface SpoolFilters {
   colorFamily?: ColorFamily;
@@ -267,7 +283,8 @@ export class SpoolService {
   }
 
   /**
-   * Validates a create request body and keeps only known spool fields.
+   * Validates a create request body, type-checks every field it sets and keeps
+   * only known spool fields.
    * Everything else is dropped: the server-derived `workspaceId`, `addedBy`,
    * `id` and timestamps, and any key that isn't a Spool field -- including
    * the table's own `PK`/`SK`/`type`, which would otherwise redirect the write.
@@ -287,7 +304,9 @@ export class SpoolService {
       throw validationError('tags is required and must be an array');
     }
 
-    return Object.fromEntries(CREATE_KEYS.filter((key) => key in body).map((key) => [key, body[key]])) as unknown as SpoolInput;
+    const keys = CREATE_KEYS.filter((key) => key in body);
+    for (const key of keys) assertFieldType(key, body[key]);
+    return Object.fromEntries(keys.map((key) => [key, body[key]])) as unknown as SpoolInput;
   }
 
   async createSpool(workspaceId: string, addedBy: string, input: SpoolInput): Promise<Spool> {
@@ -324,15 +343,7 @@ export class SpoolService {
         (updates as Record<string, unknown>)[key] = null;
         continue;
       }
-      if (NUMBER_UPDATE_KEYS.includes(key) && typeof body[key] !== 'number') {
-        throw validationError(`${key} must be a number`);
-      }
-      if (STRING_UPDATE_KEYS.includes(key) && typeof body[key] !== 'string') {
-        throw validationError(`${key} must be a string`);
-      }
-      if (ARRAY_UPDATE_KEYS.includes(key) && !Array.isArray(body[key])) {
-        throw validationError(`${key} must be an array`);
-      }
+      assertFieldType(key, body[key]);
       (updates as Record<string, unknown>)[key] = body[key];
     }
     return updates;

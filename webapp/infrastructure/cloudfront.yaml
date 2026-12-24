@@ -127,7 +127,14 @@ Resources:
           CachedMethods:
             - GET
             - HEAD
+          # Off unless asked for: without it the site's JavaScript goes out about
+          # three times the size. (/chat above stays uncompressed, so it can stream.)
+          Compress: true
           CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # AWS managed: CachingOptimized
+          # Browsers then only ever use HTTPS here (for a year after each visit), and
+          # other sites can't show this one in a frame. A managed policy, so the
+          # deploy role needs no new permissions.
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # AWS managed: SecurityHeadersPolicy
         # SPA deep-link support: S3 404s on /inventory/xyz, and this rewrites it
         # to the app shell so the client router can handle the route.
         #

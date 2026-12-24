@@ -1,108 +1,86 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiFetch, parseApiError } from './client';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { apiRequest } from './client';
+import { queryKeys } from './queryKeys';
 import type { FilamentPermissions, WorkspaceMember } from './types';
-
-async function fetchMembers(workspaceId: string): Promise<WorkspaceMember[]> {
-  const response = await apiFetch(`/workspaces/${workspaceId}/members`);
-  if (!response.ok)
-    throw await parseApiError(response, `Failed to fetch members: ${response.status}`);
-  const { members } = await response.json();
-  return members;
-}
 
 export function useMembers(workspaceId: string) {
   return useQuery({
-    queryKey: ['members', workspaceId],
-    queryFn: () => fetchMembers(workspaceId),
+    queryKey: queryKeys.members(workspaceId),
+    queryFn: async () => {
+      const { members } = await apiRequest<{ members: WorkspaceMember[] }>(
+        `/workspaces/${workspaceId}/members`,
+        'fetch members',
+      );
+      return members;
+    },
     enabled: !!workspaceId,
   });
 }
 
-function replaceMember(
-  queryClient: ReturnType<typeof useQueryClient>,
-  workspaceId: string,
-  member: WorkspaceMember,
-) {
-  queryClient.setQueryData<WorkspaceMember[]>(['members', workspaceId], (existing) =>
+function replaceMember(queryClient: QueryClient, workspaceId: string, member: WorkspaceMember) {
+  queryClient.setQueryData<WorkspaceMember[]>(queryKeys.members(workspaceId), (existing) =>
     existing ? [...existing.filter((m) => m.userId !== member.userId), member] : [member],
   );
 }
 
-export function useInviteMember(workspaceId: string) {
+/** A change that answers with the member it changed, which then replaces the cached one. */
+function useMemberMutation<Input>(
+  workspaceId: string,
+  save: (input: Input) => Promise<{ member: WorkspaceMember }>,
+) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ email }: { email: string }): Promise<WorkspaceMember> => {
-      const response = await apiFetch(`/workspaces/${workspaceId}/members`, {
-        method: 'POST',
-        body: JSON.stringify({ email }),
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to invite member: ${response.status}`);
-      const { member } = await response.json();
-      return member;
-    },
+    mutationFn: async (input: Input) => (await save(input)).member,
     onSuccess: (member) => replaceMember(queryClient, workspaceId, member),
   });
+}
+
+export function useInviteMember(workspaceId: string) {
+  return useMemberMutation(workspaceId, ({ email }: { email: string }) =>
+    apiRequest(`/workspaces/${workspaceId}/members`, 'invite member', {
+      method: 'POST',
+      body: { email },
+    }),
+  );
 }
 
 export function useUpdateMemberRole(workspaceId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
-      userId,
-      role,
-    }: {
-      userId: string;
-      role: 'admin' | 'member';
-    }): Promise<WorkspaceMember> => {
-      const response = await apiFetch(`/workspaces/${workspaceId}/members/${userId}/role`, {
+  return useMemberMutation(
+    workspaceId,
+    ({ userId, role }: { userId: string; role: 'admin' | 'member' }) =>
+      apiRequest(`/workspaces/${workspaceId}/members/${userId}/role`, 'update role', {
         method: 'PATCH',
-        body: JSON.stringify({ role }),
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to update role: ${response.status}`);
-      const { member } = await response.json();
-      return member;
-    },
-    onSuccess: (member) => replaceMember(queryClient, workspaceId, member),
-  });
+        body: { role },
+      }),
+  );
 }
 
 export function useUpdateMemberPermissions(workspaceId: string) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: async ({
+  return useMemberMutation(
+    workspaceId,
+    ({
       userId,
       filamentPermissions,
     }: {
       userId: string;
       filamentPermissions: Partial<FilamentPermissions>;
-    }): Promise<WorkspaceMember> => {
-      const response = await apiFetch(`/workspaces/${workspaceId}/members/${userId}/permissions`, {
+    }) =>
+      apiRequest(`/workspaces/${workspaceId}/members/${userId}/permissions`, 'update permissions', {
         method: 'PATCH',
-        body: JSON.stringify({ filamentPermissions }),
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to update permissions: ${response.status}`);
-      const { member } = await response.json();
-      return member;
-    },
-    onSuccess: (member) => replaceMember(queryClient, workspaceId, member),
-  });
+        body: { filamentPermissions },
+      }),
+  );
 }
 
 export function useRemoveMember(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ userId }: { userId: string }): Promise<void> => {
-      const response = await apiFetch(`/workspaces/${workspaceId}/members/${userId}`, {
+    mutationFn: ({ userId }: { userId: string }) =>
+      apiRequest(`/workspaces/${workspaceId}/members/${userId}`, 'remove member', {
         method: 'DELETE',
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to remove member: ${response.status}`);
-    },
+      }),
     onSuccess: (_data, { userId }) => {
-      queryClient.setQueryData<WorkspaceMember[]>(['members', workspaceId], (existing) =>
+      queryClient.setQueryData<WorkspaceMember[]>(queryKeys.members(workspaceId), (existing) =>
         existing?.filter((m) => m.userId !== userId),
       );
     },

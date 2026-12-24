@@ -40,8 +40,9 @@ async function answer(e: ChatEvent, correlationId: string, responseStream: Writa
       logger.warning('Rejected an unauthenticated chat request', { reason: err.message });
       writer.error('Your session has expired. Please sign in again.');
     } else if (isDomainError(err) && err.statusCode === 403) {
-      logger.warning('Rejected a non-member chat request', { reason: err.message });
-      writer.error('You are not a member of this workspace.');
+      // Not a member, or a member who may not see its filament.
+      logger.warning('Rejected a chat request without access', { reason: err.message });
+      writer.error("You don't have access to this workspace's filament.");
     } else {
       // The viewer only ever sees a generic message, so without this the
       // cause is lost entirely -- the invocation ends cleanly and CloudWatch

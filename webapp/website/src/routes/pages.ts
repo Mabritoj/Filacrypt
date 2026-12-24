@@ -1,0 +1,22 @@
+import { lazyPage } from './lazyPage';
+
+export const Setup = lazyPage(() => import('../features/setup/Setup'), 'Setup');
+export const InventoryHome = lazyPage(
+  () => import('../features/inventory/InventoryHome'),
+  'InventoryHome',
+);
+export const FilamentDetail = lazyPage(
+  () => import('../features/filament-detail/FilamentDetail'),
+  'FilamentDetail',
+);
+export const ScanSpool = lazyPage(() => import('../features/scan-spool/ScanSpool'), 'ScanSpool');
+export const AccountSettings = lazyPage(
+  () => import('../features/account-settings/AccountSettings'),
+  'AccountSettings',
+);
+
+/** The two pages every visit goes through. */
+export function preloadInventoryPages() {
+  InventoryHome.preload();
+  FilamentDetail.preload();
+}

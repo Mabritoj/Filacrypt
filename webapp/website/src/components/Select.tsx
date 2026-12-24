@@ -11,5 +11,10 @@ export interface SelectProps extends Omit<ComponentPropsWithRef<'select'>, 'size
 /** A styled native `<select>` -- pass `<option>`s as children. */
 export function Select({ size = 'md', className, ...rest }: SelectProps) {
   const props = useFieldControlProps(rest);
-  return <select className={cx(styles.select, inputStyles[size], className)} {...props} />;
+  return (
+    <select
+      className={cx(inputStyles.control, inputStyles[size], styles.select, className)}
+      {...props}
+    />
+  );
 }

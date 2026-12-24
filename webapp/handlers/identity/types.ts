@@ -1,9 +1,9 @@
-import type { APIGatewayProxyEventV2WithJWTAuthorizer, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 
 /** Every identity route sits behind API Gateway's Cognito JWT authorizer. */
 export type IdentityEvent = APIGatewayProxyEventV2WithJWTAuthorizer;
 
-export type Response = APIGatewayProxyStructuredResultV2;
+export type { Response } from 'http-response';
 
 /** Who is signing up, from their verified ID token. */
 export interface SignUpClaims {

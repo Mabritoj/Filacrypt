@@ -161,6 +161,7 @@ Resources:
         External:
           - logger
           - event-utils
+          - http-response
 
   CognitoTriggersFunction:
     Type: AWS::Serverless::Function
@@ -268,7 +269,7 @@ Resources:
         External:
           - logger
           - event-utils
-          - domain-errors
+          - http-response
           - user-service
           - account-service
 
@@ -407,7 +408,7 @@ Resources:
         External:
           - logger
           - event-utils
-          - domain-errors
+          - http-response
           - workspace-service
           - spool-service
           - member-service
@@ -555,11 +556,11 @@ Outputs:
     Description: S3 bucket name for the deployed website build
     Value: !GetAtt CloudFrontStack.Outputs.WebsiteBucketName
   CloudFrontDistributionId:
-    Description: CloudFront distribution ID, for deploy:website's cache invalidation
+    Description: CloudFront distribution ID, for the cache invalidation after a website deploy
     Value: !GetAtt CloudFrontStack.Outputs.CloudFrontDistributionId
   SesIdentityArn:
-    Description: SES domain identity ARN for filacrypt.com (Phase 1 -- not yet wired to Cognito)
+    Description: SES domain identity ARN for filacrypt.com that Cognito sends from
     Value: !GetAtt SesStack.Outputs.SesIdentityArn
   SesConfigurationSetName:
-    Description: SES configuration set name, for Phase 2's future Cognito EmailConfiguration wiring
+    Description: SES configuration set that tracks Cognito's email
     Value: !GetAtt SesStack.Outputs.SesConfigurationSetName

@@ -2,13 +2,12 @@ import { COLOR_FAMILIES } from 'spool-service';
 import { MATERIAL_TYPES, MATERIAL_TAGS, SPOOL_STATUSES } from './vocabularies.js';
 
 /**
- * The inventory tools the assistant may call, and the conversation limits.
+ * The inventory tools the assistant may call, and how often it may call them.
  * Pure data: handleChat runs each tool, and assistant-service owns the model,
  * prompt and token limit.
  */
 
 export const MAX_TOOL_ITERATIONS = 5;
-export const MAX_HISTORY_MESSAGES = 20;
 
 /**
  * No schema accepts a workspaceId: the workspace always comes from the

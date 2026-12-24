@@ -1,5 +1,5 @@
 import { SpoolService } from 'spool-service';
-import { success, requestError } from '../response.js';
+import { success, requestError } from 'http-response';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';

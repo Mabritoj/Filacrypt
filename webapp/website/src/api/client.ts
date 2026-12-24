@@ -31,3 +31,42 @@ export async function parseApiError(response: Response, fallback: string): Promi
     return new Error(fallback);
   }
 }
+
+interface ApiRequest {
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  /** Sent as JSON. */
+  body?: unknown;
+}
+
+function send(path: string, { method, body }: ApiRequest): Promise<Response> {
+  return apiFetch(path, {
+    method,
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+async function read<T>(response: Response, action: string): Promise<T> {
+  if (!response.ok) {
+    throw await parseApiError(response, `Failed to ${action}: ${response.status}`);
+  }
+  // Deletes answer 204, with nothing to parse.
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+/**
+ * Calls the API and returns its JSON. A failure throws the API's own message,
+ * or "Failed to {action}" when it sent none.
+ */
+export async function apiRequest<T = void>(
+  path: string,
+  action: string,
+  request: ApiRequest = {},
+): Promise<T> {
+  return read<T>(await send(path, request), action);
+}
+
+/** The same, for reading something that may not exist: a 404 is `null`, not an error. */
+export async function apiFind<T>(path: string, action: string): Promise<T | null> {
+  const response = await send(path, {});
+  return response.status === 404 ? null : read<T>(response, action);
+}

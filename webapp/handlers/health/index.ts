@@ -1,5 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { correlationIdFor } from 'event-utils';
+import { correlationHeaders, requestError, statusSummary } from 'http-response';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { handleHealthCheck } from './orchestrators/handleHealthCheck.js';
 import { logger } from './util/logger.js';
@@ -17,23 +18,12 @@ export const handler = (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyS
   );
 };
 
-/** "Request completed" records the status; a 5xx is an error outcome. */
-const statusSummary = (response: { statusCode?: number }) => ({
-  status: response.statusCode,
-  ...((response.statusCode ?? 200) >= 500 ? { outcome: 'error' } : {}),
-});
-
 async function respond(correlationId: string): Promise<APIGatewayProxyStructuredResultV2> {
-  let result: APIGatewayProxyStructuredResultV2;
   try {
-    result = await handleHealthCheck(correlationId);
+    const result = await handleHealthCheck(correlationId);
+    return { ...result, headers: { ...result.headers, ...correlationHeaders(correlationId) } };
   } catch (err) {
     logger.error('Health check failed', { error: (err as Error)?.message });
-    result = {
-      statusCode: 500,
-      body: JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: 'Health check failed' } }),
-    };
+    return requestError(500, 'INTERNAL_ERROR', 'Health check failed', correlationId);
   }
-
-  return { ...result, headers: { ...result.headers, 'X-Correlation-Id': correlationId } };
 }

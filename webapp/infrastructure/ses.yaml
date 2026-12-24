@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: Filacrypt SES domain identity (Phase 1 -- not yet wired to Cognito)
+Description: Filacrypt SES domain identity that Cognito sends from
 
 Parameters:
   DomainName:

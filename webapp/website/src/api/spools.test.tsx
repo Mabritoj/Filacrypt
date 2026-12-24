@@ -3,11 +3,17 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
-import { useSpools, useSpool, useAddSpool, useUpdateSpool, useDeleteSpool } from './spools';
+import {
+  useSpools,
+  useSpool,
+  useAddSpool,
+  useUpdateSpool,
+  useDeleteSpool,
+  type NewSpool,
+} from './spools';
 import type { Spool } from './types';
 
-const MOCK_SPOOL: Spool = {
-  id: 'spool-1',
+const INPUT: NewSpool = {
   workspaceId: 'ws-1',
   brand: 'Prusament',
   materialType: 'PLA',
@@ -18,6 +24,11 @@ const MOCK_SPOOL: Spool = {
   filamentDiameterMm: 1.75,
   status: 'in_use',
   addedBy: 'user-1',
+};
+
+const MOCK_SPOOL: Spool = {
+  ...INPUT,
+  id: 'spool-1',
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
 };
@@ -68,6 +79,26 @@ describe('useSpool', () => {
     const { result } = renderHook(() => useSpool('ws-1', 'spool-1'), { wrapper: createWrapper() });
 
     await waitFor(() => expect(result.current.data).toEqual(MOCK_SPOOL));
+  });
+
+  it("shows the inventory's copy while the spool itself loads", async () => {
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools/spool-1`, () =>
+        HttpResponse.json({ spool: { ...MOCK_SPOOL, remainingWeightG: 640 } }),
+      ),
+    );
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['spools', 'ws-1'], [MOCK_SPOOL]);
+
+    const { result } = renderHook(() => useSpool('ws-1', 'spool-1'), {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    });
+
+    expect(result.current.isPending).toBe(false);
+    expect(result.current.data?.remainingWeightG).toBe(1000);
+    await waitFor(() => expect(result.current.data?.remainingWeightG).toBe(640));
   });
 
   it('returns null for a 404', async () => {
@@ -122,34 +153,38 @@ describe('useDeleteSpool', () => {
 });
 
 describe('useAddSpool', () => {
-  it('POSTs the new spool and updates both caches on success', async () => {
+  function renderAddSpool(queryClient: QueryClient) {
     server.use(
-      // useAddSpool's onSuccess calls ensureQueryData on the list query key to merge
-      // the new spool in; with a fresh QueryClient (no prior ['spools', 'ws-1'] cache)
-      // that triggers a real GET, so it must be mocked here too, not just the POST.
-      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools`, () =>
-        HttpResponse.json({ spools: [] }),
-      ),
       http.post(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools`, () =>
         HttpResponse.json({ spool: MOCK_SPOOL }, { status: 201 }),
       ),
     );
-
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const { result } = renderHook(() => useAddSpool('ws-1'), {
+    return renderHook(() => useAddSpool('ws-1'), {
       wrapper: ({ children }) => (
         <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
       ),
     });
+  }
 
-    const { id, createdAt, updatedAt, ...input } = MOCK_SPOOL;
-    void id;
-    void createdAt;
-    void updatedAt;
-    await result.current.mutateAsync(input);
+  it('POSTs the new spool and adds it to both caches', async () => {
+    const queryClient = new QueryClient();
+    const older = { ...MOCK_SPOOL, id: 'spool-0' };
+    queryClient.setQueryData(['spools', 'ws-1'], [older]);
+    const { result } = renderAddSpool(queryClient);
 
-    expect(queryClient.getQueryData(['spools', 'ws-1'])).toEqual([MOCK_SPOOL]);
+    await result.current.mutateAsync(INPUT);
+
+    expect(queryClient.getQueryData(['spools', 'ws-1'])).toEqual([older, MOCK_SPOOL]);
     expect(queryClient.getQueryData(['spools', 'ws-1', 'spool-1'])).toEqual(MOCK_SPOOL);
+  });
+
+  it("leaves a list that hasn't loaded alone, rather than list the new spool twice", async () => {
+    const queryClient = new QueryClient();
+    const { result } = renderAddSpool(queryClient);
+
+    await result.current.mutateAsync(INPUT);
+
+    expect(queryClient.getQueryData(['spools', 'ws-1'])).toBeUndefined();
   });
 
   it('surfaces the fixed message on a 403', async () => {
@@ -161,11 +196,7 @@ describe('useAddSpool', () => {
     );
 
     const { result } = renderHook(() => useAddSpool('ws-1'), { wrapper: createWrapper() });
-    const { id, createdAt, updatedAt, ...input } = MOCK_SPOOL;
-    void id;
-    void createdAt;
-    void updatedAt;
-    result.current.mutate(input);
+    result.current.mutate(INPUT);
 
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(result.current.error?.message).toBe("You don't have permission to do that.");

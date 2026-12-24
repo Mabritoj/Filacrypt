@@ -236,3 +236,17 @@ test('toSpoolInput keeps only known spool fields', () => {
     ['brand', 'filamentDiameterMm', 'materialName', 'materialType', 'netWeightG', 'remainingWeightG', 'status', 'tags', 'vendor'].sort(),
   );
 });
+
+test.each([
+  ['vendor', 7, 'vendor must be a string'],
+  ['maxNozzleTempC', '220', 'maxNozzleTempC must be a number'],
+  ['certifications', 'ul_2818', 'certifications must be an array'],
+  ['tag', 'E0:04', 'tag must be an object'],
+])('toSpoolInput rejects a %s of the wrong type, as an update does', (field, value, message) => {
+  const body = {
+    brand: 'Prusament', materialType: 'PLA', materialName: 'Galaxy Black', status: 'in_use',
+    netWeightG: 1000, remainingWeightG: 1000, filamentDiameterMm: 1.75, tags: [],
+  };
+
+  expect(() => service.toSpoolInput({ ...body, [field]: value })).toThrow(message);
+});

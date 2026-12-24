@@ -1,4 +1,4 @@
-/* The one text-control look. Select and NumberInput compose from here. */
+/* The one text-control look. Select and NumberInput build on it. */
 .control {
   width: 100%;
   min-width: 0;

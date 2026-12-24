@@ -1,5 +1,5 @@
 import { MemberService } from 'member-service';
-import { noContent, requestError } from '../response.js';
+import { noContent, requestError } from 'http-response';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';

@@ -116,7 +116,7 @@ test('a rejected call is bracketed by Request started / Request completed, with 
   const web = allLines().filter((line) => line.layer === 'web' || line.phase === undefined);
   expect(web.map((line) => [line.level, line.message])).toEqual([
     ['INFO', 'Request started'],
-    ['WARN', 'Rejected a non-member chat request'],
+    ['WARN', 'Rejected a chat request without access'],
     ['INFO', 'Request completed'],
   ]);
 });

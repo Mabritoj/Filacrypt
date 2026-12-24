@@ -7,6 +7,9 @@ import { UserService, type UserProfile } from 'user-service';
 
 const logger = createLogger('account-service');
 
+/** Spools whose history is deleted at once, so a large workspace doesn't outlast the request. */
+const SPOOLS_AT_ONCE = 10;
+
 export type WorkspaceResolution = { action: 'reassign'; newOwnerId: string } | { action: 'delete' };
 
 /** A workspace the user owns with other members: deleting the account needs a decision for it. */
@@ -205,8 +208,8 @@ export class AccountService {
   /** Usage events first (they live outside the workspace partition), then the partition itself. */
   private async deleteWorkspace(workspaceId: string): Promise<void> {
     const partition = await this.workspaces.loadPartition(workspaceId);
-    for (const spoolId of partition.spoolIds) {
-      await this.usage.deleteForSpool(spoolId);
+    for (let i = 0; i < partition.spoolIds.length; i += SPOOLS_AT_ONCE) {
+      await Promise.all(partition.spoolIds.slice(i, i + SPOOLS_AT_ONCE).map((spoolId) => this.usage.deleteForSpool(spoolId)));
     }
     await this.workspaces.deletePartition(partition);
   }

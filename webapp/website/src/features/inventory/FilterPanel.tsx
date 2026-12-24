@@ -1,8 +1,9 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { MaterialTag, MaterialType } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
 import { Chip } from '../../components/Chip';
+import { ColorSwatch } from '../../components/ColorSwatch';
 import { Select } from '../../components/Select';
 import { Text } from '../../components/Text';
 import styles from './FilterPanel.module.css';
@@ -88,13 +89,10 @@ export function FilterPanel({
         <Section label="Color">
           <div className={styles.swatches}>
             {availableColors.map((hex) => (
-              <button
+              <ColorSwatch
                 key={hex}
-                type="button"
-                className={styles.swatch}
-                aria-pressed={colors.includes(hex)}
-                // The filament color is data, so it reaches CSS as a custom property.
-                style={{ '--swatch': hex } as CSSProperties}
+                color={hex}
+                pressed={colors.includes(hex)}
                 aria-label={`Filter by color ${hex}`}
                 onClick={() => onToggleColor(hex)}
               />

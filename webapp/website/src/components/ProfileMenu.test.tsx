@@ -128,6 +128,29 @@ describe('ProfileMenu', () => {
     expect(await screen.findByText('Landing Page')).toBeInTheDocument();
   });
 
+  it('forgets everything fetched for the person who signed out', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['spools', 'workspace-1'], [{ id: 'theirs' }]);
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/inventory']}>
+          <Routes>
+            <Route path="/inventory" element={<ProfileMenu />} />
+            <Route path="/" element={<div>Landing Page</div>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open profile menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+
+    await screen.findByText('Landing Page');
+    await waitFor(() =>
+      expect(queryClient.getQueryData(['spools', 'workspace-1'])).toBeUndefined(),
+    );
+    expect(queryClient.getQueryData(['user'])).toBeUndefined();
+  });
+
   it('does not throw when signOut rejects', async () => {
     mockSignOut.mockRejectedValue(new Error('network error'));
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
