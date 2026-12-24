@@ -1,7 +1,6 @@
 import { correlationIdFor, getUserId } from 'event-utils';
-import { statusCodeFor, errorCodeFor, clientMessageFor, detailsFor } from 'domain-errors';
-import { requestError } from './response.js';
-import { signUpClaims } from './util/http.js';
+import { errorResponse, requestError, statusSummary } from 'http-response';
+import { signUpClaims } from './util/signUpClaims.js';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { logger } from './util/logger.js';
 import type { IdentityEvent, Response } from './types.js';
@@ -35,17 +34,10 @@ export const handler = (event: IdentityEvent): Promise<Response> => {
   );
 };
 
-/** "Request completed" records the status; a 5xx is an error outcome. */
-const statusSummary = (response: { statusCode?: number }) => ({
-  status: response.statusCode,
-  ...((response.statusCode ?? 200) >= 500 ? { outcome: 'error' } : {}),
-});
-
 async function route(event: IdentityEvent, correlationId: string): Promise<Response> {
   const method = event.requestContext.http.method;
   const path = event.rawPath;
   const userId = () => getUserId(event);
-
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.
@@ -86,13 +78,14 @@ async function route(event: IdentityEvent, correlationId: string): Promise<Respo
     logger.warning('No route matched', { method, path });
     return requestError(404, 'NOT_FOUND', 'Not found', correlationId);
   } catch (err) {
-    const statusCode = statusCodeFor(err, 500);
+    const response = errorResponse(err, failure, correlationId);
+    const { statusCode } = response;
     if (statusCode >= 500) {
       logger.error('Identity request failed', { method, path, error: (err as Error)?.message });
     } else {
       logger.warning('Identity request rejected', { method, path, statusCode, reason: (err as Error)?.message });
     }
-    return requestError(statusCode, errorCodeFor(err), clientMessageFor(err, failure), correlationId, detailsFor(err));
+    return response;
   }
 }
 

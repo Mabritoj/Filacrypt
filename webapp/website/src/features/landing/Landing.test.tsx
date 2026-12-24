@@ -42,6 +42,11 @@ describe('Landing', () => {
     );
   });
 
+  it('promises nothing the app does not do', () => {
+    renderWithProviders(<Landing />);
+    expect(screen.queryByText(/reorder|reminder/i)).not.toBeInTheDocument();
+  });
+
   it('shows the filament picked in the hero in the tag data', () => {
     renderWithProviders(<Landing />);
     const tagValue = () => screen.getByText('Color & finish').nextElementSibling;

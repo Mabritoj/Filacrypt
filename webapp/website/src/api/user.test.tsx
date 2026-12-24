@@ -258,7 +258,7 @@ describe('useDeleteAccount', () => {
 });
 
 describe('useDeletionImpact', () => {
-  it('fetches workspaces needing a resolution', async () => {
+  it('fetches workspaces needing a resolution, only when asked', async () => {
     server.use(
       http.get(`${import.meta.env.VITE_API_URL}/me/deletion-impact`, () =>
         HttpResponse.json({ workspaces: mockDeletionImpact }),
@@ -266,6 +266,9 @@ describe('useDeletionImpact', () => {
     );
     const { Wrapper } = createWrapperWithClient();
     const { result } = renderHook(() => useDeletionImpact(), { wrapper: Wrapper });
+    expect(result.current.fetchStatus).toBe('idle');
+
+    void result.current.refetch();
 
     await waitFor(() => expect(result.current.data).toEqual(mockDeletionImpact));
   });

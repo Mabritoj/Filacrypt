@@ -18,8 +18,8 @@ const USUAL_DIAMETER_MM = 1.75;
 export interface SpoolCardProps {
   spool: Spool;
   lowStockThresholdG: number;
-  weightUnit?: WeightUnit;
-  temperatureUnit?: TemperatureUnit;
+  weightUnit: WeightUnit;
+  temperatureUnit: TemperatureUnit;
   /** Names the material, for a section that mixes several. */
   showMaterial?: boolean;
 }
@@ -32,8 +32,8 @@ export interface SpoolCardProps {
 export function SpoolCard({
   spool,
   lowStockThresholdG,
-  weightUnit = 'g',
-  temperatureUnit = 'C',
+  weightUnit,
+  temperatureUnit,
   showMaterial = false,
 }: SpoolCardProps) {
   const isLow = spool.remainingWeightG < lowStockThresholdG;

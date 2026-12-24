@@ -1,5 +1,5 @@
 import { AccountService } from 'account-service';
-import { success, requestError } from '../response.js';
+import { success, requestError } from 'http-response';
 import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';

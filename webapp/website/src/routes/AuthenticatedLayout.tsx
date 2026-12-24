@@ -1,6 +1,8 @@
+import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import { RequireProfile } from '../components/RequireProfile';
 import { ChatWidget } from '../features/chat/ChatWidget';
+import { preloadInventoryPages } from './pages';
 
 /**
  * Layout route for every signed-in page with a profile. React Router keeps this
@@ -10,6 +12,9 @@ import { ChatWidget } from '../features/chat/ChatWidget';
  * on every navigation and drop the history.
  */
 export function AuthenticatedLayout() {
+  // Download them while the profile loads, not after it.
+  useEffect(preloadInventoryPages, []);
+
   return (
     <RequireProfile>
       <Outlet />

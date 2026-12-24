@@ -1,6 +1,6 @@
 import { MemberService } from 'member-service';
-import { success, requestError } from '../response.js';
-import { parseJsonBody } from '../util/http.js';
+import { success, requestError } from 'http-response';
+import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';

@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAddSpool } from '../../api/spools';
+import { useAddSpool, type SpoolUpdates } from '../../api/spools';
 import { useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
-import type { Spool, SpoolNfcTagStatus, Workspace } from '../../api/types';
-import { Alert } from '../../components/Alert';
+import type { Spool, Workspace } from '../../api/types';
 import { AppHeader } from '../../components/AppHeader';
 import { Breadcrumb } from '../../components/Breadcrumb';
 import { Button } from '../../components/Button';
@@ -16,11 +15,12 @@ import { Text } from '../../components/Text';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { useNfcScan, type NfcScanError, type NfcScanResult } from '../../hooks/useNfcScan';
-import type { OpenPrintTagPayload } from '../../utils/openPrintTag/types';
-import { ReviewForm, type ReviewFormValues } from './ReviewForm';
-import { payloadToReviewValues, payloadToSpoolExtras, payloadToTagStatus } from './tagToSpool';
+import { toNewSpool, type SpoolDraft } from '../spool-form/spoolForm';
+import { AddSpoolForm } from './AddSpoolForm';
+import { TagPreview } from './TagPreview';
+import { TagReader } from './TagReader';
+import { payloadToDraft, payloadToTagStatus, type ScannedTag } from './tagToSpool';
 import styles from './ScanSpool.module.css';
-import { humanizeEnum } from '../../utils/format';
 
 /**
  * There is deliberately no separate "scanning" step: the reader card arms
@@ -29,26 +29,14 @@ import { humanizeEnum } from '../../utils/format';
  */
 type Step = 'ready' | 'detected' | 'added';
 
-interface ScannedTag {
-  payload: OpenPrintTagPayload;
-  values: ReviewFormValues;
-  status: SpoolNfcTagStatus;
-}
-
-function manualEntryDefaults(workspace: Workspace | undefined): ReviewFormValues {
+/** Only what every spool needs. A guess at the rest would be saved as if someone had said so. */
+function manualDraft(workspace: Workspace): SpoolDraft {
   return {
-    brand: '',
-    materialName: '',
     materialType: 'PLA',
-    finish: 'matte',
-    colorHex: '#9a9a9a',
+    tags: [],
     netWeightG: 1000,
-    filamentDiameterMm: workspace?.defaultDiameterMm ?? 1.75,
-    emptyContainerWeightG: workspace?.defaultEmptySpoolWeightG ?? 215,
-    minNozzleTempC: 200,
-    maxNozzleTempC: 220,
-    bedTempC: 60,
-    markFull: true,
+    filamentDiameterMm: workspace.defaultDiameterMm,
+    emptyContainerWeightG: workspace.defaultEmptySpoolWeightG,
   };
 }
 
@@ -77,8 +65,7 @@ export function ScanSpool() {
   const handleScanResult = useCallback(
     (result: NfcScanResult) => {
       setScannedTag({
-        payload: result.payload,
-        values: payloadToReviewValues(result.payload, workspaceQuery.data),
+        draft: payloadToDraft(result.payload, workspaceQuery.data),
         status: payloadToTagStatus(
           result.payload,
           result.serialNumber,
@@ -120,14 +107,9 @@ export function ScanSpool() {
   const source: 'tag' | 'manual' =
     sourceOverride ?? (effectiveEntryMode === 'manual' ? 'manual' : 'tag');
 
-  const manualDefaults = useMemo(
-    () => manualEntryDefaults(workspaceQuery.data),
-    [workspaceQuery.data],
-  );
-
   // Arm the reader as soon as the card is shown, so adding a spool is "open
   // the page, hold the spool" rather than an extra tap nobody expects. The
-  // gesture from tapping "Add Spool" usually still counts, since this is a
+  // gesture from tapping "Add spool" usually still counts, since this is a
   // client-side route change rather than a fresh document.
   const { isSupported: nfcSupported, start: startNfc } = nfc;
   useEffect(() => {
@@ -193,38 +175,13 @@ export function ScanSpool() {
     reset();
   }
 
-  function handleSubmit(values: ReviewFormValues) {
-    if (!workspaceQuery.data) return;
-
-    const extras = scannedTag ? payloadToSpoolExtras(scannedTag.payload) : {};
-    const decodedTags = scannedTag?.payload.tags ?? [];
-    const consumedWeightG = scannedTag?.payload.aux.consumedWeightG ?? 0;
-
+  function handleSubmit(draft: SpoolDraft, updates: SpoolUpdates, tag: ScannedTag | null) {
     addSpool.mutate(
-      {
-        // Decoded-only fields first, so anything the user edited below wins.
-        ...extras,
-        workspaceId: workspaceQuery.data.id,
-        brand: values.brand,
-        materialType: values.materialType,
-        materialName: values.materialName,
-        // Keep every property the tag declared, with the chosen finish first.
-        tags: [values.finish, ...decodedTags.filter((tag) => tag !== values.finish)],
-        colorHex: values.colorHex,
-        netWeightG: values.netWeightG,
-        remainingWeightG: values.markFull
-          ? values.netWeightG
-          : Math.max(0, values.netWeightG - consumedWeightG),
-        emptyContainerWeightG: values.emptyContainerWeightG,
-        filamentDiameterMm: values.filamentDiameterMm,
-        minNozzleTempC: values.minNozzleTempC,
-        maxNozzleTempC: values.maxNozzleTempC,
-        minBedTempC: values.bedTempC,
-        maxBedTempC: values.bedTempC,
-        status: 'in_use',
+      toNewSpool(draft, updates, {
+        workspaceId: workspaceId ?? '',
         addedBy: userQuery.data?.id ?? '',
-        tag: scannedTag?.status,
-      },
+        tag: tag?.status,
+      }),
       {
         onSuccess: (spool) => {
           setAddedSpool(spool);
@@ -234,81 +191,57 @@ export function ScanSpool() {
     );
   }
 
+  const header = (
+    <AppHeader
+      showAddSpool={false}
+      breadcrumb={
+        <Breadcrumb items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Add spool' }]} />
+      }
+    />
+  );
+
   if (workspaceQuery.isPending) {
     return (
-      <PageShell
-        centered
-        header={
-          <AppHeader
-            showAddSpool={false}
-            breadcrumb={
-              <Breadcrumb
-                items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Add Spool' }]}
-              />
-            }
-          />
-        }
-      >
+      <PageShell centered header={header}>
         <LoadingSpool message="Loading…" />
       </PageShell>
     );
   }
 
-  return (
-    <PageShell>
-      <AppHeader
-        showAddSpool={false}
-        breadcrumb={
-          <Breadcrumb items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Add Spool' }]} />
-        }
-      />
+  if (workspaceQuery.isError) {
+    return (
+      <PageShell centered header={header}>
+        <ErrorMessage message="Something went wrong loading your workspace." />
+      </PageShell>
+    );
+  }
 
+  const tagInUse = source === 'tag' ? scannedTag : null;
+  const draft = tagInUse?.draft ?? manualDraft(workspaceQuery.data);
+
+  return (
+    <PageShell header={header}>
       <div className={styles.content}>
         {step === 'ready' && (
           <Card padding="none" className={styles.card}>
-            <div className={styles.reader}>
-              <span className={styles.pulse} />
-              <span className={`${styles.pulse} ${styles.pulseDelayed}`} />
-              <button
-                type="button"
-                className={styles.readerButton}
-                onClick={startScan}
-                title="Tap, then hold the spool to your phone"
-                aria-label="Scan a spool"
-              >
-                <NfcIcon size={52} />
-              </button>
-            </div>
-            <Text variant="h1">Scan a spool</Text>
-            <Text tone="muted" className={styles.subtitle}>
-              {nfc.isScanning
-                ? "Hold the spool to the back of your phone. We'll fill in the rest."
-                : 'Tap the reader above to start scanning, then hold your tagged spool against the back of your phone.'}
-            </Text>
-            <div className={styles.readerStatus} data-armed={nfc.isScanning}>
-              <span className={styles.readerStatusDot} />
-              {nfc.isScanning ? 'Listening for a tag' : 'Tap the reader to start'}
-            </div>
-            {scanError && (
-              <Alert tone="error" className={styles.scanError}>
-                {scanError.message}
-              </Alert>
-            )}
-            <Button variant="ghost" className={styles.manualLink} onClick={enterManually}>
-              Enter manually instead
-            </Button>
+            <TagReader
+              isScanning={nfc.isScanning}
+              error={scanError?.message}
+              onScan={startScan}
+              onEnterManually={enterManually}
+            />
           </Card>
         )}
 
         {step === 'detected' && (
           <Card padding="none" className={styles.detectedCard}>
-            {source === 'tag' && scannedTag ? (
+            {tagInUse ? (
               <div className={styles.detectedBanner}>
                 <span className={styles.detectedDot} />
                 <div className={styles.detectedText}>
-                  <div className={styles.detectedTitle}>Got it. New spool found.</div>
+                  <h1 className={styles.detectedTitle}>Got it. New spool found.</h1>
                   <div className={styles.detectedMeta}>
-                    OpenPrintTag · {scannedTag.status.standard} · UID {scannedTag.status.uid}
+                    OpenPrintTag · {tagInUse.status.standard} · UID {tagInUse.status.uid}
                   </div>
                 </div>
                 <Button variant="secondary" onClick={switchToNfc}>
@@ -317,7 +250,7 @@ export function ScanSpool() {
               </div>
             ) : (
               <div className={styles.manualBanner}>
-                <span className={styles.detectedTitle}>Manual entry</span>
+                <h1 className={styles.detectedTitle}>Manual entry</h1>
                 {nfc.isSupported && (
                   <Button variant="secondary" onClick={switchToNfc} icon={<NfcIcon size={14} />}>
                     Switch to NFC
@@ -327,42 +260,16 @@ export function ScanSpool() {
             )}
 
             <div className={styles.formWrap}>
-              {source === 'tag' && scannedTag && (
-                <div className={styles.preview}>
-                  <div
-                    className={styles.previewSwatch}
-                    // The filament color is data, so it reaches CSS as a custom property.
-                    style={{ '--swatch': scannedTag.values.colorHex } as CSSProperties}
-                  />
-                  <div>
-                    <div className={styles.previewName}>{scannedTag.values.materialName}</div>
-                    <div className={styles.previewBrand}>
-                      {scannedTag.values.brand} · {scannedTag.values.materialType}{' '}
-                      {humanizeEnum(scannedTag.values.finish)}
-                    </div>
-                  </div>
-                  <div className={styles.previewWeight}>
-                    <Text variant="label" as="div">
-                      On tag
-                    </Text>
-                    <div className={styles.previewWeightValue}>
-                      {scannedTag.values.netWeightG} g
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <Text variant="label" as="div" className={styles.reviewLabel}>
-                {source === 'tag' ? 'Straight from the tag. Look right?' : 'Spool details'}
-              </Text>
+              {tagInUse && <TagPreview draft={tagInUse.draft} />}
 
               {addSpool.isError && <ErrorMessage message={addSpool.error.message} />}
 
-              <ReviewForm
-                initialValues={source === 'tag' && scannedTag ? scannedTag.values : manualDefaults}
+              <AddSpoolForm
+                draft={draft}
+                title={tagInUse ? 'Straight from the tag. Look right?' : 'Spool details'}
                 isSubmitting={addSpool.isPending}
                 onCancel={handleCancel}
-                onSubmit={handleSubmit}
+                onSubmit={(updates) => handleSubmit(draft, updates, tagInUse)}
               />
             </div>
           </Card>

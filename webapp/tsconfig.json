@@ -28,6 +28,7 @@
       "dynamo-utils": ["layers/common/src/shared/dynamo-utils/index.ts"],
       "env-config": ["layers/common/src/shared/env-config/index.ts"],
       "event-utils": ["layers/common/src/shared/event-utils/index.ts"],
+      "http-response": ["layers/common/src/shared/http-response/index.ts"],
       "logger": ["layers/common/src/shared/logger/index.ts"],
       "workspace-auth": ["layers/common/src/shared/workspace-auth/index.ts"]
     }

@@ -6,9 +6,11 @@ import { mockSpools } from '../../api/mock/spools';
 
 const spool = mockSpools[0];
 
+const UNITS = { weightUnit: 'g', temperatureUnit: 'C' } as const;
+
 describe('SpoolCard', () => {
   it('renders the spool name, brand, and what is left', () => {
-    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
+    renderWithProviders(<SpoolCard spool={spool} {...UNITS} lowStockThresholdG={100} />);
 
     expect(screen.getByText(spool.materialName)).toBeInTheDocument();
     expect(screen.getByText(spool.brand)).toBeInTheDocument();
@@ -18,7 +20,7 @@ describe('SpoolCard', () => {
   });
 
   it('is a link to the spool, named by what it opens', () => {
-    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
+    renderWithProviders(<SpoolCard spool={spool} {...UNITS} lowStockThresholdG={100} />);
 
     const link = screen.getByRole('link', {
       name: `${spool.materialName}, ${spool.brand}, Glitter, 720 g left`,
@@ -27,28 +29,40 @@ describe('SpoolCard', () => {
   });
 
   it('shows the finish and nozzle temperature', () => {
-    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
+    renderWithProviders(<SpoolCard spool={spool} {...UNITS} lowStockThresholdG={100} />);
 
     expect(screen.getByText('Glitter')).toBeInTheDocument();
     expect(screen.getByText('205–225 °C')).toBeInTheDocument();
   });
 
   it("uses the reader's temperature unit", () => {
-    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} temperatureUnit="F" />);
+    renderWithProviders(
+      <SpoolCard spool={spool} {...UNITS} lowStockThresholdG={100} temperatureUnit="F" />,
+    );
 
     expect(screen.getByText('401–437 °F')).toBeInTheDocument();
   });
 
   it('mentions the diameter only when it is unusual', () => {
-    const { rerender } = renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} />);
+    const { rerender } = renderWithProviders(
+      <SpoolCard spool={spool} {...UNITS} lowStockThresholdG={100} />,
+    );
     expect(screen.queryByText(/ mm$/)).not.toBeInTheDocument();
 
-    rerender(<SpoolCard spool={{ ...spool, filamentDiameterMm: 2.85 }} lowStockThresholdG={100} />);
+    rerender(
+      <SpoolCard
+        spool={{ ...spool, filamentDiameterMm: 2.85 }}
+        {...UNITS}
+        lowStockThresholdG={100}
+      />,
+    );
     expect(screen.getByText('2.85 mm')).toBeInTheDocument();
   });
 
   it('names the material in a section that mixes several', () => {
-    renderWithProviders(<SpoolCard spool={spool} lowStockThresholdG={100} showMaterial />);
+    renderWithProviders(
+      <SpoolCard spool={spool} {...UNITS} lowStockThresholdG={100} showMaterial />,
+    );
 
     expect(screen.getByText(spool.materialType)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: new RegExp(spool.materialType) })).toBeInTheDocument();
@@ -56,7 +70,7 @@ describe('SpoolCard', () => {
 
   it('flags low stock with a badge and in the link name', () => {
     renderWithProviders(
-      <SpoolCard spool={{ ...spool, remainingWeightG: 50 }} lowStockThresholdG={100} />,
+      <SpoolCard spool={{ ...spool, remainingWeightG: 50 }} {...UNITS} lowStockThresholdG={100} />,
     );
 
     expect(screen.getByText('Low')).toBeInTheDocument();
@@ -65,7 +79,7 @@ describe('SpoolCard', () => {
 
   it('does not flag spools above the threshold', () => {
     renderWithProviders(
-      <SpoolCard spool={{ ...spool, remainingWeightG: 500 }} lowStockThresholdG={100} />,
+      <SpoolCard spool={{ ...spool, remainingWeightG: 500 }} {...UNITS} lowStockThresholdG={100} />,
     );
 
     expect(screen.queryByText('Low')).not.toBeInTheDocument();

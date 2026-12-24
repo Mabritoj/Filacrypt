@@ -1,16 +1,12 @@
 import { randomUUID } from 'crypto';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { httpError } from 'domain-errors';
 
 interface EventWithPathParameters {
   pathParameters?: Record<string, string | undefined>;
 }
 
-/**
- * `event.pathParameters?.[name] as string` was copy-pasted at ~19 call sites
- * across handlers/workspace/** with no validation -- a malformed or future
- * route missing this param would silently flow through as the literal
- * string "undefined" into DynamoDB keys instead of failing loudly.
- */
+/** A path parameter. Throws when it's missing, rather than let "undefined" into a DynamoDB key. */
 export function getPathParam(event: EventWithPathParameters, name: string): string {
   const value = event.pathParameters?.[name];
   if (typeof value !== 'string' || value.length === 0) {
@@ -19,16 +15,32 @@ export function getPathParam(event: EventWithPathParameters, name: string): stri
   return value;
 }
 
-/**
- * `event.requestContext.authorizer.jwt.claims.sub as string` was
- * copy-pasted across 5 identity handlers with no validation.
- */
+/** The signed-in user's ID, from the JWT authorizer's `sub` claim. */
 export function getUserId(event: APIGatewayProxyEventV2WithJWTAuthorizer): string {
   const sub = event.requestContext.authorizer.jwt.claims.sub;
   if (typeof sub !== 'string' || sub.length === 0) {
     throw new Error('Missing sub claim on authorizer JWT');
   }
   return sub;
+}
+
+/**
+ * A request body as an object; an absent body is `{}`. Malformed JSON, and
+ * JSON that isn't an object (`null`, a string, a number, an array), are a 400
+ * -- every route reads fields off the body, so anything else would crash.
+ */
+export function parseJsonBody(body: string | undefined): Record<string, unknown> {
+  if (!body) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(body);
+  } catch {
+    throw httpError(400, 'VALIDATION_ERROR', 'Request body must be valid JSON');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw httpError(400, 'VALIDATION_ERROR', 'Request body must be a JSON object');
+  }
+  return parsed as Record<string, unknown>;
 }
 
 /** Any event that may carry API Gateway's (or a Function URL's) request context. */

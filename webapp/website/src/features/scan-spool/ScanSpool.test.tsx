@@ -69,8 +69,6 @@ describe('ScanSpool', () => {
       http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () =>
         HttpResponse.json({ workspace: mockWorkspace }),
       ),
-      // useAddSpool's onSuccess calls ensureQueryData for the spools list, so a
-      // successful create refetches it unless the cache is already seeded.
       http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools`, () =>
         HttpResponse.json({ spools: mockSpools }),
       ),
@@ -118,7 +116,7 @@ describe('ScanSpool', () => {
       queryClient.setQueryData(['spools', 'ws-1'], mockSpools);
 
       fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'eSun' } });
-      fireEvent.change(screen.getByLabelText('Spool name'), { target: { value: 'Forest Green' } });
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Forest Green' } });
       fireEvent.change(screen.getByLabelText('Color hex code'), { target: { value: '#2f5d3a' } });
       fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
 
@@ -136,11 +134,35 @@ describe('ScanSpool', () => {
       await screen.findByText('Manual entry');
 
       fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'eSun' } });
-      fireEvent.change(screen.getByLabelText('Spool name'), { target: { value: 'Forest Green' } });
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Forest Green' } });
       fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
 
       await screen.findByRole('heading', { name: 'Added to inventory' });
       expect(lastPostBody?.addedBy).toBe('user-999');
+    });
+
+    it('saves only what was filled in, not guesses', async () => {
+      renderScanSpoolRaw('nfc');
+      await screen.findByText('Manual entry');
+
+      fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'eSun' } });
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Forest Green' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
+
+      await screen.findByRole('heading', { name: 'Added to inventory' });
+      expect(lastPostBody).toEqual({
+        brand: 'eSun',
+        materialName: 'Forest Green',
+        materialType: 'PLA',
+        tags: [],
+        netWeightG: 1000,
+        remainingWeightG: 1000,
+        filamentDiameterMm: mockWorkspace.defaultDiameterMm,
+        emptyContainerWeightG: mockWorkspace.defaultEmptySpoolWeightG,
+        status: 'in_use',
+        workspaceId: 'ws-1',
+        addedBy: mockUser.id,
+      });
     });
 
     it('leaves tag status unset for a manually entered spool', async () => {
@@ -148,7 +170,7 @@ describe('ScanSpool', () => {
       await screen.findByText('Manual entry');
 
       fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'eSun' } });
-      fireEvent.change(screen.getByLabelText('Spool name'), { target: { value: 'Forest Green' } });
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Forest Green' } });
       fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
 
       await screen.findByRole('heading', { name: 'Added to inventory' });
@@ -168,7 +190,7 @@ describe('ScanSpool', () => {
       );
 
       fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'eSun' } });
-      fireEvent.change(screen.getByLabelText('Spool name'), { target: { value: 'Forest Green' } });
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Forest Green' } });
       fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
 
       expect(await screen.findByText('Could not add spool')).toBeInTheDocument();
@@ -186,13 +208,13 @@ describe('ScanSpool', () => {
       await screen.findByText('Manual entry');
 
       expect(screen.getByLabelText('Diameter')).toHaveValue(2.85);
-      expect(screen.getByLabelText('Empty spool weight')).toHaveValue(240);
+      expect(screen.getByLabelText('Empty spool')).toHaveValue(240);
     });
 
-    it('renders "Add Spool" in the breadcrumb', async () => {
+    it('renders "Add spool" in the breadcrumb', async () => {
       renderScanSpoolRaw('nfc');
       await screen.findByText('Manual entry');
-      expect(screen.getByText('Add Spool')).toBeInTheDocument();
+      expect(screen.getByText('Add spool')).toBeInTheDocument();
     });
 
     it('shows the header while workspace data is still loading', async () => {
@@ -205,7 +227,7 @@ describe('ScanSpool', () => {
       renderScanSpoolRaw('nfc');
 
       expect(await screen.findByText('Filacrypt')).toBeInTheDocument();
-      expect(screen.getByText('Add Spool')).toBeInTheDocument();
+      expect(screen.getByText('Add spool')).toBeInTheDocument();
       expect(screen.getByText('Loading…')).toBeInTheDocument();
     });
   });

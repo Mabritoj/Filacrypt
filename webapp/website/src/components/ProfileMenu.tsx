@@ -1,9 +1,9 @@
-import { useNavigate } from 'react-router-dom';
-import { signOut } from 'aws-amplify/auth';
 import { useThemeStore } from '../stores/themeStore';
 import { useUpdateUserPreferences } from '../api/user';
 import { useWorkspace } from '../api/workspace';
+import { useSignOut } from '../hooks/useSignOut';
 import { useWorkspaceId } from '../hooks/useWorkspaceId';
+import { Avatar } from './Avatar';
 import { IconButton } from './IconButton';
 import { Menu, MenuGroup, MenuItem } from './Menu';
 import { SwitchIndicator } from './Switch';
@@ -16,7 +16,7 @@ export interface ProfileMenuProps {
 }
 
 export function ProfileMenu({ name = 'Maker', email = 'you@filacrypt.com' }: ProfileMenuProps) {
-  const navigate = useNavigate();
+  const signOut = useSignOut();
   const theme = useThemeStore((state) => state.theme);
   const setTheme = useThemeStore((state) => state.setTheme);
   const updatePreferences = useUpdateUserPreferences();
@@ -30,16 +30,6 @@ export function ProfileMenu({ name = 'Maker', email = 'you@filacrypt.com' }: Pro
     updatePreferences.mutate({ theme: newTheme });
   };
 
-  const handleSignOut = () => {
-    signOut()
-      .then(() => navigate('/'))
-      .catch((err: unknown) => {
-        console.error('signOut failed', err);
-      });
-  };
-
-  const initial = name.charAt(0).toUpperCase();
-
   return (
     <Menu
       label="Profile"
@@ -51,7 +41,7 @@ export function ProfileMenu({ name = 'Maker', email = 'you@filacrypt.com' }: Pro
           className={styles.avatar}
           aria-label="Open profile menu"
         >
-          {initial}
+          <Avatar name={name} />
         </button>
       )}
     >
@@ -97,7 +87,7 @@ export function ProfileMenu({ name = 'Maker', email = 'you@filacrypt.com' }: Pro
           </MenuGroup>
 
           <MenuGroup>
-            <MenuItem tone="destructive" onClick={handleSignOut}>
+            <MenuItem tone="destructive" onClick={() => void signOut()}>
               Sign out
             </MenuItem>
           </MenuGroup>

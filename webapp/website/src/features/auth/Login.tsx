@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { signIn, confirmSignIn } from 'aws-amplify/auth';
 import { CodeInput } from './CodeInput';
 import { BrandMark } from '../../components/BrandMark';
@@ -33,6 +34,7 @@ function errorMessageFor(err: unknown): string {
 export function Login() {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
@@ -88,6 +90,8 @@ export function Login() {
     try {
       const result = await confirmSignIn({ challengeResponse: fullCode });
       if (result.nextStep.signInStep === 'DONE') {
+        // An expired session leaves its data behind, and this may be someone else.
+        queryClient.clear();
         const state = location.state as LocationState | null;
         navigate(state?.from?.pathname ?? '/inventory', { replace: true });
       }

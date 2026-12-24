@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { User, UserPreferences } from './types';
-import { apiFetch, parseApiError } from './client';
+import { apiFind, apiRequest } from './client';
+import { queryKeys } from './queryKeys';
 
 export interface UserWithWorkspaces extends User {
   workspaceIds: string[];
@@ -14,40 +15,43 @@ export interface DeletionImpactWorkspace {
 
 export type WorkspaceResolution = { action: 'reassign'; newOwnerId: string } | { action: 'delete' };
 
-async function fetchDeletionImpact(): Promise<DeletionImpactWorkspace[]> {
-  const response = await apiFetch('/me/deletion-impact');
-  if (!response.ok)
-    throw await parseApiError(
-      response,
-      `Failed to check account deletion impact: ${response.status}`,
-    );
-  const { workspaces } = await response.json();
-  return workspaces;
-}
-
+/**
+ * The shared workspaces someone has to decide about before deleting their
+ * account. It's only looked up when asked for, with `refetch`: it reads every
+ * workspace they're in, and has to be right at that moment.
+ */
 export function useDeletionImpact() {
   return useQuery({
-    queryKey: ['deletionImpact'],
-    queryFn: fetchDeletionImpact,
+    queryKey: queryKeys.deletionImpact,
+    queryFn: async () => {
+      const { workspaces } = await apiRequest<{ workspaces: DeletionImpactWorkspace[] }>(
+        '/me/deletion-impact',
+        'check account deletion impact',
+      );
+      return workspaces;
+    },
+    enabled: false,
   });
 }
 
-async function fetchUser(): Promise<UserWithWorkspaces | null> {
-  const response = await apiFetch('/me');
-  if (response.status === 404) {
-    return null;
-  }
-  if (!response.ok) {
-    throw await parseApiError(response, `Failed to fetch user: ${response.status}`);
-  }
-  const { user, workspaceIds } = await response.json();
-  return { ...user, workspaceIds };
+interface UserResponse {
+  user: User;
+  workspaceIds: string[];
 }
 
+const toUser = ({ user, workspaceIds }: UserResponse): UserWithWorkspaces => ({
+  ...user,
+  workspaceIds,
+});
+
+/** The signed-in user, or `null` until they've set up a profile. */
 export function useUser() {
   return useQuery({
-    queryKey: ['user'],
-    queryFn: fetchUser,
+    queryKey: queryKeys.user,
+    queryFn: async () => {
+      const found = await apiFind<UserResponse>('/me', 'fetch user');
+      return found && toUser(found);
+    },
     staleTime: Infinity,
   });
 }
@@ -75,18 +79,15 @@ export interface SetupProfileInput {
 export function useSetupProfile() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: SetupProfileInput): Promise<UserWithWorkspaces> => {
-      const response = await apiFetch('/user/setup', {
-        method: 'POST',
-        body: JSON.stringify(input),
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to set up profile: ${response.status}`);
-      const { user, workspaceIds } = await response.json();
-      return { ...user, workspaceIds };
-    },
+    mutationFn: async (input: SetupProfileInput) =>
+      toUser(
+        await apiRequest<UserResponse>('/user/setup', 'set up profile', {
+          method: 'POST',
+          body: input,
+        }),
+      ),
     onSuccess: (user) => {
-      queryClient.setQueryData(['user'], user);
+      queryClient.setQueryData(queryKeys.user, user);
     },
   });
 }
@@ -94,18 +95,15 @@ export function useSetupProfile() {
 export function useUpdateUserPreferences() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (preferences: Partial<UserPreferences>): Promise<User> => {
-      const response = await apiFetch('/me', {
+    mutationFn: async (preferences: Partial<UserPreferences>) => {
+      const { user } = await apiRequest<{ user: User }>('/me', 'update preferences', {
         method: 'PATCH',
-        body: JSON.stringify({ preferences }),
+        body: { preferences },
       });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to update preferences: ${response.status}`);
-      const { user } = await response.json();
       return user;
     },
     onSuccess: (user) => {
-      queryClient.setQueryData(['user'], (current: UserWithWorkspaces | null | undefined) =>
+      queryClient.setQueryData<UserWithWorkspaces | null>(queryKeys.user, (current) =>
         current ? { ...current, ...user } : current,
       );
     },
@@ -114,15 +112,7 @@ export function useUpdateUserPreferences() {
 
 export function useDeleteAccount() {
   return useMutation({
-    mutationFn: async (input: {
-      workspaceResolutions: Record<string, WorkspaceResolution>;
-    }): Promise<void> => {
-      const response = await apiFetch('/me', {
-        method: 'DELETE',
-        body: JSON.stringify({ workspaceResolutions: input.workspaceResolutions }),
-      });
-      if (!response.ok)
-        throw await parseApiError(response, `Failed to delete account: ${response.status}`);
-    },
+    mutationFn: (input: { workspaceResolutions: Record<string, WorkspaceResolution> }) =>
+      apiRequest('/me', 'delete account', { method: 'DELETE', body: input }),
   });
 }

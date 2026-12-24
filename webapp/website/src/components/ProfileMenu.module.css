@@ -1,16 +1,9 @@
 .avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: none;
   padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
   cursor: pointer;
-  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-deep));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font: 700 var(--text-md) var(--font-sans);
-  color: var(--color-brand-ink);
 }
 
 .panel {

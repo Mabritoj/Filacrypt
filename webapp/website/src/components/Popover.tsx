@@ -63,6 +63,7 @@ export function Popover({
   useLayoutEffect(() => {
     if (!open) return;
     const panel = panelRef.current;
+    const trigger = triggerRef.current;
     return () => {
       // If focus was inside the panel when it closed, it's now on <body>
       // (or still on a detached node) -- hand it back to the trigger rather
@@ -71,7 +72,7 @@ export function Popover({
       // focuses it after this runs.
       const active = document.activeElement;
       if (!active || active === document.body || panel?.contains(active)) {
-        triggerRef.current?.focus();
+        trigger?.focus();
       }
     };
   }, [open]);

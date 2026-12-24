@@ -1,5 +1,5 @@
 import type { Spool } from '../../api/types';
-import type { SpoolField } from './spoolForm';
+import type { SpoolField } from '../spool-form/spoolForm';
 
 /** Facts worth filling in, and what the button to do it says. */
 export const WORTH_ADDING: [field: SpoolField & keyof Spool, label: string][] = [

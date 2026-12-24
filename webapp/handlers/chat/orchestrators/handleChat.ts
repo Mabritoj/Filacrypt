@@ -1,8 +1,9 @@
-import { AssistantService, type ModelMessage } from 'assistant-service';
+import { AssistantService } from 'assistant-service';
 import { MemberService } from 'member-service';
 import { SpoolService, type SpoolFilters } from 'spool-service';
 import { WorkspaceService, WORKSPACE_DEFAULTS } from 'workspace-service';
-import { MAX_HISTORY_MESSAGES, MAX_TOOL_ITERATIONS, TOOL_DEFINITIONS } from '../util/tools.js';
+import { toModelHistory } from '../util/history.js';
+import { MAX_TOOL_ITERATIONS, TOOL_DEFINITIONS } from '../util/tools.js';
 import type { NdjsonWriter } from '../util/stream.js';
 import { logger } from '../util/logger.js';
 import type { ChatMessage } from '../types.js';
@@ -35,7 +36,7 @@ export const handleChat = traceAsync(logger, 'orchestrator', 'handleChat', async
 ): Promise<void> => {
   await memberService.assertFilamentPermission(userId, workspaceId, 'read');
 
-  const messages: ModelMessage[] = history.slice(-MAX_HISTORY_MESSAGES);
+  const messages = toModelHistory(history);
   // What every summary line records. Never the messages or the model's text:
   // they're the user's private conversation, and large.
   const call = { workspaceId, userId, historyMessages: history.length };

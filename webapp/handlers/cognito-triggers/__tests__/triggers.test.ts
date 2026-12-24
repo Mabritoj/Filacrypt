@@ -5,7 +5,7 @@ import { handler } from '../index.js';
 import { logger } from '../util/logger.js';
 import * as email from '../util/signInCodeEmail.js';
 
-/** The email as it was before IRB-3, for the placeholder `{####}`. */
+/** The whole email, for the placeholder `{####}`. */
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'sign-in-code-email.fixture.html'), 'utf8');
 
 function triggerEvent(triggerSource: string, codeParameter = '{####}'): CustomMessageTriggerEvent {
@@ -45,11 +45,14 @@ describe('CustomMessage_Authentication (the sign-in code)', () => {
     expect(result.response.emailMessage!.match(/\{####\}/g)).toHaveLength(1);
   });
 
-  test('includes the brand colours', async () => {
+  test("uses only the site's light colours", async () => {
+    const tokens = fs.readFileSync(path.join(__dirname, '../../../website/src/styles/tokens.css'), 'utf8');
+    const light = /^\[data-theme='light'\] \{(.*?)^\}/ms.exec(tokens)![1];
     const result = await handler(triggerEvent('CustomMessage_Authentication'));
 
-    expect(result.response.emailMessage).toContain('#b06a37');
-    expect(result.response.emailMessage).toContain('#efe7dd');
+    const colours = [...new Set(result.response.emailMessage!.match(/#[0-9a-f]{6}/g))];
+    expect(colours.length).toBeGreaterThan(3);
+    expect(colours.filter((colour) => !light.includes(colour))).toEqual([]);
   });
 
   test('leaves the SMS text to Cognito', async () => {
