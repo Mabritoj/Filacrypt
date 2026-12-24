@@ -1,37 +1,7 @@
-import type { NewSpool } from '../../api/spools';
-import type { MaterialTag, SpoolNfcTagStatus, Workspace } from '../../api/types';
+import type { SpoolNfcTagStatus, Workspace } from '../../api/types';
 import type { OpenPrintTagPayload } from '../../utils/openPrintTag/types';
-import type { ReviewFormValues } from './ReviewForm';
-
-/**
- * Finishes worth showing in the form's single "finish" select, most
- * visually-defining first. A tag carries a whole array of properties, but the
- * form only has one slot, so pick the one a person would actually call the
- * spool's finish rather than whichever happened to be encoded first.
- */
-const DISPLAY_TAG_PRIORITY: MaterialTag[] = [
-  'glitter',
-  'silk',
-  'matte',
-  'iridescent',
-  'pearlescent',
-  'translucent',
-  'transparent',
-  'glow_in_the_dark',
-  'neon',
-  'gradual_color_change',
-  'temperature_color_change',
-  'illuminescent_color_change',
-  'coextruded',
-  'without_pigments',
-];
-
-const FALLBACK_FINISH: MaterialTag = 'matte';
-
-export function pickDisplayTag(tags: MaterialTag[]): MaterialTag {
-  const preferred = DISPLAY_TAG_PRIORITY.find((candidate) => tags.includes(candidate));
-  return preferred ?? tags[0] ?? FALLBACK_FINISH;
-}
+import { finishFirst } from '../spool-form/finish';
+import type { SpoolDraft } from '../spool-form/spoolForm';
 
 /**
  * Chrome reports ISO 15693 serial numbers least-significant-byte first, so a
@@ -63,60 +33,53 @@ export function inferTagStandard(normalisedUid: string): string {
   return 'NFC';
 }
 
-export function payloadToReviewValues(
+/**
+ * What a tag says about its spool, to review before adding it. Most of it has
+ * no field in the form but is kept all the same: `instanceUuid`, for one, is
+ * what will later match a rescanned spool to its inventory record. What the
+ * tag leaves out stays out, except the facts every spool needs.
+ */
+export function payloadToDraft(
   payload: OpenPrintTagPayload,
   workspace: Workspace | undefined,
-): ReviewFormValues {
+): SpoolDraft {
   // Prefer the measured weight over the advertised one: a tag that reports
   // both is telling us the spool really weighs the actual figure.
   const netWeightG = payload.actualNetWeightG ?? payload.nominalNetWeightG ?? 1000;
+  const { consumedWeightG } = payload.aux;
 
   return {
-    brand: payload.brandName ?? '',
-    materialName: payload.materialName ?? '',
+    brand: payload.brandName,
+    materialName: payload.materialName,
     materialType: payload.materialType ?? 'PLA',
-    finish: pickDisplayTag(payload.tags),
-    colorHex: payload.primaryColorHex ?? '#9a9a9a',
+    tags: finishFirst(payload.tags),
+    colorHex: payload.primaryColorHex,
     netWeightG,
+    actualNetWeightG: payload.actualNetWeightG,
+    // Left out for a full spool.
+    ...(consumedWeightG !== undefined && {
+      remainingWeightG: Math.max(0, netWeightG - consumedWeightG),
+    }),
+    emptyContainerWeightG: payload.emptyContainerWeightG ?? workspace?.defaultEmptySpoolWeightG,
     filamentDiameterMm: payload.filamentDiameterMm,
-    emptyContainerWeightG:
-      payload.emptyContainerWeightG ?? workspace?.defaultEmptySpoolWeightG ?? 215,
-    minNozzleTempC: payload.minNozzleTempC ?? 200,
-    maxNozzleTempC: payload.maxNozzleTempC ?? 220,
-    bedTempC: payload.minBedTempC ?? 60,
-    markFull: payload.aux.consumedWeightG === undefined,
+    densityGCm3: payload.densityGCm3,
+    totalLengthMm: payload.nominalFullLengthMm,
+    minNozzleTempC: payload.minNozzleTempC,
+    maxNozzleTempC: payload.maxNozzleTempC,
+    preheatTempC: payload.preheatTempC,
+    minBedTempC: payload.minBedTempC,
+    maxBedTempC: payload.maxBedTempC,
+    minChamberTempC: payload.minChamberTempC,
+    maxChamberTempC: payload.maxChamberTempC,
+    idealChamberTempC: payload.idealChamberTempC,
+    instanceUuid: payload.instanceUuid,
+    packageUuid: payload.packageUuid,
+    materialUuid: payload.materialUuid,
+    brandUuid: payload.brandUuid,
+    gtin: payload.gtin,
+    serial: payload.brandSpecificInstanceId,
+    manufacturedAt: payload.manufacturedAt,
   };
-}
-
-/**
- * Everything the review form has no field for. `Spool` already models these --
- * they exist precisely because of OpenPrintTag -- so dropping them on import
- * would throw away real provenance. Keeping `instanceUuid` in particular is
- * what will later let a rescanned spool be matched to its inventory record.
- *
- * Only defined values are emitted, so this can be spread over a NewSpool
- * without punching `undefined` holes in it.
- */
-export function payloadToSpoolExtras(payload: OpenPrintTagPayload): Partial<NewSpool> {
-  const extras: Partial<NewSpool> = {};
-
-  if (payload.actualNetWeightG !== undefined) extras.actualNetWeightG = payload.actualNetWeightG;
-  if (payload.densityGCm3 !== undefined) extras.densityGCm3 = payload.densityGCm3;
-  if (payload.nominalFullLengthMm !== undefined) extras.totalLengthMm = payload.nominalFullLengthMm;
-  if (payload.preheatTempC !== undefined) extras.preheatTempC = payload.preheatTempC;
-  if (payload.minChamberTempC !== undefined) extras.minChamberTempC = payload.minChamberTempC;
-  if (payload.maxChamberTempC !== undefined) extras.maxChamberTempC = payload.maxChamberTempC;
-  if (payload.idealChamberTempC !== undefined) extras.idealChamberTempC = payload.idealChamberTempC;
-  if (payload.instanceUuid !== undefined) extras.instanceUuid = payload.instanceUuid;
-  if (payload.packageUuid !== undefined) extras.packageUuid = payload.packageUuid;
-  if (payload.materialUuid !== undefined) extras.materialUuid = payload.materialUuid;
-  if (payload.brandUuid !== undefined) extras.brandUuid = payload.brandUuid;
-  if (payload.gtin !== undefined) extras.gtin = payload.gtin;
-  if (payload.brandSpecificInstanceId !== undefined)
-    extras.serial = payload.brandSpecificInstanceId;
-  if (payload.manufacturedAt !== undefined) extras.manufacturedAt = payload.manufacturedAt;
-
-  return extras;
 }
 
 export function payloadToTagStatus(
@@ -140,34 +103,6 @@ export function payloadToTagStatus(
 
 /** A tag that has been read, ready to review. */
 export interface ScannedTag {
-  payload: OpenPrintTagPayload;
-  values: ReviewFormValues;
+  draft: SpoolDraft;
   status: SpoolNfcTagStatus;
-}
-
-/** The spool to add, from the reviewed form and the tag it came from, if any. */
-export function toNewSpool(
-  values: ReviewFormValues,
-  tag: ScannedTag | null,
-  { workspaceId, addedBy }: { workspaceId: string; addedBy: string },
-): NewSpool {
-  const { finish, bedTempC, markFull, ...fields } = values;
-  const consumedWeightG = tag?.payload.aux.consumedWeightG ?? 0;
-
-  return {
-    // Decoded-only fields first, so anything the user edited wins.
-    ...(tag ? payloadToSpoolExtras(tag.payload) : {}),
-    ...fields,
-    workspaceId,
-    // Keep every property the tag declared, with the chosen finish first.
-    tags: [finish, ...(tag?.payload.tags ?? []).filter((declared) => declared !== finish)],
-    remainingWeightG: markFull
-      ? values.netWeightG
-      : Math.max(0, values.netWeightG - consumedWeightG),
-    minBedTempC: bedTempC,
-    maxBedTempC: bedTempC,
-    status: 'in_use',
-    addedBy,
-    tag: tag?.status,
-  };
 }

@@ -2,7 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
 import type { Spool, UserPreferences } from '../../api/types';
-import { toFormValues, toSpoolUpdates, validateSpoolForm, type SpoolFormValues } from './spoolForm';
+import {
+  toFormValues,
+  toNewSpool,
+  toSpoolUpdates,
+  validateSpoolForm,
+  type SpoolDraft,
+  type SpoolFormValues,
+} from './spoolForm';
 
 const spool: Spool = mockSpools[0];
 const metric: UserPreferences = {
@@ -18,7 +25,7 @@ function updatesFor(edits: Partial<SpoolFormValues>, preferences = metric, from 
   return toSpoolUpdates(initial, { ...initial, ...edits }, from, preferences);
 }
 const errorsFor = (edits: Partial<SpoolFormValues>) =>
-  validateSpoolForm({ ...toFormValues(spool, metric), ...edits }, spool, metric);
+  validateSpoolForm({ ...toFormValues(spool, metric), ...edits }, metric);
 
 describe('toFormValues', () => {
   it('shows money, length and time in the units people use', () => {
@@ -92,5 +99,34 @@ describe('validateSpoolForm', () => {
     ['maxNozzleTempC', { minNozzleTempC: '230', maxNozzleTempC: '220' }],
   ])('points at %s', (field, edits) => {
     expect(Object.keys(errorsFor(edits))).toEqual([field]);
+  });
+});
+
+describe('toNewSpool', () => {
+  const draft: SpoolDraft = {
+    materialType: 'PC',
+    tags: ['contains_carbon_fiber'],
+    netWeightG: 868,
+    filamentDiameterMm: 1.75,
+    minNozzleTempC: 275,
+    maxNozzleTempC: undefined,
+    serial: 'bf26593917',
+  };
+  const context = { workspaceId: 'ws-1', addedBy: 'user-1', tag: undefined };
+
+  it('keeps what the form never showed, and leaves out what is not known', () => {
+    expect(
+      toNewSpool(draft, { brand: 'Prusament', minNozzleTempC: null, netWeightG: 800 }, context),
+    ).toEqual({
+      brand: 'Prusament',
+      materialType: 'PC',
+      tags: ['contains_carbon_fiber'],
+      netWeightG: 800,
+      filamentDiameterMm: 1.75,
+      serial: 'bf26593917',
+      status: 'in_use',
+      workspaceId: 'ws-1',
+      addedBy: 'user-1',
+    });
   });
 });

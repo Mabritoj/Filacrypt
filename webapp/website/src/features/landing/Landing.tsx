@@ -33,7 +33,7 @@ const steps: Step[] = [
   {
     n: '2',
     title: 'Track what’s left',
-    body: 'Weight, length and percentage stay current as you print. No manual math.',
+    body: 'Update the weight after a print, and length and percentage follow.',
   },
   {
     n: '3',

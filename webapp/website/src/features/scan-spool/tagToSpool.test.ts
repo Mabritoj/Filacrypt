@@ -10,10 +10,8 @@ import type { Workspace } from '../../api/types';
 import {
   inferTagStandard,
   normaliseSerialNumber,
-  payloadToReviewValues,
-  payloadToSpoolExtras,
+  payloadToDraft,
   payloadToTagStatus,
-  pickDisplayTag,
 } from './tagToSpool';
 
 function realPayload(): OpenPrintTagPayload {
@@ -71,76 +69,48 @@ describe('inferTagStandard', () => {
   });
 });
 
-describe('pickDisplayTag', () => {
-  it('prefers the visually-defining finish over encoding order', () => {
-    // A real tag lists tags in its own order; "glitter" is what a person
-    // would call the finish, not "abrasive".
-    expect(pickDisplayTag(['contains_carbon_fiber', 'abrasive', 'glitter'])).toBe('glitter');
-  });
-
-  it('falls back to the first tag when none are finishes', () => {
-    expect(pickDisplayTag(['abrasive', 'blend'])).toBe('abrasive');
-  });
-
-  it('falls back to matte when the tag carries no tags at all', () => {
-    expect(pickDisplayTag([])).toBe('matte');
-  });
-});
-
-describe('payloadToReviewValues', () => {
-  it('maps a real Prusament tag into the review form', () => {
-    const values = payloadToReviewValues(realPayload(), workspace);
-    expect(values.brand).toBe('Prusament');
-    expect(values.materialName).toBe('PC Blend Carbon Fiber Black');
-    expect(values.materialType).toBe('PC');
-    expect(values.colorHex).toBe('#262727');
-    expect(values.emptyContainerWeightG).toBe(277);
-    expect(values.minNozzleTempC).toBe(275);
-    expect(values.maxNozzleTempC).toBe(295);
-    expect(values.bedTempC).toBe(100);
-    expect(values.filamentDiameterMm).toBe(1.75);
-  });
-
-  it('prefers the actual net weight over the advertised nominal weight', () => {
-    // The real tag reports nominal 800 g but actual 868 g.
-    expect(payloadToReviewValues(realPayload(), workspace).netWeightG).toBe(868);
+describe('payloadToDraft', () => {
+  it('maps a real Prusament tag, including what the form has no field for', () => {
+    expect(payloadToDraft(realPayload(), workspace)).toMatchObject({
+      brand: 'Prusament',
+      materialName: 'PC Blend Carbon Fiber Black',
+      materialType: 'PC',
+      colorHex: '#262727',
+      emptyContainerWeightG: 277,
+      minNozzleTempC: 275,
+      maxNozzleTempC: 295,
+      minBedTempC: 100,
+      filamentDiameterMm: 1.75,
+      // The tag advertises 800 g but measured 868 g.
+      netWeightG: 868,
+      actualNetWeightG: 868,
+      densityGCm3: 1.22,
+      serial: 'bf26593917',
+    });
   });
 
   it('falls back to nominal weight when no actual weight is present', () => {
-    const values = payloadToReviewValues({ ...emptyPayload, nominalNetWeightG: 750 }, workspace);
-    expect(values.netWeightG).toBe(750);
+    const draft = payloadToDraft({ ...emptyPayload, nominalNetWeightG: 750 }, workspace);
+    expect(draft.netWeightG).toBe(750);
   });
 
-  it('falls back to workspace defaults for fields the tag omits', () => {
-    const values = payloadToReviewValues(emptyPayload, workspace);
-    expect(values.emptyContainerWeightG).toBe(215);
-    expect(values.materialType).toBe('PLA');
-    expect(values.brand).toBe('');
+  it("makes nothing up for what the tag omits, beyond the workspace's own defaults", () => {
+    const draft = payloadToDraft(emptyPayload, workspace);
+    expect(Object.fromEntries(Object.entries(draft).filter(([, v]) => v !== undefined))).toEqual({
+      materialType: 'PLA',
+      tags: [],
+      netWeightG: 1000,
+      filamentDiameterMm: 1.75,
+      emptyContainerWeightG: 215,
+    });
   });
 
-  it('marks the spool full only when the tag reports no consumed weight', () => {
-    expect(payloadToReviewValues(emptyPayload, workspace).markFull).toBe(true);
-    expect(
-      payloadToReviewValues({ ...emptyPayload, aux: { consumedWeightG: 120 } }, workspace).markFull,
-    ).toBe(false);
-  });
-});
-
-describe('payloadToSpoolExtras', () => {
-  it('carries through the fields the review form has no slot for', () => {
-    const extras = payloadToSpoolExtras(realPayload());
-    expect(extras.densityGCm3).toBe(1.22);
-    expect(extras.actualNetWeightG).toBe(868);
-    expect(extras.totalLengthMm).toBe(271554);
-    expect(extras.gtin).toBeDefined();
-    expect(extras.serial).toBe('bf26593917');
-    expect(extras.manufacturedAt).toMatch(/^2025-/);
-  });
-
-  it('emits no undefined-valued keys, so it is safe to spread', () => {
-    const extras = payloadToSpoolExtras(emptyPayload);
-    expect(Object.values(extras).every((value) => value !== undefined)).toBe(true);
-    expect(Object.keys(extras)).toHaveLength(0);
+  it('says what is left only when the tag reports some was used', () => {
+    const used = (consumedWeightG: number) =>
+      payloadToDraft({ ...emptyPayload, aux: { consumedWeightG } }, workspace).remainingWeightG;
+    expect(payloadToDraft(emptyPayload, workspace).remainingWeightG).toBeUndefined();
+    expect(used(120)).toBe(880);
+    expect(used(1200)).toBe(0);
   });
 });
 

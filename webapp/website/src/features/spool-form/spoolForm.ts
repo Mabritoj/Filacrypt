@@ -1,7 +1,8 @@
-import type { SpoolUpdates } from '../../api/spools';
+import type { NewSpool, SpoolUpdates } from '../../api/spools';
 import type { MaterialTag, Spool, SpoolStatus, UserPreferences } from '../../api/types';
+import { withFinish } from './finish';
 
-/** The facts the edit panel can change. The finish is the spool's first tag. */
+/** The facts a form can ask for. The finish is the spool's first tag. */
 export type SpoolField =
   | 'brand'
   | 'materialName'
@@ -24,6 +25,7 @@ export type SpoolField =
   | 'dryingTempC'
   | 'dryingTimeMin'
   | 'netWeightG'
+  | 'remainingWeightG'
   | 'emptyContainerWeightG'
   | 'totalLengthMm'
   | 'densityGCm3'
@@ -31,6 +33,10 @@ export type SpoolField =
   | 'serial'
   | 'manufacturedAt'
   | 'materialUuid';
+
+/** A spool that may still be missing facts: one being added, or a whole one. */
+export type SpoolDraft = Partial<Spool> &
+  Pick<Spool, 'materialType' | 'tags' | 'netWeightG' | 'filamentDiameterMm'>;
 
 /** What's in each input, as typed: in the units people use, not the ones stored. */
 export type SpoolFormValues = Record<SpoolField, string>;
@@ -59,6 +65,7 @@ type NumberField = Extract<
   | 'purchasePriceCents'
   | 'dryingTimeMin'
   | 'netWeightG'
+  | 'remainingWeightG'
   | 'emptyContainerWeightG'
   | 'totalLengthMm'
   | 'densityGCm3'
@@ -73,6 +80,7 @@ const REQUIRED_FIELDS: readonly SpoolField[] = [
   'materialName',
   'filamentDiameterMm',
   'netWeightG',
+  'remainingWeightG',
 ];
 
 const FEET_PER_METER = 3.28084;
@@ -103,6 +111,7 @@ export function numberUnits(preferences: UserPreferences): Record<NumberField, U
     purchasePriceCents: scaled(preferences.currency, 1 / 100),
     dryingTimeMin: scaled('hours', 1 / 60),
     netWeightG: plain('g'),
+    remainingWeightG: plain('g'),
     emptyContainerWeightG: plain('g'),
     totalLengthMm:
       preferences.lengthUnit === 'ft' ? scaled('ft', FEET_PER_METER / 1000) : scaled('m', 1 / 1000),
@@ -110,7 +119,7 @@ export function numberUnits(preferences: UserPreferences): Record<NumberField, U
   };
 }
 
-export function toFormValues(spool: Spool, preferences: UserPreferences): SpoolFormValues {
+export function toFormValues(spool: SpoolDraft, preferences: UserPreferences): SpoolFormValues {
   const text = (value: string | undefined) => value ?? '';
   const date = (iso: string | undefined) => iso?.slice(0, 10) ?? '';
   const numbers = Object.fromEntries(
@@ -122,12 +131,12 @@ export function toFormValues(spool: Spool, preferences: UserPreferences): SpoolF
 
   return {
     ...numbers,
-    brand: spool.brand,
-    materialName: spool.materialName,
+    brand: text(spool.brand),
+    materialName: text(spool.materialName),
     materialType: spool.materialType,
     finish: spool.tags[0] ?? '',
     colorHex: text(spool.colorHex),
-    status: spool.status,
+    status: text(spool.status),
     storageLocation: text(spool.storageLocation),
     openedAt: date(spool.openedAt),
     vendor: text(spool.vendor),
@@ -142,7 +151,6 @@ export function toFormValues(spool: Spool, preferences: UserPreferences): SpoolF
 /** What's wrong with the values, by field. Empty when they can be saved. */
 export function validateSpoolForm(
   values: SpoolFormValues,
-  spool: Spool,
   preferences: UserPreferences,
 ): SpoolFormErrors {
   const errors: SpoolFormErrors = {};
@@ -162,9 +170,9 @@ export function validateSpoolForm(
     errors.colorHex = 'Use a code like #cf9161.';
   }
 
-  const full = number('netWeightG');
-  if (!errors.netWeightG && full !== undefined && full < spool.remainingWeightG) {
-    errors.netWeightG = `There are still ${Math.round(spool.remainingWeightG)} g left on it.`;
+  const [full, left] = [number('netWeightG'), number('remainingWeightG')];
+  if (!errors.netWeightG && full !== undefined && left !== undefined && full < left) {
+    errors.netWeightG = `There are still ${Math.round(left)} g left on it.`;
   }
   const [from, to] = [number('minNozzleTempC'), number('maxNozzleTempC')];
   if (from !== undefined && to !== undefined && from > to) {
@@ -181,7 +189,7 @@ export function validateSpoolForm(
 export function toSpoolUpdates(
   initial: SpoolFormValues,
   values: SpoolFormValues,
-  spool: Spool,
+  spool: SpoolDraft,
   preferences: UserPreferences,
 ): SpoolUpdates {
   const units = numberUnits(preferences);
@@ -191,9 +199,7 @@ export function toSpoolUpdates(
     const value = values[field].trim();
     if (value === initial[field]) continue;
     if (field === 'finish') {
-      // The finish is the first of the spool's tags; the others stay.
-      const rest = spool.tags.slice(1).filter((tag) => tag !== value);
-      updates.tags = value === '' ? rest : [value as MaterialTag, ...rest];
+      updates.tags = withFinish(spool.tags, value as MaterialTag | '');
     } else if (value === '') {
       updates[field] = null;
     } else if (field in units) {
@@ -205,6 +211,19 @@ export function toSpoolUpdates(
     }
   }
   return updates as SpoolUpdates;
+}
+
+/** The spool to add: what was known about it, with what the form changed on top. */
+export function toNewSpool(
+  draft: SpoolDraft,
+  updates: SpoolUpdates,
+  { workspaceId, addedBy, tag }: Pick<NewSpool, 'workspaceId' | 'addedBy' | 'tag'>,
+): NewSpool {
+  const facts = { status: 'in_use', ...draft, ...updates, workspaceId, addedBy, tag };
+  // On a new spool, a fact that was emptied is one that isn't known.
+  const known = Object.entries(facts).filter(([, value]) => value !== null && value !== undefined);
+  // The form insists on everything a spool can't do without.
+  return Object.fromEntries(known) as unknown as NewSpool;
 }
 
 export function isNumberField(field: SpoolField, units: object): field is NumberField {
