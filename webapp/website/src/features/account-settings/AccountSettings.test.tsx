@@ -144,9 +144,41 @@ describe('AccountSettings', () => {
       ),
     );
 
+    fireEvent.click(screen.getByRole('radio', { name: 'Kilograms' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
 
     expect(await screen.findByText('Could not save preferences')).toBeInTheDocument();
+    // Still there to try again.
+    expect(screen.getByRole('radio', { name: 'Kilograms' })).toBeChecked();
+  });
+
+  it('saves only what was edited, so a theme changed from the menu stays changed', async () => {
+    renderAccountSettings();
+    await screen.findByText(mockUser.name);
+    const saved: unknown[] = [];
+    server.use(
+      http.patch(`${import.meta.env.VITE_API_URL}/me`, async ({ request }) => {
+        saved.push(await request.json());
+        return HttpResponse.json({ user: mockUser });
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Kilograms' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await screen.findByRole('button', { name: 'Saved' });
+    expect(saved).toEqual([{ preferences: { weightUnit: 'kg' } }]);
+  });
+
+  it('keeps unsaved edits while looking at the Members tab', async () => {
+    renderAccountSettings();
+    await screen.findByText(mockUser.name);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Kilograms' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Members' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+
+    expect(screen.getByRole('radio', { name: 'Kilograms' })).toBeChecked();
   });
 
   it('shows an error message if account deletion fails', async () => {
@@ -163,7 +195,7 @@ describe('AccountSettings', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
-    fireEvent.change(screen.getByLabelText('Confirm email address'), {
+    fireEvent.change(await screen.findByLabelText('Confirm email address'), {
       target: { value: mockUser.email },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
@@ -178,7 +210,7 @@ describe('AccountSettings', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
 
-      const dialog = screen.getByRole('dialog');
+      const dialog = await screen.findByRole('dialog');
       const confirmInput = within(dialog).getByRole('textbox', { name: /confirm/i });
       const confirmDeleteButton = within(dialog).getByRole('button', { name: 'Delete' });
 
@@ -203,7 +235,7 @@ describe('AccountSettings', () => {
       await screen.findByText(mockUser.name);
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
-      const dialog = screen.getByRole('dialog');
+      const dialog = await screen.findByRole('dialog');
       fireEvent.change(within(dialog).getByRole('textbox', { name: /confirm/i }), {
         target: { value: mockUser.email },
       });
@@ -218,11 +250,29 @@ describe('AccountSettings', () => {
       await screen.findByText(mockUser.name);
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
-      const dialog = screen.getByRole('dialog');
+      const dialog = await screen.findByRole('dialog');
       expect(dialog).toBeInTheDocument();
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it("doesn't go on when the workspaces can't be checked", async () => {
+      renderAccountSettings();
+      await screen.findByText(mockUser.name);
+      server.use(
+        http.get(`${import.meta.env.VITE_API_URL}/me/deletion-impact`, () =>
+          HttpResponse.json(
+            { error: { code: 'INTERNAL_ERROR', message: 'Could not check your workspaces' } },
+            { status: 500 },
+          ),
+        ),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete account' }));
+
+      expect(await screen.findByText('Could not check your workspaces')).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 

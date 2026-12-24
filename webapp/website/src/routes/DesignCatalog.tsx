@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Alert } from '../components/Alert';
+import { Avatar } from '../components/Avatar';
 import { Badge } from '../components/Badge';
 import { BrandMark } from '../components/BrandMark';
 import { Button } from '../components/Button';
@@ -8,6 +9,7 @@ import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
 import { Disclosure } from '../components/Disclosure';
 import { ColorInput } from '../components/ColorInput';
+import { ColorSwatch } from '../components/ColorSwatch';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field } from '../components/Field';
 import { IconButton } from '../components/IconButton';
@@ -31,6 +33,7 @@ import { Modal } from '../components/Modal';
 import { NumberInput } from '../components/NumberInput';
 import { Popover } from '../components/Popover';
 import { ProgressBar } from '../components/ProgressBar';
+import { Radio } from '../components/Radio';
 import { SearchInput } from '../components/SearchInput';
 import { SegmentedControl } from '../components/SegmentedControl';
 import { Select } from '../components/Select';
@@ -60,6 +63,7 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
   const [disclosed, setDisclosed] = useState(false);
   const [unit, setUnit] = useState<'g' | 'kg'>('g');
   const [color, setColor] = useState('#cf9161');
+  const [fate, setFate] = useState('keep');
   const [lowOnly, setLowOnly] = useState(false);
   const [emails, setEmails] = useState(true);
   const [tab, setTab] = useState('general');
@@ -109,6 +113,32 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
         <Switch checked={emails} onChange={(event) => setEmails(event.target.checked)}>
           Low-stock emails
         </Switch>
+      </div>
+      <div className={styles.row}>
+        <Radio name={`${idPrefix}-fate`} checked={fate === 'keep'} onChange={() => setFate('keep')}>
+          Hand the workspace to someone
+        </Radio>
+        <Radio
+          name={`${idPrefix}-fate`}
+          checked={fate === 'delete'}
+          onChange={() => setFate('delete')}
+        >
+          Delete it for everyone
+        </Radio>
+      </div>
+      <div className={styles.row}>
+        <ColorSwatch color={color} />
+        {['#cf9161', '#3f7fc4', '#2b2a30'].map((hex) => (
+          <ColorSwatch
+            key={hex}
+            color={hex}
+            pressed={color === hex}
+            aria-label={hex}
+            onClick={() => setColor(hex)}
+          />
+        ))}
+        <Avatar name="Morgan Reyes" />
+        <Avatar name="Morgan Reyes" size="lg" />
       </div>
       <Field label="Weight left">
         <Slider

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Login } from './Login';
 
@@ -15,15 +16,18 @@ const mockConfirmSignIn = vi.mocked(confirmSignIn);
 
 function renderLogin(
   initialEntries: Parameters<typeof MemoryRouter>[0]['initialEntries'] = ['/login'],
+  queryClient = new QueryClient(),
 ) {
   return render(
-    <MemoryRouter initialEntries={initialEntries}>
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/inventory" element={<div>Inventory Home</div>} />
-        <Route path="/inventory/:id" element={<div>Spool Detail Page</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={initialEntries}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/inventory" element={<div>Inventory Home</div>} />
+          <Route path="/inventory/:id" element={<div>Spool Detail Page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
@@ -88,6 +92,24 @@ describe('Login', () => {
       expect(mockConfirmSignIn).toHaveBeenCalledWith({ challengeResponse: '41928374' }),
     );
     expect(await screen.findByText('Inventory Home')).toBeInTheDocument();
+  });
+
+  it("drops what an expired session left behind, in case it's someone else's", async () => {
+    mockConfirmSignIn.mockResolvedValue({
+      isSignedIn: true,
+      nextStep: { signInStep: 'DONE' },
+    } as never);
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(['user'], { name: 'Someone else' });
+    renderLogin(['/login'], queryClient);
+
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'jo@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send code' }));
+    await screen.findByRole('heading', { name: 'Enter your code' });
+    enterAndSendCode('41928374');
+
+    await screen.findByText('Inventory Home');
+    expect(queryClient.getQueryData(['user'])).toBeUndefined();
   });
 
   it('returns to the originally-requested page after a valid code', async () => {

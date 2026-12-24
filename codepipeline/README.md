@@ -14,7 +14,7 @@ Source (GitHub) -> Verify -> Approve -> Deploy
 - **Deploy** (`infrastructure/buildspec/deploy.yml`) runs `sam deploy --role-arn <CfnDeployRoleArn>`, so
   CloudFormation creates the app's resources, not the CodeBuild role. It then reads the app stack's outputs
   (`ApiUrl`, `UserPoolId`, `UserPoolClientId`, `WebsiteBucketName`, `CloudFrontDistributionId`), builds
-  `webapp/website/` with them as `VITE_*` values, runs `aws s3 sync --delete` to the website bucket and
+  `webapp/website/` with them as `VITE_*` values, syncs the build to the website bucket (hashed `assets/` cached for good, the rest checked on every visit) and
   invalidates CloudFront.
 
 `infrastructure/scripts/install-deps.sh` is shared by both buildspecs. It installs Node 24 (matching the Lambda

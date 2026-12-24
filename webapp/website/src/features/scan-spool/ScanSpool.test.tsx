@@ -69,8 +69,6 @@ describe('ScanSpool', () => {
       http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () =>
         HttpResponse.json({ workspace: mockWorkspace }),
       ),
-      // useAddSpool's onSuccess calls ensureQueryData for the spools list, so a
-      // successful create refetches it unless the cache is already seeded.
       http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools`, () =>
         HttpResponse.json({ spools: mockSpools }),
       ),
@@ -189,10 +187,10 @@ describe('ScanSpool', () => {
       expect(screen.getByLabelText('Empty spool weight')).toHaveValue(240);
     });
 
-    it('renders "Add Spool" in the breadcrumb', async () => {
+    it('renders "Add spool" in the breadcrumb', async () => {
       renderScanSpoolRaw('nfc');
       await screen.findByText('Manual entry');
-      expect(screen.getByText('Add Spool')).toBeInTheDocument();
+      expect(screen.getByText('Add spool')).toBeInTheDocument();
     });
 
     it('shows the header while workspace data is still loading', async () => {
@@ -205,7 +203,7 @@ describe('ScanSpool', () => {
       renderScanSpoolRaw('nfc');
 
       expect(await screen.findByText('Filacrypt')).toBeInTheDocument();
-      expect(screen.getByText('Add Spool')).toBeInTheDocument();
+      expect(screen.getByText('Add spool')).toBeInTheDocument();
       expect(screen.getByText('Loading…')).toBeInTheDocument();
     });
   });

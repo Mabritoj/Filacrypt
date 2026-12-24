@@ -1,0 +1,24 @@
+.swatch {
+  flex: none;
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--swatch);
+}
+
+.patch {
+  width: 46px;
+  height: 46px;
+  border-radius: var(--radius-md);
+}
+
+.toggle {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.toggle[aria-pressed='true'] {
+  border: 2px solid var(--color-brand);
+}

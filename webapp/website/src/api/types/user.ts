@@ -37,13 +37,6 @@ export interface Workspace {
 
 export type WorkspaceRole = 'owner' | 'admin' | 'member';
 
-export interface WorkspaceMembership {
-  workspaceId: string;
-  userId: string;
-  role: WorkspaceRole;
-  joinedAt: string;
-}
-
 export interface FilamentPermissions {
   create: boolean;
   read: boolean;

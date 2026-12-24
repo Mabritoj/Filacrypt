@@ -1,5 +1,5 @@
-.select {
-  composes: control from './TextInput.module.css';
+/* Doubled, so it wins over TextInput's own rules whichever file loads first. */
+.select.select {
   appearance: none;
   padding-right: 32px;
   cursor: pointer;

@@ -96,12 +96,3 @@ export interface UsageEvent {
   loggedBy: string;
   occurredAt: string;
 }
-
-export interface Printer {
-  id: string;
-  workspaceId: string;
-  name: string;
-  model: string;
-  createdAt: string;
-  updatedAt: string;
-}

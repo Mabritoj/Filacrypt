@@ -137,3 +137,37 @@ export function payloadToTagStatus(
     // inventing a plausible number would be worse than showing nothing.
   };
 }
+
+/** A tag that has been read, ready to review. */
+export interface ScannedTag {
+  payload: OpenPrintTagPayload;
+  values: ReviewFormValues;
+  status: SpoolNfcTagStatus;
+}
+
+/** The spool to add, from the reviewed form and the tag it came from, if any. */
+export function toNewSpool(
+  values: ReviewFormValues,
+  tag: ScannedTag | null,
+  { workspaceId, addedBy }: { workspaceId: string; addedBy: string },
+): NewSpool {
+  const { finish, bedTempC, markFull, ...fields } = values;
+  const consumedWeightG = tag?.payload.aux.consumedWeightG ?? 0;
+
+  return {
+    // Decoded-only fields first, so anything the user edited wins.
+    ...(tag ? payloadToSpoolExtras(tag.payload) : {}),
+    ...fields,
+    workspaceId,
+    // Keep every property the tag declared, with the chosen finish first.
+    tags: [finish, ...(tag?.payload.tags ?? []).filter((declared) => declared !== finish)],
+    remainingWeightG: markFull
+      ? values.netWeightG
+      : Math.max(0, values.netWeightG - consumedWeightG),
+    minBedTempC: bedTempC,
+    maxBedTempC: bedTempC,
+    status: 'in_use',
+    addedBy,
+    tag: tag?.status,
+  };
+}

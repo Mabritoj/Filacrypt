@@ -10,6 +10,8 @@ vi.mock('../features/chat/ChatWidget', () => ({
   ChatWidget: () => <div>chat widget</div>,
 }));
 
+vi.mock('./pages', () => ({ preloadInventoryPages: vi.fn() }));
+
 describe('AuthenticatedLayout', () => {
   test('renders the routed page alongside the chat widget', () => {
     render(

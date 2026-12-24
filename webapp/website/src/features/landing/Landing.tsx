@@ -1,11 +1,11 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { fetchAuthSession } from 'aws-amplify/auth';
+import { useState, type CSSProperties, type ReactNode } from 'react';
+import { Link, Navigate } from 'react-router-dom';
 import { Badge } from '../../components/Badge';
 import { BrandMark } from '../../components/BrandMark';
 import { Button } from '../../components/Button';
 import { ProgressBar } from '../../components/ProgressBar';
 import { Text } from '../../components/Text';
+import { useSession } from '../../hooks/useSession';
 import { SAMPLE_FILAMENTS, type SampleFilament } from './sampleFilaments';
 import { SpoolDemo } from './SpoolDemo';
 import { SpoolShelf } from './SpoolShelf';
@@ -111,26 +111,10 @@ const features: Feature[] = [
 ];
 
 export function Landing() {
-  const navigate = useNavigate();
+  const session = useSession();
   const [filament, setFilament] = useState<SampleFilament>(SAMPLE_FILAMENTS[0]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    fetchAuthSession()
-      .then((session) => {
-        if (!cancelled && session?.tokens) {
-          navigate('/inventory', { replace: true });
-        }
-      })
-      .catch(() => {
-        // No session, or the check failed -- stay on the marketing page.
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [navigate]);
+  if (session === 'signedIn') return <Navigate to="/inventory" replace />;
 
   return (
     // The marketing page is always dark, whatever the app theme.

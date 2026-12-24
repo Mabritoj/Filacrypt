@@ -88,6 +88,7 @@ export function ChatWidget() {
                           spool={spool}
                           lowStockThresholdG={lowStockThresholdG}
                           weightUnit={preferences.weightUnit}
+                          temperatureUnit={preferences.temperatureUnit}
                         />
                       ))}
                   </div>
