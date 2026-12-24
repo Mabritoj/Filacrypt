@@ -37,8 +37,8 @@ const steps: Step[] = [
   },
   {
     n: '3',
-    title: 'Reorder in a click',
-    body: 'Running low? Jump straight to the product page for the exact spool.',
+    title: 'Know what’s low',
+    body: 'Set your limit once. Any spool that drops below it is flagged in your inventory.',
   },
 ];
 
@@ -68,8 +68,8 @@ const features: Feature[] = [
     ),
   },
   {
-    title: 'Drying reminders',
-    body: 'Track which materials need drying and at what temperature.',
+    title: 'Drying settings',
+    body: 'Drying temperature and time for each spool, right beside its print settings.',
     sample: (
       <>
         <span className={styles.sampleValue}>45 °C</span>
