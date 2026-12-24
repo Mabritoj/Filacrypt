@@ -46,6 +46,10 @@ const TEXT_PAIRS: [text: string, ground: string][] = [
   ['destructive', 'destructive-bg'],
   ['brand-ink', 'brand'],
   ['brand-ink', 'brand-hover'],
+  ['chat-ink', 'chat'],
+  ['chat-ink', 'chat-hover'],
+  ['text', 'chat-tint-bg'],
+  ['text-muted-2', 'chat-tint-bg'],
 ];
 
 describe.each([
