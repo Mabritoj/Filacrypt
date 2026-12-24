@@ -16,7 +16,7 @@ import { canFilament } from '../../utils/permissions';
 import { hasBlankDetails } from './blankDetails';
 import { EditSpoolPanel } from './EditSpoolPanel';
 import { SpoolDetails } from './SpoolDetails';
-import type { SpoolField } from './spoolForm';
+import type { SpoolField } from '../spool-form/spoolForm';
 import { SpoolSummary } from './SpoolSummary';
 import { TagStrip } from './TagStrip';
 import { WeightHistory } from './WeightHistory';

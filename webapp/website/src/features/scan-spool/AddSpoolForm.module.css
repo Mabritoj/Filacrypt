@@ -1,0 +1,25 @@
+.heading {
+  margin-bottom: 12px;
+}
+
+.isNew {
+  margin: 16px 0;
+}
+
+.printSettings {
+  margin-top: 22px;
+}
+
+.actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.cancelButton {
+  flex: 1;
+}
+
+.submitButton {
+  flex: 2;
+}

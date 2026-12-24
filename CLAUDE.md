@@ -26,6 +26,7 @@ Always run `npm run typecheck && npm run lint` before committing.
 
 - `website/src/components/` — the design-system primitives (see **Design System** below); `website/src/styles/` — `tokens.css` and the `typography.module.css` roles
 - `website/src/features/` — feature modules (e.g. `auth`, `inventory`, `filament-detail`, `account-settings`, `chat`), each with its own components, hooks, and API calls
+- `website/src/features/spool-form/` — the one definition of a spool's form fields: labels, units, checks (`spoolForm.ts`), state (`useSpoolForm`) and inputs (`SpoolFields`). The add form (`scan-spool`) and the edit panel (`filament-detail`) only choose which fields to show; a new spool field goes here once. A fact nobody entered stays blank, never a default
 - `website/src/hooks/` — shared custom hooks; sign out only through `useSignOut` (it also drops the person's cached data) and check for a session with `useSession`
 - `website/src/routes/pages.ts` — every page, each in its own download (`lazyPage`); a new page goes here
 - `website/src/api/types/` — domain type modules (`openPrintTag.ts`, `spool.ts`, `user.ts`), re-exported from `index.ts`

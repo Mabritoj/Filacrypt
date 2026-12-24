@@ -1,63 +1,20 @@
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useUpdateSpool } from '../../api/spools';
-import { usePreferences } from '../../api/user';
-import { MATERIAL_TAGS, MATERIAL_TYPES } from '../../api/types';
 import type { Spool } from '../../api/types';
 import { Button } from '../../components/Button';
-import { ColorInput } from '../../components/ColorInput';
 import { Disclosure } from '../../components/Disclosure';
-import { Field } from '../../components/Field';
-import { NumberInput } from '../../components/NumberInput';
-import { Select } from '../../components/Select';
 import { SidePanel } from '../../components/SidePanel';
 import { Text } from '../../components/Text';
-import { TextInput } from '../../components/TextInput';
-import { formatCalendarDate, humanizeEnum } from '../../utils/format';
+import { formatCalendarDate } from '../../utils/format';
+import { SpoolFields } from '../spool-form/SpoolFields';
 import {
   SPOOL_STATUS_LABELS,
   isDateField,
   isNumberField,
-  numberUnits,
-  toFormValues,
-  toSpoolUpdates,
-  validateSpoolForm,
   type SpoolField,
-  type SpoolFormErrors,
-  type SpoolFormValues,
-} from './spoolForm';
+} from '../spool-form/spoolForm';
+import { useSpoolForm } from '../spool-form/useSpoolForm';
 import styles from './EditSpoolPanel.module.css';
-
-const LABELS: Record<SpoolField, string> = {
-  brand: 'Brand',
-  materialName: 'Name',
-  materialType: 'Material',
-  finish: 'Finish',
-  colorHex: 'Color',
-  filamentDiameterMm: 'Diameter',
-  minNozzleTempC: 'Nozzle from',
-  maxNozzleTempC: 'Nozzle to',
-  minBedTempC: 'Bed',
-  idealChamberTempC: 'Chamber',
-  maxVolumetricFlowMm3s: 'Flow limit',
-  partCoolingFanPct: 'Fan',
-  status: 'Status',
-  storageLocation: 'Location',
-  openedAt: 'Opened',
-  purchasePriceCents: 'Price',
-  vendor: 'Vendor',
-  purchasedAt: 'Bought',
-  dryingTempC: 'Temperature',
-  dryingTimeMin: 'Time',
-  netWeightG: 'Full weight',
-  emptyContainerWeightG: 'Empty spool',
-  totalLengthMm: 'Full length',
-  densityGCm3: 'Density',
-  batchLot: 'Batch',
-  serial: 'Serial',
-  manufacturedAt: 'Made',
-  materialUuid: 'Material ID',
-};
 
 const BASICS: SpoolField[] = [
   'brand',
@@ -113,33 +70,16 @@ export function EditSpoolPanel({
   onDelete,
   onClose,
 }: EditSpoolPanelProps) {
-  const preferences = usePreferences();
   const updateSpool = useUpdateSpool(workspaceId);
-  const formId = useId();
-  const [initial] = useState(() => toFormValues(spool, preferences));
-  const [values, setValues] = useState<SpoolFormValues>(initial);
-  const [errors, setErrors] = useState<SpoolFormErrors>({});
+  const form = useSpoolForm(spool);
   const [openGroups, setOpenGroups] = useState<string[]>(() =>
     focusField ? groupsWith([focusField]) : [],
   );
-  const units = numberUnits(preferences);
-  const inputId = (field: SpoolField) => `${formId}-${field}`;
-  const changed = JSON.stringify(values) !== JSON.stringify(initial);
 
-  const focusId = focusField && inputId(focusField);
+  const focusId = focusField && form.fieldId(focusField);
   useEffect(() => {
     if (focusId) document.getElementById(focusId)?.focus();
   }, [focusId]);
-
-  function update(field: SpoolField, value: string) {
-    setValues((current) => ({ ...current, [field]: value }));
-    setErrors((current) => ({
-      ...current,
-      [field]: undefined,
-      // Either end of the range can put it right.
-      ...(field === 'minNozzleTempC' && { maxNozzleTempC: undefined }),
-    }));
-  }
 
   function setGroupOpen(name: string, open: boolean) {
     setOpenGroups((current) =>
@@ -149,90 +89,18 @@ export function EditSpoolPanel({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const found = validateSpoolForm(values, spool, preferences);
-    // A number input reports half-typed text ("1e") as empty, which would
-    // otherwise be saved as clearing the field.
-    for (const input of event.currentTarget.querySelectorAll('input')) {
-      if (input.validity.badInput) {
-        found[input.id.slice(formId.length + 1) as SpoolField] = 'Enter a number.';
-      }
-    }
-    const invalid = Object.keys(found) as SpoolField[];
-    if (invalid.length > 0) {
-      // Rendered right away, so a field in a folded group can take the focus.
-      flushSync(() => {
-        setErrors(found);
-        setOpenGroups((current) => [...new Set([...current, ...groupsWith(invalid)])]);
-      });
-      event.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-      return;
-    }
-
-    const updates = toSpoolUpdates(initial, values, spool, preferences);
+    const updates = form.submit(event.currentTarget, {
+      onInvalid: (fields) =>
+        setOpenGroups((current) => [...new Set([...current, ...groupsWith(fields)])]),
+    });
+    if (!updates) return;
     if (Object.keys(updates).length === 0) return onClose();
     updateSpool.mutate({ id: spool.id, updates }, { onSuccess: onClose });
   }
 
-  function control(field: SpoolField) {
-    const shared = {
-      value: values[field],
-      onChange: (event: { target: { value: string } }) => update(field, event.target.value),
-    };
-    if (isNumberField(field, units)) {
-      return <NumberInput {...shared} unit={units[field].label} step="any" inputMode="decimal" />;
-    }
-    if (isDateField(field)) return <TextInput {...shared} type="date" />;
-    switch (field) {
-      case 'colorHex':
-        return <ColorInput value={values.colorHex} onChange={(hex) => update('colorHex', hex)} />;
-      case 'materialType':
-        return (
-          <Select {...shared}>
-            {MATERIAL_TYPES.map((type) => (
-              <option key={type}>{type}</option>
-            ))}
-          </Select>
-        );
-      case 'finish':
-        return (
-          <Select {...shared}>
-            <option value="">None</option>
-            {MATERIAL_TAGS.map((tag) => (
-              <option key={tag} value={tag}>
-                {humanizeEnum(tag)}
-              </option>
-            ))}
-          </Select>
-        );
-      case 'status':
-        return (
-          <Select {...shared}>
-            {Object.entries(SPOOL_STATUS_LABELS).map(([status, label]) => (
-              <option key={status} value={status}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        );
-      default:
-        return <TextInput {...shared} autoComplete="off" />;
-    }
-  }
-
-  function grid(fields: SpoolField[]) {
-    return (
-      <div className={styles.grid}>
-        {fields.map((field) => (
-          <Field key={field} id={inputId(field)} label={LABELS[field]} error={errors[field]}>
-            {control(field)}
-          </Field>
-        ))}
-      </div>
-    );
-  }
-
   /** The filled-in values of a folded group, in the order of its fields. */
   function summary(fields: SpoolField[]) {
+    const { values, units } = form;
     const filled = fields
       .filter((field) => values[field].trim() !== '')
       .map((field) => {
@@ -250,31 +118,31 @@ export function EditSpoolPanel({
       title="Edit spool"
       onClose={onClose}
       closeOnEscape={!updateSpool.isPending}
-      closeOnBackdropClick={!changed}
+      closeOnBackdropClick={!form.changed}
       error={updateSpool.error?.message}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={updateSpool.isPending}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} loading={updateSpool.isPending}>
+          <Button type="submit" form={form.id} loading={updateSpool.isPending}>
             {updateSpool.isPending ? 'Saving…' : 'Save changes'}
           </Button>
         </>
       }
     >
-      <form id={formId} onSubmit={handleSubmit} noValidate>
+      <form id={form.id} onSubmit={handleSubmit} noValidate>
         <section className={styles.section}>
           <Text variant="title" as="h3">
             Basics
           </Text>
-          {grid(BASICS)}
+          <SpoolFields form={form} fields={BASICS} />
         </section>
         <section className={styles.section}>
           <Text variant="title" as="h3">
             Print settings
           </Text>
-          {grid(PRINT_SETTINGS)}
+          <SpoolFields form={form} fields={PRINT_SETTINGS} />
         </section>
         {FOLDED_GROUPS.map(({ name, fields }) => (
           <Disclosure
@@ -284,7 +152,7 @@ export function EditSpoolPanel({
             open={openGroups.includes(name)}
             onOpenChange={(open) => setGroupOpen(name, open)}
           >
-            {grid(fields)}
+            <SpoolFields form={form} fields={fields} />
           </Disclosure>
         ))}
         {onDelete && (

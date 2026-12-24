@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAddSpool } from '../../api/spools';
+import { useAddSpool, type SpoolUpdates } from '../../api/spools';
 import { useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import type { Spool, Workspace } from '../../api/types';
@@ -15,15 +15,11 @@ import { Text } from '../../components/Text';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { useNfcScan, type NfcScanError, type NfcScanResult } from '../../hooks/useNfcScan';
-import { ReviewForm, type ReviewFormValues } from './ReviewForm';
+import { toNewSpool, type SpoolDraft } from '../spool-form/spoolForm';
+import { AddSpoolForm } from './AddSpoolForm';
 import { TagPreview } from './TagPreview';
 import { TagReader } from './TagReader';
-import {
-  payloadToReviewValues,
-  payloadToTagStatus,
-  toNewSpool,
-  type ScannedTag,
-} from './tagToSpool';
+import { payloadToDraft, payloadToTagStatus, type ScannedTag } from './tagToSpool';
 import styles from './ScanSpool.module.css';
 
 /**
@@ -33,20 +29,14 @@ import styles from './ScanSpool.module.css';
  */
 type Step = 'ready' | 'detected' | 'added';
 
-function manualEntryDefaults(workspace: Workspace | undefined): ReviewFormValues {
+/** Only what every spool needs. A guess at the rest would be saved as if someone had said so. */
+function manualDraft(workspace: Workspace): SpoolDraft {
   return {
-    brand: '',
-    materialName: '',
     materialType: 'PLA',
-    finish: 'matte',
-    colorHex: '#9a9a9a',
+    tags: [],
     netWeightG: 1000,
-    filamentDiameterMm: workspace?.defaultDiameterMm ?? 1.75,
-    emptyContainerWeightG: workspace?.defaultEmptySpoolWeightG ?? 215,
-    minNozzleTempC: 200,
-    maxNozzleTempC: 220,
-    bedTempC: 60,
-    markFull: true,
+    filamentDiameterMm: workspace.defaultDiameterMm,
+    emptyContainerWeightG: workspace.defaultEmptySpoolWeightG,
   };
 }
 
@@ -75,8 +65,7 @@ export function ScanSpool() {
   const handleScanResult = useCallback(
     (result: NfcScanResult) => {
       setScannedTag({
-        payload: result.payload,
-        values: payloadToReviewValues(result.payload, workspaceQuery.data),
+        draft: payloadToDraft(result.payload, workspaceQuery.data),
         status: payloadToTagStatus(
           result.payload,
           result.serialNumber,
@@ -117,11 +106,6 @@ export function ScanSpool() {
   const step: Step = stepOverride ?? (effectiveEntryMode === 'manual' ? 'detected' : 'ready');
   const source: 'tag' | 'manual' =
     sourceOverride ?? (effectiveEntryMode === 'manual' ? 'manual' : 'tag');
-
-  const manualDefaults = useMemo(
-    () => manualEntryDefaults(workspaceQuery.data),
-    [workspaceQuery.data],
-  );
 
   // Arm the reader as soon as the card is shown, so adding a spool is "open
   // the page, hold the spool" rather than an extra tap nobody expects. The
@@ -191,13 +175,12 @@ export function ScanSpool() {
     reset();
   }
 
-  function handleSubmit(values: ReviewFormValues) {
-    if (!workspaceQuery.data) return;
-
+  function handleSubmit(draft: SpoolDraft, updates: SpoolUpdates, tag: ScannedTag | null) {
     addSpool.mutate(
-      toNewSpool(values, scannedTag, {
-        workspaceId: workspaceQuery.data.id,
+      toNewSpool(draft, updates, {
+        workspaceId: workspaceId ?? '',
         addedBy: userQuery.data?.id ?? '',
+        tag: tag?.status,
       }),
       {
         onSuccess: (spool) => {
@@ -225,6 +208,17 @@ export function ScanSpool() {
     );
   }
 
+  if (workspaceQuery.isError) {
+    return (
+      <PageShell centered header={header}>
+        <ErrorMessage message="Something went wrong loading your workspace." />
+      </PageShell>
+    );
+  }
+
+  const tagInUse = source === 'tag' ? scannedTag : null;
+  const draft = tagInUse?.draft ?? manualDraft(workspaceQuery.data);
+
   return (
     <PageShell header={header}>
       <div className={styles.content}>
@@ -241,13 +235,13 @@ export function ScanSpool() {
 
         {step === 'detected' && (
           <Card padding="none" className={styles.detectedCard}>
-            {source === 'tag' && scannedTag ? (
+            {tagInUse ? (
               <div className={styles.detectedBanner}>
                 <span className={styles.detectedDot} />
                 <div className={styles.detectedText}>
                   <h1 className={styles.detectedTitle}>Got it. New spool found.</h1>
                   <div className={styles.detectedMeta}>
-                    OpenPrintTag · {scannedTag.status.standard} · UID {scannedTag.status.uid}
+                    OpenPrintTag · {tagInUse.status.standard} · UID {tagInUse.status.uid}
                   </div>
                 </div>
                 <Button variant="secondary" onClick={switchToNfc}>
@@ -266,19 +260,16 @@ export function ScanSpool() {
             )}
 
             <div className={styles.formWrap}>
-              {source === 'tag' && scannedTag && <TagPreview values={scannedTag.values} />}
-
-              <Text variant="label" as="div" className={styles.reviewLabel}>
-                {source === 'tag' ? 'Straight from the tag. Look right?' : 'Spool details'}
-              </Text>
+              {tagInUse && <TagPreview draft={tagInUse.draft} />}
 
               {addSpool.isError && <ErrorMessage message={addSpool.error.message} />}
 
-              <ReviewForm
-                initialValues={source === 'tag' && scannedTag ? scannedTag.values : manualDefaults}
+              <AddSpoolForm
+                draft={draft}
+                title={tagInUse ? 'Straight from the tag. Look right?' : 'Spool details'}
                 isSubmitting={addSpool.isPending}
                 onCancel={handleCancel}
-                onSubmit={handleSubmit}
+                onSubmit={(updates) => handleSubmit(draft, updates, tagInUse)}
               />
             </div>
           </Card>

@@ -7,7 +7,7 @@ import { Text } from '../../components/Text';
 import { formatCalendarDate } from '../../utils/format';
 import { formatCurrency, formatWeight } from '../../utils/units';
 import { WORTH_ADDING, hasBlankDetails, isBlank } from './blankDetails';
-import { SPOOL_STATUS_LABELS, type SpoolField } from './spoolForm';
+import { SPOOL_STATUS_LABELS, type SpoolField } from '../spool-form/spoolForm';
 import styles from './SpoolDetails.module.css';
 
 type Row = [label: string, value: string];
