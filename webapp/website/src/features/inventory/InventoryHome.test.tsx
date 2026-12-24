@@ -328,4 +328,37 @@ describe('InventoryHome', () => {
     expect(screen.getByRole('button', { name: 'Filters' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Add spool' })).toHaveAttribute('href', '/scan');
   });
+
+  it('shows 24 spools a page, and starts over at the first one for a search', async () => {
+    serveSpools(
+      Array.from({ length: 30 }, (_, i) => ({
+        ...mockSpools[0],
+        id: `s${i}`,
+        materialName: `Spool ${i}`,
+      })),
+    );
+    renderWithProviders(<InventoryHome />);
+    expect(await screen.findByText('Showing 1–24 of 30')).toBeInTheDocument();
+    const pages = screen.getByRole('navigation', { name: 'Inventory pages' });
+
+    fireEvent.click(within(pages).getByRole('button', { name: /2/ }));
+    expect(screen.getByText('Showing 25–30 of 30')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /spool \d+/i })).toHaveLength(6);
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'spool' } });
+    expect(screen.getByText('Showing 1–24 of 30')).toBeInTheDocument();
+  });
+
+  it('resets the filters, and closes them once applied', async () => {
+    renderWithProviders(<InventoryHome />);
+    fireEvent.click(await screen.findByRole('button', { name: /filters/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'PETG' }));
+    expect(screen.queryByText('Galaxy Black')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+    expect(screen.getByText('Galaxy Black')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
+    expect(screen.queryByText('Material type')).not.toBeInTheDocument();
+  });
 });

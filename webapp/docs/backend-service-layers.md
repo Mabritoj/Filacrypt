@@ -29,7 +29,7 @@ The tier folder is source organisation only. Every package is published as `node
 
 Pure helpers that need no AWS go in `handlers/<name>/util/` (for example request-body parsing, the chat tool schemas, the sign-in email template). Handlers with no domain data (Cognito triggers, health) have no service tier: just orchestrators and `util/`.
 
-Every handler's `__tests__/architecture.test.ts` enforces these rules, so a layering mistake fails the build rather than reaching review.
+`handlers/__tests__/architecture.test.ts` enforces these rules for every handler and service, new ones included, so a layering mistake fails the build rather than reaching review.
 
 ## Single-table key layout
 
@@ -209,7 +209,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 One ID per API call, owned by the backend. The website neither creates nor sends one.
 
 - **Where it comes from.** `correlationIdFor(event)` returns API Gateway's `requestContext.requestId`. API Gateway assigns it once per call and gives the **same** value to the permission authorizer and to the function that serves the call. An incoming `x-correlation-id` header is ignored, so a caller can't choose it. Chat's Function URL events carry a request ID too. The Cognito trigger's events have none, so it generates a UUID per invocation.
-- **How it reaches every log line.** Each web layer runs the request inside `runWithCorrelationId(correlationId, ...)`. Every `createLogger` line written during it (web layer, orchestrator, any domain service, reads and writes, across `await` and `Promise.all`) carries `correlationId` automatically. Services take no `correlationId` parameter, and no log call sets it by hand. `handlers/__tests__/correlation-rules.test.ts` enforces both, and `identity/__tests__/correlation.test.ts` proves it end to end.
+- **How it reaches every log line.** Each web layer runs the request inside `runWithCorrelationId(correlationId, ...)`. Every `createLogger` line written during it (web layer, orchestrator, any domain service, reads and writes, across `await` and `Promise.all`) carries `correlationId` automatically. Services take no `correlationId` parameter, and no log call sets it by hand. `handlers/__tests__/architecture.test.ts` enforces both, and `identity/__tests__/correlation.test.ts` proves it end to end.
 - **Where callers see it.**
   - Lambda responses: `X-Correlation-Id` (success, errors, and chat's stream headers).
   - API Gateway: returns the same value as `apigw-requestid` on every response, including the 401s and 403s no Lambda produced.
@@ -234,7 +234,7 @@ One ID per API call, owned by the backend. The website neither creates nor sends
 - **Fields on finish lines:** `outcome` (`ok` or `error`) and `durationMs`, plus `errorName` and `errorMessage` on errors.
 - **Where errors are logged:** a failure shows as `outcome: error` on every layer it passes through, at info level. The web layer is the one place that logs it at error level, so it appears once.
 - **Business lines in between:** the authorizer's decision with its reason; the change lines ("Spool created", ...); chat's "Chat tool called" and "Chat answered". The user's chat messages and the model's text are never logged.
-- **Enforced:** `handlers/__tests__/correlation-rules.test.ts` fails if a web layer, an orchestrator, a service class or a data-tier package stops tracing.
+- **Enforced:** `handlers/__tests__/architecture.test.ts` fails if a web layer, an orchestrator, a service class or a data-tier package stops tracing.
 
 A typical call writes 10 to 20 lines.
 
@@ -275,4 +275,4 @@ Two places still need editing:
 1. **`tsconfig.json`**: `paths` (TypeScript can't compute these; they're grouped by tier).
 2. **`template.yaml`**: the `External` list of every function that **directly** imports it. Otherwise esbuild bundles a second copy into that function. Packages reached only through another layer package don't need listing.
 
-The architecture tests read each package's tier from its folder (`handlers/__tests__/layer-packages.ts`): anything in `data/` may only be imported by services, and each handler's `SERVICE_LAYERS` must all be in `domain/`. A handler that starts using a new service still adds it to its own `SERVICE_LAYERS`.
+The architecture tests read each package's tier from its folder (`handlers/__tests__/sources.ts`): anything in `data/` may only be imported by services, and every `*-service` must be in `domain/`. Nothing has to be registered: a new handler or package is covered as soon as its folder exists.

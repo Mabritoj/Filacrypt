@@ -1,3 +1,4 @@
+import { encode } from 'cbor2';
 import { describe, expect, it } from 'vitest';
 import { decodeOpenPrintTag } from './decode';
 import {
@@ -120,7 +121,7 @@ describe('decodeOpenPrintTag', () => {
       const result = decodeOpenPrintTag(Uint8Array.from([0xbf, 0x01]));
       expect(result.ok).toBe(false);
       if (result.ok) return;
-      expect(['malformed-cbor', 'main-not-a-map']).toContain(result.reason);
+      expect(result.reason).toBe('malformed-cbor');
     });
 
     it('rejects a meta section that is not a map', () => {
@@ -149,6 +150,97 @@ describe('decodeOpenPrintTag', () => {
       expect(result.payload.unknownTagOrdinals).toEqual([200]);
       expect(result.payload.unknownMainKeys).toEqual([9999]);
       expect(result.warnings.join(' ')).toMatch(/9999/);
+    });
+  });
+
+  /** A tag as a printer would write it: meta, then each region at its offset. */
+  function tag(main: unknown, { aux, offsets = {} }: { aux?: Uint8Array; offsets?: object } = {}) {
+    const MAIN_AT = 16;
+    const mainBytes = encode(main);
+    const auxAt = MAIN_AT + mainBytes.length;
+    const meta = encode(
+      new Map(
+        Object.entries({ 1: MAIN_AT, ...(aux && { 2: auxAt }), ...offsets }).map(([key, value]) => [
+          Number(key),
+          value,
+        ]),
+      ),
+    );
+    const bytes = new Uint8Array(auxAt + (aux?.length ?? 0));
+    bytes.set(meta);
+    bytes.set(mainBytes, MAIN_AT);
+    if (aux) bytes.set(aux, auxAt);
+    return decodeOpenPrintTag(bytes);
+  }
+  const PLA = new Map<number, unknown>([[9, 0]]);
+
+  describe('what a printer has used', () => {
+    it('is read from the aux region', () => {
+      const result = tag(PLA, { aux: encode(new Map([[0, 120.5]])) });
+      expect(result).toMatchObject({ ok: true, payload: { aux: { consumedWeightG: 120.5 } } });
+    });
+
+    it.each([
+      ['cannot be decoded', { aux: Uint8Array.from([0xbf, 0x01]) }],
+      ['is not a map', { aux: encode(7) }],
+      ['is said to be outside the tag', { offsets: { 2: 9999 } }],
+    ])('is left out, with the rest of the tag kept, when that region %s', (_problem, options) => {
+      const result = tag(PLA, options);
+      expect(result).toMatchObject({ ok: true, payload: { materialType: 'PLA', aux: {} } });
+      expect(result.ok && result.warnings).toHaveLength(1);
+    });
+  });
+
+  describe('a damaged tag', () => {
+    it.each([
+      ['points outside itself', () => tag(PLA, { offsets: { 1: 9999 } }), 'region-out-of-bounds'],
+      ['points before its start', () => tag(PLA, { offsets: { 1: -4 } }), 'region-out-of-bounds'],
+      ['has no main region', () => tag(5), 'main-not-a-map'],
+    ])('is refused when it %s', (_problem, decode, reason) => {
+      expect(decode()).toMatchObject({ ok: false, reason });
+    });
+
+    it('loses only the facts that make no sense', () => {
+      const result = tag(
+        new Map<number, unknown>([
+          [0, Uint8Array.from([1, 2, 3])], // a UUID is 16 bytes
+          [9, 999], // no such material
+          [10, ''],
+          [11, 'Prusament'],
+          [14, -5], // before 1970
+          [16, 'heavy'],
+          [19, Uint8Array.from([255])], // a color is at least 3 bytes
+          [28, ['x', 23]],
+        ]),
+      );
+      expect(result).toMatchObject({
+        ok: true,
+        payload: { brandName: 'Prusament', tags: ['glitter'], filamentDiameterMm: 1.75 },
+        warnings: ['Unknown material_type ordinal 999.'],
+      });
+      if (!result.ok) return;
+      const { instanceUuid, materialType, materialName, manufacturedAt } = result.payload;
+      const { nominalNetWeightG, primaryColorHex } = result.payload;
+      expect([instanceUuid, materialType, materialName, manufacturedAt]).toEqual(
+        Array(4).fill(undefined),
+      );
+      expect([nominalNetWeightG, primaryColorHex]).toEqual([undefined, undefined]);
+    });
+  });
+
+  it('reads a barcode whether it was written as a number or as text', () => {
+    expect(tag(new Map([[4, 8594173675001n]]))).toMatchObject({
+      payload: { gtin: '8594173675001' },
+    });
+    expect(tag(new Map([[4, '08594173675001']]))).toMatchObject({
+      payload: { gtin: '08594173675001' },
+    });
+  });
+
+  it('reads the ID that will match a rescanned spool to its record', () => {
+    const uuid = Uint8Array.from({ length: 16 }, (_, i) => i + 1);
+    expect(tag(new Map([[0, uuid]]))).toMatchObject({
+      payload: { instanceUuid: '01020304-0506-0708-090a-0b0c0d0e0f10' },
     });
   });
 });

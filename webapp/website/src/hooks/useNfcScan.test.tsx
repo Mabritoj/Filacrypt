@@ -163,6 +163,19 @@ describe('useNfcScan', () => {
       expect(result.current.isScanning).toBe(false);
     });
 
+    it('passes on why the reader would not start', async () => {
+      FakeNDEFReader.scanImpl = () => Promise.reject(new Error('NFC is off'));
+      const { result, onError } = setup();
+
+      await act(async () => {
+        result.current.start();
+        await Promise.resolve();
+      });
+
+      expect(onError).toHaveBeenCalledWith({ kind: 'read-error', message: 'NFC is off' });
+      expect(result.current.isScanning).toBe(false);
+    });
+
     it('stays silent when the scan is aborted by us', async () => {
       FakeNDEFReader.scanImpl = () => Promise.reject(new DOMException('aborted', 'AbortError'));
       const { result, onError } = setup();
