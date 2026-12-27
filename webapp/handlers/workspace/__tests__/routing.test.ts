@@ -1,8 +1,7 @@
 /**
  * Route parity for the workspace web layer. Every orchestrator is replaced
  * with a stub that echoes its own name, so each case asserts exactly which
- * workflow a method + path dispatches to. ROUTES mirrors the pre-refactor
- * routing (template.yaml's 13 WorkspaceFunction events) 1:1.
+ * workflow a method + path dispatches to.
  *
  * No OPTIONS / 401 / `/api` cases: API Gateway answers CORS preflight and
  * PermissionAuthorizer rejects unauthenticated calls before this function is
@@ -12,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { httpError } from 'domain-errors';
 import type { Response } from '../types.js';
+import { routesTo } from '../../__tests__/sources.js';
 import { workspaceEvent } from './helpers.js';
 
 const ORCHESTRATOR_NAMES = fs
@@ -46,7 +46,7 @@ const ws = { workspaceId: 'ws-1' };
 const spool = { workspaceId: 'ws-1', spoolId: 'spool-1' };
 const member = { workspaceId: 'ws-1', userId: 'user-2' };
 
-/** [method, path, expectedOrchestrator, pathParameters], in the original route order. */
+/** [method, path, expectedOrchestrator, pathParameters] */
 const ROUTES: [string, string, string, Record<string, string>][] = [
   ['GET', '/workspaces/ws-1', 'handleGetWorkspace', ws],
   ['PATCH', '/workspaces/ws-1', 'handleUpdateWorkspace', ws],
@@ -74,6 +74,11 @@ describe('route dispatch', () => {
 
   it('covers every orchestrator', () => {
     expect([...new Set(ROUTES.map((r) => r[2]))].sort()).toEqual([...ORCHESTRATOR_NAMES].sort());
+  });
+
+  it('serves exactly the routes template.yaml sends here', () => {
+    const pattern = (url: string) => url.replace('ws-1', '{workspaceId}').replace('spool-1', '{spoolId}').replace('user-2', '{userId}');
+    expect(ROUTES.map(([method, url]) => `${method} ${pattern(url)}`).sort()).toEqual(routesTo('workspace'));
   });
 
   it("passes API Gateway's request ID as the correlation id, with the caller, path ids and raw body", async () => {
@@ -155,7 +160,7 @@ describe('web layer concerns', () => {
     ['PATCH', '/workspaces/ws-1/members/user-2/role', member, 'Failed to update role'],
     ['PATCH', '/workspaces/ws-1/members/user-2/permissions', member, 'Failed to update permissions'],
     ['DELETE', '/workspaces/ws-1/members/user-2', member, 'Failed to remove member'],
-  ])('keeps the pre-refactor 500 message for %s %s', async (method, url, pathParameters, message) => {
+  ])('answers a failure of %s %s in its own words', async (method, url, pathParameters, message) => {
     orchestratorBehaviour = () => {
       throw new Error('boom');
     };

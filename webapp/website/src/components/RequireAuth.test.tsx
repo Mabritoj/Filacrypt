@@ -1,10 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
-
-vi.mock('aws-amplify/auth', () => ({
-  fetchAuthSession: vi.fn(),
-}));
 
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { RequireAuth } from './RequireAuth';
@@ -28,8 +24,6 @@ function renderAtProtectedRoute() {
     </MemoryRouter>,
   );
 }
-
-beforeEach(() => vi.clearAllMocks());
 
 describe('RequireAuth', () => {
   it('renders children when a session exists', async () => {

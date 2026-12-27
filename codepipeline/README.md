@@ -8,8 +8,9 @@ Source (GitHub) -> Verify -> Approve -> Deploy
                                           Deploy_App_And_Website  sam deploy + website build/sync/invalidate
 ```
 
-- **Verify** (`infrastructure/buildspec/verify.yml`) runs `sam validate --lint`, the backend typecheck and Jest
-  suite, the website typecheck, lint, Vitest suite and production build, and finally `sam build`.
+- **Verify** (`infrastructure/buildspec/verify.yml`) lints every CloudFormation template, then runs the
+  backend typecheck, Jest suite and `sam build` side by side with the website lint, Vitest suite and production build.
+  The same checks run locally with `bash codepipeline/infrastructure/scripts/verify.sh`.
 - **Approve** is automatic by default. Set `EnableManualApproval=true` for a manual gate; prd does this.
 - **Deploy** (`infrastructure/buildspec/deploy.yml`) runs `sam deploy --role-arn <CfnDeployRoleArn>`, so
   CloudFormation creates the app's resources, not the CodeBuild role. It then reads the app stack's outputs

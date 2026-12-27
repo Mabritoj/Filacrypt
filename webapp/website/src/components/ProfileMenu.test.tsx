@@ -10,18 +10,12 @@ import { useThemeStore } from '../stores/themeStore';
 import { mockUser } from '../api/mock/user';
 import { mockWorkspace } from '../api/mock/workspace';
 
-vi.mock('aws-amplify/auth', () => ({
-  signOut: vi.fn(),
-  fetchAuthSession: vi.fn().mockResolvedValue({ tokens: { idToken: { toString: () => 'token' } } }),
-}));
-
 import { signOut } from 'aws-amplify/auth';
 
 const mockSignOut = vi.mocked(signOut);
 
 describe('ProfileMenu', () => {
   beforeEach(() => {
-    useThemeStore.setState({ theme: 'dark' });
     mockSignOut.mockReset();
     mockSignOut.mockResolvedValue(undefined as never);
     server.use(
@@ -58,13 +52,6 @@ describe('ProfileMenu', () => {
 
     fireEvent.click(settingsLink);
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
-  });
-
-  it('no longer lists Account settings as its own menu item', () => {
-    renderWithProviders(<ProfileMenu />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open profile menu' }));
-
-    expect(screen.queryByRole('menuitem', { name: 'Account settings' })).not.toBeInTheDocument();
   });
 
   it('toggles the theme store when Dark mode is clicked', () => {
@@ -172,17 +159,5 @@ describe('ProfileMenu', () => {
     const workspaceName = await within(menu).findByTestId('workspace-name');
     expect(workspaceName).toHaveTextContent('My Workspace');
     expect(workspaceName).not.toHaveTextContent('owner');
-  });
-
-  it('does nothing when the switch-workspace button is clicked', async () => {
-    renderWithProviders(<ProfileMenu />);
-    fireEvent.click(screen.getByRole('button', { name: 'Open profile menu' }));
-    const menu = screen.getByRole('menu');
-
-    const switchButton = await within(menu).findByRole('button', { name: 'Switch workspace' });
-    fireEvent.click(switchButton);
-
-    expect(screen.getByRole('menu')).toBeInTheDocument();
-    expect(mockSignOut).not.toHaveBeenCalled();
   });
 });

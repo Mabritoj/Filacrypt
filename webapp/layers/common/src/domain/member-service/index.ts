@@ -284,19 +284,24 @@ export class MemberService {
     return updates;
   }
 
-  /** Null when the target isn't a member. With nothing to change, returns the current member. */
+  /**
+   * Null when the target isn't a member. With nothing to change, returns the
+   * current member. The owner has full access whatever is stored, and their
+   * membership has no permissions to change, so for them it's a 400.
+   */
   async updateMemberPermissions(
     workspaceId: string,
     userId: string,
     updates: Partial<FilamentPermissions>,
   ): Promise<WorkspaceMember | null> {
-    const keys = Object.keys(updates) as (keyof FilamentPermissions)[];
-
-    if (keys.length === 0) {
-      const existing = await this.table.get({ Key: memberKey(workspaceId, userId) });
-      if (!existing) return null;
-      return this.hydrateMember(userId, existing);
+    const existing = await this.table.get({ Key: memberKey(workspaceId, userId) });
+    if (!existing) return null;
+    if (existing.role === 'owner') {
+      throw validationError('The workspace owner always has full access');
     }
+
+    const keys = Object.keys(updates) as (keyof FilamentPermissions)[];
+    if (keys.length === 0) return this.hydrateMember(userId, existing);
 
     try {
       const attributes = await this.table.update({

@@ -128,8 +128,8 @@ describe('failures are reported in-band, then done', () => {
     expect(error).toHaveBeenCalledWith('Chat request failed', expect.objectContaining({ errorMessage: 'workspaceId is required' }));
   });
 
-  test('an invalid JSON body is a generic failure', async () => {
-    const out = await run(chatEvent('{not json'));
+  test.each(['{not json', 'null', ''])('a body of %j is a generic failure', async (body) => {
+    const out = await run(chatEvent(body));
 
     expect(out.events()).toEqual([GENERIC, DONE]);
     expect(out.stream.ended).toBe(true);

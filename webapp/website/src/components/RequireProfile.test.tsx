@@ -1,14 +1,10 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
 import { useThemeStore } from '../stores/themeStore';
-
-vi.mock('aws-amplify/auth', () => ({
-  fetchAuthSession: vi.fn(),
-}));
 
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { RequireProfile } from './RequireProfile';
@@ -36,11 +32,6 @@ function renderWithRouter() {
     </QueryClientProvider>,
   );
 }
-
-beforeEach(() => {
-  vi.clearAllMocks();
-  useThemeStore.setState({ theme: 'dark' });
-});
 
 describe('RequireProfile', () => {
   it('syncs the theme store from the fetched profile preferences', async () => {

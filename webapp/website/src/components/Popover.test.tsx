@@ -76,4 +76,13 @@ describe('Popover', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(search).toHaveFocus();
   });
+
+  it('closes on a tap on the dimmed page behind it, on a phone', () => {
+    const { container } = render(<Harness />);
+    fireEvent.click(trigger());
+
+    fireEvent.click(container.querySelector('[aria-hidden="true"]')!);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });

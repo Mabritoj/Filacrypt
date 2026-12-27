@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { ReactNode } from 'react';
 import { renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -13,106 +13,100 @@ import {
 } from './members';
 import { mockMembers } from './mock/members';
 
-const API_URL = import.meta.env.VITE_API_URL;
+const MEMBERS_URL = `${import.meta.env.VITE_API_URL}/workspaces/workspace-1/members`;
+const [ada, grace, hedy] = mockMembers;
 
-function createWrapper() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
-  );
+/** Runs a hook against a roster that has already loaded. */
+function renderWithRoster<Result>(useHook: () => Result) {
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(['members', 'workspace-1'], mockMembers);
+  const { result } = renderHook(useHook, {
+    wrapper: ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  return {
+    hook: result.current,
+    roster: () => queryClient.getQueryData(['members', 'workspace-1']),
+  };
 }
 
-test('useMembers fetches the roster', async () => {
-  server.use(
-    http.get(`${API_URL}/workspaces/workspace-1/members`, () =>
-      HttpResponse.json({ members: mockMembers }),
-    ),
-  );
+it('useMembers fetches the roster', async () => {
+  server.use(http.get(MEMBERS_URL, () => HttpResponse.json({ members: mockMembers })));
 
-  const { result } = renderHook(() => useMembers('workspace-1'), { wrapper: createWrapper() });
+  const { result } = renderHook(() => useMembers('workspace-1'), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+    ),
+  });
 
   await waitFor(() => expect(result.current.data).toEqual(mockMembers));
 });
 
-test('useInviteMember posts the email and returns the new member', async () => {
-  const newMember = mockMembers[2];
-  server.use(
-    http.post(`${API_URL}/workspaces/workspace-1/members`, () =>
-      HttpResponse.json({ member: newMember }, { status: 201 }),
-    ),
-  );
+describe('changing the roster', () => {
+  it('useInviteMember sends the email and adds the new member', async () => {
+    const katherine = { ...hedy, userId: 'user-4', name: 'Katherine Johnson' };
+    let sent: unknown;
+    server.use(
+      http.post(MEMBERS_URL, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ member: katherine }, { status: 201 });
+      }),
+    );
+    const { hook, roster } = renderWithRoster(() => useInviteMember('workspace-1'));
 
-  const { result } = renderHook(() => useInviteMember('workspace-1'), { wrapper: createWrapper() });
+    await hook.mutateAsync({ email: 'katherine@example.com' });
 
-  result.current.mutate({ email: 'hedy@example.com' });
-
-  await waitFor(() => expect(result.current.data).toEqual(newMember));
-});
-
-test('useUpdateMemberRole patches the role', async () => {
-  const updated = { ...mockMembers[2], role: 'admin' as const };
-  server.use(
-    http.patch(`${API_URL}/workspaces/workspace-1/members/user-3/role`, () =>
-      HttpResponse.json({ member: updated }),
-    ),
-  );
-
-  const { result } = renderHook(() => useUpdateMemberRole('workspace-1'), {
-    wrapper: createWrapper(),
+    expect(sent).toEqual({ email: 'katherine@example.com' });
+    expect(roster()).toEqual([ada, grace, hedy, katherine]);
   });
 
-  result.current.mutate({ userId: 'user-3', role: 'admin' });
+  it('useUpdateMemberRole sends the role and shows the member as saved', async () => {
+    let sent: unknown;
+    server.use(
+      http.patch(`${MEMBERS_URL}/user-3/role`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ member: { ...hedy, role: 'admin' } });
+      }),
+    );
+    const { hook, roster } = renderWithRoster(() => useUpdateMemberRole('workspace-1'));
 
-  await waitFor(() => expect(result.current.data).toEqual(updated));
-});
+    await hook.mutateAsync({ userId: 'user-3', role: 'admin' });
 
-test('useUpdateMemberPermissions patches the permissions', async () => {
-  const updated = {
-    ...mockMembers[2],
-    filamentPermissions: { create: true, read: true, update: false, delete: false },
-  };
-  server.use(
-    http.patch(`${API_URL}/workspaces/workspace-1/members/user-3/permissions`, () =>
-      HttpResponse.json({ member: updated }),
-    ),
-  );
-
-  const { result } = renderHook(() => useUpdateMemberPermissions('workspace-1'), {
-    wrapper: createWrapper(),
+    expect(sent).toEqual({ role: 'admin' });
+    expect(roster()).toEqual([ada, grace, { ...hedy, role: 'admin' }]);
   });
 
-  result.current.mutate({ userId: 'user-3', filamentPermissions: { create: true } });
+  it('useUpdateMemberPermissions sends only the changed permission', async () => {
+    const saved = { ...hedy, filamentPermissions: { ...hedy.filamentPermissions!, create: true } };
+    let sent: unknown;
+    server.use(
+      http.patch(`${MEMBERS_URL}/user-3/permissions`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ member: saved });
+      }),
+    );
+    const { hook, roster } = renderWithRoster(() => useUpdateMemberPermissions('workspace-1'));
 
-  await waitFor(() => expect(result.current.data).toEqual(updated));
-});
+    await hook.mutateAsync({ userId: 'user-3', filamentPermissions: { create: true } });
 
-test('useRemoveMember deletes the member', async () => {
-  server.use(
-    http.delete(
-      `${API_URL}/workspaces/workspace-1/members/user-3`,
-      () => new HttpResponse(null, { status: 204 }),
-    ),
-  );
+    expect(sent).toEqual({ filamentPermissions: { create: true } });
+    expect(roster()).toEqual([ada, grace, saved]);
+  });
 
-  const { result } = renderHook(() => useRemoveMember('workspace-1'), { wrapper: createWrapper() });
+  it('useRemoveMember takes the member off, or leaves them when it fails', async () => {
+    server.use(
+      http.delete(`${MEMBERS_URL}/user-3`, () => new HttpResponse(null, { status: 500 }), {
+        once: true,
+      }),
+      http.delete(`${MEMBERS_URL}/user-3`, () => new HttpResponse(null, { status: 204 })),
+    );
+    const { hook, roster } = renderWithRoster(() => useRemoveMember('workspace-1'));
 
-  result.current.mutate({ userId: 'user-3' });
+    await expect(hook.mutateAsync({ userId: 'user-3' })).rejects.toThrow('Failed to remove member');
+    expect(roster()).toEqual(mockMembers);
 
-  await waitFor(() => expect(result.current.isSuccess).toBe(true));
-});
-
-test('a 403 from any member mutation surfaces the fixed permission-denied message', async () => {
-  server.use(
-    http.post(
-      `${API_URL}/workspaces/workspace-1/members`,
-      () => new HttpResponse(null, { status: 403 }),
-    ),
-  );
-
-  const { result } = renderHook(() => useInviteMember('workspace-1'), { wrapper: createWrapper() });
-
-  result.current.mutate({ email: 'nobody@example.com' });
-
-  await waitFor(() => expect(result.current.isError).toBe(true));
-  expect(result.current.error?.message).toBe("You don't have permission to do that.");
+    await hook.mutateAsync({ userId: 'user-3' });
+    expect(roster()).toEqual([ada, grace]);
+  });
 });

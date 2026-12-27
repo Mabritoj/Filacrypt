@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest';
+import { describe, expect, it, beforeEach, vi } from 'vitest';
 import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -169,12 +169,6 @@ describe('FilamentDetail', () => {
   it('shows the day a date was picked, not the day before', async () => {
     await openSpool();
     expect(fact('Opened')).toHaveTextContent('Nov 20, 2025');
-  });
-
-  it('has no spool menu, and nothing about reordering', async () => {
-    await openSpool();
-    expect(screen.queryByRole('button', { name: 'Spool options' })).not.toBeInTheDocument();
-    expect(screen.queryByText(/reorder/i)).not.toBeInTheDocument();
   });
 
   it('keeps the rest of the NFC tag behind a button', async () => {
@@ -353,6 +347,37 @@ describe('FilamentDetail', () => {
   });
 
   describe('editing', () => {
+    it('unfolds a group, says what is in it, and folds it again', async () => {
+      await openSpool();
+      click('Edit');
+      const storage = within(screen.getByRole('dialog')).getByText('Storage').closest('details')!;
+      expect(storage).toHaveProperty('open', false);
+
+      storage.open = true;
+      fireEvent(storage, new Event('toggle'));
+      fireEvent.change(screen.getByLabelText('Location'), { target: { value: 'Dry box 2' } });
+      expect(within(storage).getByText(/Dry box 2/)).toBeInTheDocument();
+
+      storage.open = false;
+      fireEvent(storage, new Event('toggle'));
+      expect(storage).toHaveProperty('open', false);
+    });
+
+    it('does not take a half-typed number for an emptied one', async () => {
+      await openSpool();
+      click('Edit');
+      const nozzle = screen.getByLabelText(/nozzle from/i);
+      // Browsers report "2e" as an empty value, with only this to tell them apart.
+      Object.defineProperty(nozzle, 'validity', { value: { badInput: true } });
+      fireEvent.change(nozzle, { target: { value: '' } });
+
+      click('Save changes');
+
+      expect(screen.getByText('Enter a number.')).toBeInTheDocument();
+      expect(nozzle).toHaveFocus();
+      expect(patchBodies).toEqual([]);
+    });
+
     it('saves only the changed fields and shows them', async () => {
       await openSpool();
       click('Edit');
@@ -539,5 +564,36 @@ describe('FilamentDetail', () => {
 
     expect(await screen.findByText('Filacrypt')).toBeInTheDocument();
     expect(screen.getByText('Loading spool…')).toBeInTheDocument();
+  });
+
+  it('says when the NFC tag needs attention, or has not been scanned', async () => {
+    mockSpool({ tag: { uid: 'E0:04', standard: 'NFC', writeProtection: 'no', healthy: false } });
+    await openSpool();
+
+    expect(screen.getByText('Needs attention')).toBeInTheDocument();
+    expect(screen.getByText('Not scanned yet')).toBeInTheDocument();
+  });
+
+  it('shows the one nozzle temperature it knows, rather than half a range', async () => {
+    mockSpool({ minNozzleTempC: undefined, maxNozzleTempC: 230 });
+    await openSpool();
+
+    expect(screen.getByText('230 °C')).toBeInTheDocument();
+  });
+
+  it('has the same actions on a phone', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 640px)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    await openSpool();
+    expect(screen.getByRole('banner')).not.toContainElement(
+      screen.getByRole('button', { name: 'Edit' }),
+    );
+
+    click('Edit');
+
+    expect(screen.getByRole('dialog', { name: 'Edit spool' })).toBeInTheDocument();
   });
 });

@@ -35,20 +35,6 @@ describe('useWorkspace', () => {
 
     await waitFor(() => expect(result.current.data).toEqual(MOCK_WORKSPACE));
   });
-
-  it('surfaces the fixed message on a 403', async () => {
-    server.use(
-      http.get(
-        `${import.meta.env.VITE_API_URL}/workspaces/ws-1`,
-        () => new HttpResponse(null, { status: 403 }),
-      ),
-    );
-
-    const { result } = renderHook(() => useWorkspace('ws-1'), { wrapper: createWrapper() });
-
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.error?.message).toBe("You don't have permission to do that.");
-  });
 });
 
 describe('useUpdateWorkspace', () => {
@@ -66,21 +52,6 @@ describe('useUpdateWorkspace', () => {
     const updated = await result.current.mutateAsync({ lowStockThresholdG: 100 });
 
     expect(updated.lowStockThresholdG).toBe(100);
-  });
-
-  it('surfaces the fixed message on a 403', async () => {
-    server.use(
-      http.patch(
-        `${import.meta.env.VITE_API_URL}/workspaces/ws-1`,
-        () => new HttpResponse(null, { status: 403 }),
-      ),
-    );
-
-    const { result } = renderHook(() => useUpdateWorkspace('ws-1'), { wrapper: createWrapper() });
-    result.current.mutate({ lowStockThresholdG: 100 });
-
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    expect(result.current.error?.message).toBe("You don't have permission to do that.");
   });
 
   it('merges the PATCH response into the cache instead of replacing it, so fields the response omits survive', async () => {

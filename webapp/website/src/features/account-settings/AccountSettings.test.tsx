@@ -11,11 +11,6 @@ import { mockMembers } from '../../api/mock/members';
 import { mockDeletionImpact } from '../../api/mock/deletionImpact';
 import type { DeletionImpactWorkspace } from '../../api/user';
 
-vi.mock('aws-amplify/auth', () => ({
-  signOut: vi.fn().mockResolvedValue(undefined),
-  fetchAuthSession: vi.fn().mockResolvedValue({ tokens: { idToken: { toString: () => 'token' } } }),
-}));
-
 import { signOut } from 'aws-amplify/auth';
 
 const mockSignOut = vi.mocked(signOut);
@@ -77,21 +72,6 @@ describe('AccountSettings', () => {
     expect(screen.getByRole('radio', { name: 'NFC scan' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByDisplayValue(String(mockWorkspace.lowStockThresholdG))).toBeInTheDocument();
     expect(screen.getByDisplayValue(String(mockWorkspace.defaultDiameterMm))).toBeInTheDocument();
-  });
-
-  it('does not render a Security card', async () => {
-    renderAccountSettings();
-    await screen.findByText(mockUser.name);
-
-    expect(screen.queryByText('Security')).not.toBeInTheDocument();
-    expect(screen.queryByText('Two-factor authentication')).not.toBeInTheDocument();
-  });
-
-  it('does not render a Default printer field', async () => {
-    renderAccountSettings();
-    await screen.findByText(mockUser.name);
-
-    expect(screen.queryByText('Default printer')).not.toBeInTheDocument();
   });
 
   it('saves edited preference and inventory-default changes together', async () => {
@@ -286,6 +266,10 @@ describe('AccountSettings', () => {
         await screen.findByText(/choose what happens to your workspaces/i),
       ).toBeInTheDocument();
       expect(screen.queryByText(/type.*to confirm/i)).not.toBeInTheDocument();
+
+      const dialog = within(screen.getByRole('dialog'));
+      fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('carries the chosen workspace resolution from the impact modal through the email-confirm modal into the DELETE /me request', async () => {

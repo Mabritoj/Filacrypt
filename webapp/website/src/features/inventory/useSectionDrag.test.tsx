@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { act } from 'react';
 import { targetIndex, useSectionDrag } from './useSectionDrag';
@@ -35,7 +35,7 @@ const item = (key: string) => screen.getByRole('button', { name: key }).closest(
 describe('useSectionDrag', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    window.scrollBy = vi.fn();
+    vi.stubGlobal('scrollBy', vi.fn());
     // jsdom has no layout, so sections get a fixed one.
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
       this: HTMLElement,
@@ -43,10 +43,6 @@ describe('useSectionDrag', () => {
       const index = [...(this.parentElement?.children ?? [])].indexOf(this);
       return new DOMRect(0, 200 + index * STEP, 300, HEIGHT);
     });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.restoreAllMocks();
   });
 
   it('follows the pointer, slides the others aside, and reorders on release', () => {
@@ -84,6 +80,40 @@ describe('useSectionDrag', () => {
 
     fireEvent.keyDown(window, { key: 'Escape' });
     act(() => vi.runAllTimers());
+  });
+
+  it('does not count the click that ends a drag as a click', () => {
+    render(<List keys={['PLA', 'PC']} onReorder={vi.fn()} />);
+    const clicked = vi.fn();
+    screen.getByText('PC').addEventListener('click', clicked);
+
+    pointer('pointerdown', screen.getByText('PC'), 330);
+    pointer('pointermove', window, 330 - STEP);
+    pointer('pointerup', window);
+    fireEvent.click(screen.getByText('PC'));
+    expect(clicked).not.toHaveBeenCalled();
+
+    act(() => vi.runAllTimers());
+    fireEvent.click(screen.getByText('PC'));
+    expect(clicked).toHaveBeenCalledOnce();
+  });
+
+  it('is not disturbed by a second finger', () => {
+    const onReorder = vi.fn();
+    render(<List keys={['PLA', 'PC']} onReorder={onReorder} />);
+    const otherFinger = (type: string, clientY: number) =>
+      fireEvent(window, Object.assign(new MouseEvent(type, { clientY }), { pointerId: 2 }));
+
+    pointer('pointerdown', screen.getByText('PC'), 330);
+    pointer('pointermove', window, 330 - STEP);
+    otherFinger('pointermove', 330);
+    otherFinger('pointerup', 330);
+    otherFinger('pointercancel', 330);
+    expect(states()).toEqual(['aside', 'held']);
+
+    pointer('pointerup', window);
+    act(() => vi.runAllTimers());
+    expect(onReorder).toHaveBeenCalledExactlyOnceWith(['PC', 'PLA']);
   });
 
   it('leaves a plain click alone', () => {

@@ -11,11 +11,16 @@ info:
     frontend's Amplify integration — there is no username/password grant
     exposed by this API directly.
 
-    All error responses share one envelope: `{ "error": { "code": "...",
-    "message": "..." } }`. Success responses are a single JSON object with one
+    Errors share one envelope: `{ "error": { "code": "...", "message": "..." } }`.
+    The exceptions are a `401` or `403`, which API Gateway answers itself, before
+    any handler runs, as `{ "message": "..." }`. Every response a handler sends
+    has an `X-Correlation-Id` header, which finds the request in the logs. Success responses are a single JSON object with one
     named top-level key matching the resource (`{ "user": ... }`,
     `{ "workspace": ... }`, `{ "spools": [...] }`, etc.) — never a bare array
     or scalar at the top level.
+
+    The inventory assistant is not part of this API: it streams its answers from
+    `https://filacrypt.com/chat`. See `docs/api.md`.
   contact:
     name: Filacrypt
     url: https://filacrypt.com
@@ -34,10 +39,12 @@ tags:
     description: The signed-in user's own profile and one-time provisioning
   - name: Workspace
     description: Workspace metadata and settings
+  - name: Members
+    description: Who may use a workspace, and what they may do there
   - name: Spools
     description: Filament spool inventory, scoped to a workspace
   - name: Usage Events
-    description: Print-job usage history for a spool
+    description: A spool's weight history
 
 paths:
   /health:
@@ -99,7 +106,7 @@ paths:
         changed. There's no way to update `name`/`username`/`email` here;
         Profile is read-only. Each present preference key is validated
         against its fixed set of allowed values (`currency` is free-form,
-        not enum-validated).
+        not enum-validated). Unknown keys are ignored.
       requestBody:
         required: true
         content:
@@ -118,7 +125,7 @@ paths:
                   user:
                     $ref: '#/components/schemas/User'
         '400':
-          description: A present preference key has a value outside its allowed set, or the body isn't valid JSON
+          description: "`preferences` isn't an object, a key in it has a value outside its allowed set, or the body isn't a JSON object"
           content:
             application/json:
               schema:
@@ -146,24 +153,65 @@ paths:
 
         Cascades per workspace the user belongs to: if they're the sole
         member, the whole workspace (metadata, spools, usage events) is
-        deleted; if they're a non-owner member, only their own membership
-        row is removed; if they're an owner with other members, ownership is
-        reassigned to another member first (a stopgap for a scenario no
-        current invite/add-member flow can actually produce), then their
-        membership row is removed.
+        deleted; if they're not its owner, only their own membership is
+        removed; if they own it and it has other members, the body has to say
+        what happens to it. `GET /me/deletion-impact` lists those workspaces.
 
         Runs as a sequence of batched, idempotent deletes rather than one
-        transaction — safe to retry if interrupted partway through. The
+        transaction, so it is safe to retry if interrupted partway through. The
         Cognito user is only removed after all DynamoDB cleanup succeeds.
+      requestBody:
+        required: false
+        description: Needed only when `GET /me/deletion-impact` lists a workspace
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeleteAccountInput'
       responses:
         '204':
           description: Deleted
+        '400':
+          description: >
+            `RESOLUTION_REQUIRED`: a workspace is missing its decision, and
+            `error.workspaceIds` lists which. `VALIDATION_ERROR`: a `newOwnerId`
+            isn't another member of that workspace, or the body isn't a JSON
+            object. Nothing has been deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '404':
           description: The profile was already gone (e.g. a retried request after a prior successful delete)
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /me/deletion-impact:
+    get:
+      tags: [Identity]
+      summary: List the workspaces that need a decision before the account can be deleted
+      operationId: getDeletionImpact
+      description: >
+        The workspaces the caller owns that have other members, each with those
+        members to choose a new owner from. Empty when `DELETE /me` needs no body.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [workspaces]
+                properties:
+                  workspaces:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DeletionImpactWorkspace'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -179,7 +227,7 @@ paths:
         the owner membership record, all in one transaction. Enforces
         case-insensitive username uniqueness. **Idempotent**: calling this
         again for an already-provisioned user returns their existing data
-        with `200` instead of erroring — safe to retry.
+        with `200`, whatever the body says.
       requestBody:
         required: true
         content:
@@ -200,7 +248,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserAndWorkspaces'
         '400':
-          description: Missing `name`/`username`, or the request body isn't valid JSON
+          description: Missing or blank `name`/`username`, or the body isn't a JSON object
           content:
             application/json:
               schema:
@@ -227,7 +275,8 @@ paths:
         `lowStockThresholdG`, `defaultDiameterMm`, and `defaultEmptySpoolWeightG`
         are defensively defaulted on every read if missing from the stored
         record (covers workspaces provisioned before these fields existed) —
-        the response always includes all three, never `undefined`.
+        the response always includes all three, never `undefined`. Any member
+        may read it.
       responses:
         '200':
           description: OK
@@ -256,12 +305,9 @@ paths:
       summary: Update workspace settings
       operationId: updateWorkspace
       description: >
-        Partial update — only the four fields listed in
-        `UpdateWorkspaceInput` may be set; any other key in the body is
-        silently ignored. Each present field's type is validated
-        (`lowStockThresholdG`/`defaultDiameterMm`/`defaultEmptySpoolWeightG`
-        must be numbers, `defaultPrinterId` must be a string) before being
-        written.
+        Partial update. Only the four fields listed in `UpdateWorkspaceInput`
+        may be set; any other key is a `400`, as is a value of the wrong type.
+        Needs the owner or an admin.
       requestBody:
         required: true
         content:
@@ -280,7 +326,7 @@ paths:
                   workspace:
                     $ref: '#/components/schemas/Workspace'
         '400':
-          description: A present field has the wrong type, or the body isn't valid JSON
+          description: A field is unknown or has a value it can't hold (`error.message` says which), or the body isn't a JSON object
           content:
             application/json:
               schema:
@@ -305,6 +351,7 @@ paths:
       tags: [Spools]
       summary: List all spools in a workspace
       operationId: listSpools
+      description: Needs filament `read`.
       responses:
         '200':
           description: OK (empty array if the workspace has no spools yet)
@@ -329,11 +376,10 @@ paths:
       summary: Add a new spool to the workspace
       operationId: createSpool
       description: >
-        `workspaceId` and `addedBy` are **always** server-derived (from the
-        URL path and the caller's JWT `sub` claim, respectively) — any value
-        sent for either field in the request body is silently ignored, even
-        though both are part of the `NewSpool` shape. `id`, `createdAt`, and
-        `updatedAt` are also server-generated.
+        `id`, `workspaceId`, `addedBy`, `createdAt` and `updatedAt` are always
+        set by the server. A value sent for one of them is ignored, like any
+        other field that isn't in `NewSpool`. The starting weight opens the
+        spool's weight history. Needs filament `create`.
       requestBody:
         required: true
         content:
@@ -352,7 +398,7 @@ paths:
                   spool:
                     $ref: '#/components/schemas/Spool'
         '400':
-          description: A required field is missing or the wrong type — see `error.message` for which one
+          description: A required field is missing, or a field has a value it can't hold (`error.message` says which), or the body isn't a JSON object
           content:
             application/json:
               schema:
@@ -372,6 +418,7 @@ paths:
       tags: [Spools]
       summary: Get one spool
       operationId: getSpool
+      description: Needs filament `read`.
       responses:
         '200':
           description: OK
@@ -400,9 +447,8 @@ paths:
       summary: Update a spool
       operationId: updateSpool
       description: >
-        Partial update — send only the fields you want to change. Each
-        present field's type is validated (numbers must be numbers, strings
-        must be strings, `tags` must be an array) before being written.
+        Partial update: send only the fields you want to change. A field that
+        isn't in `UpdateSpoolInput` is a `400`. Needs filament `update`.
       requestBody:
         required: true
         content:
@@ -421,7 +467,7 @@ paths:
                   spool:
                     $ref: '#/components/schemas/Spool'
         '400':
-          description: A present field has the wrong type, or the body isn't valid JSON
+          description: A field is unknown or has a value it can't hold (`error.message` says which), or the body isn't a JSON object
           content:
             application/json:
               schema:
@@ -442,7 +488,7 @@ paths:
       tags: [Spools]
       summary: Delete a spool
       operationId: deleteSpool
-      description: Immediate and permanent — there is no soft-delete or undo.
+      description: Immediate and permanent, with the spool's weight history. There is no undo. Needs filament `delete`.
       responses:
         '204':
           description: Deleted
@@ -479,7 +525,8 @@ paths:
         also a security control: usage events are keyed by spool ID alone
         (not nested under the workspace in storage), so this endpoint always
         confirms the spool belongs to `{workspaceId}` before returning
-        anything, closing an otherwise-real cross-tenant read.
+        anything, closing an otherwise-real cross-tenant read. Needs filament
+        `read`.
       responses:
         '200':
           description: OK
@@ -497,6 +544,205 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: No spool with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/members:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Members]
+      summary: List a workspace's members
+      operationId: listMembers
+      description: Any member may read it. In no particular order.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [members]
+                properties:
+                  members:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WorkspaceMember'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Members]
+      summary: Add someone to the workspace
+      operationId: inviteMember
+      description: >
+        Adds an existing Filacrypt user right away; nothing is emailed. They
+        start as a `member` with every filament permission off. Needs the owner
+        or an admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteMemberInput'
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [member]
+                properties:
+                  member:
+                    $ref: '#/components/schemas/WorkspaceMember'
+        '400':
+          description: "`email` is missing, or the body isn't a JSON object"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No Filacrypt user has that email
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`ALREADY_MEMBER`: they are in this workspace already"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/members/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/UserId'
+    delete:
+      tags: [Members]
+      summary: Remove someone from the workspace
+      operationId: removeMember
+      description: >
+        They lose access immediately; the spools they added stay. Needs the
+        owner or an admin. The owner can't be removed (`403`).
+      responses:
+        '204':
+          description: Removed
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: They aren't a member of this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/members/{userId}/role:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/UserId'
+    patch:
+      tags: [Members]
+      summary: Make a member an admin, or an admin a member
+      operationId: updateMemberRole
+      description: >
+        Needs the owner. Ownership itself only moves when the owner deletes
+        their account.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMemberRoleInput'
+      responses:
+        '200':
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [member]
+                properties:
+                  member:
+                    $ref: '#/components/schemas/WorkspaceMember'
+        '400':
+          description: "`role` isn't `admin` or `member`, the target is the owner, or the body isn't a JSON object"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: They aren't a member of this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/members/{userId}/permissions:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/UserId'
+    patch:
+      tags: [Members]
+      summary: Change what a member may do with filament
+      operationId: updateMemberPermissions
+      description: >
+        Partial update: permissions left out stay as they are. They only matter
+        for the role `member`, since an owner or admin may do everything. Needs
+        the owner or an admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMemberPermissionsInput'
+      responses:
+        '200':
+          description: Updated member
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [member]
+                properties:
+                  member:
+                    $ref: '#/components/schemas/WorkspaceMember'
+        '400':
+          description: A permission is unknown or not a boolean, the target is the owner, or the body isn't a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: They aren't a member of this workspace
           content:
             application/json:
               schema:
@@ -525,10 +771,9 @@ components:
       in: path
       required: true
       description: >
-        Not derived from the token — every route validates the caller is
-        actually a member of this specific workspace (`403` if not), so this
-        is safe to pass explicitly even though today's provisioning flow
-        only ever gives a user one workspace.
+        Not derived from the token. Every route first checks that the caller is
+        a member of this workspace, with the role or permission the route needs
+        (`403` if not).
       schema:
         type: string
         format: uuid
@@ -539,20 +784,32 @@ components:
       schema:
         type: string
         format: uuid
+    UserId:
+      name: userId
+      in: path
+      required: true
+      description: The member's `User.id`, not the caller's
+      schema:
+        type: string
 
   responses:
     Unauthorized:
-      description: Missing or invalid bearer token
+      description: >
+        No bearer token. On `/me` and `/user/setup`, also an invalid or expired
+        one; `/workspaces/...` routes answer that with a `403`.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/GatewayError'
     Forbidden:
-      description: Authenticated, but not a member of this workspace
+      description: >
+        The token is invalid or expired, or the caller isn't a member of this
+        workspace, or lacks the role or permission this route needs. The response
+        doesn't say which.
       content:
         application/json:
           schema:
-            $ref: '#/components/schemas/Error'
+            $ref: '#/components/schemas/GatewayError'
     InternalError:
       description: Unexpected server error
       content:
@@ -573,12 +830,26 @@ components:
               type: string
               example: NOT_FOUND
               description: >
-                Machine-readable: `VALIDATION_ERROR`, `NOT_FOUND`,
-                `FORBIDDEN`, `USERNAME_TAKEN`, `METHOD_NOT_ALLOWED`, or
-                `INTERNAL_ERROR`.
+                Machine-readable: `VALIDATION_ERROR`, `RESOLUTION_REQUIRED`,
+                `NOT_FOUND`, `USERNAME_TAKEN`, `ALREADY_MEMBER`,
+                `METHOD_NOT_ALLOWED`, or `INTERNAL_ERROR`.
             message:
               type: string
               example: Workspace not found
+            workspaceIds:
+              type: array
+              description: Only with `RESOLUTION_REQUIRED`, the workspaces still missing a decision
+              items:
+                type: string
+                format: uuid
+
+    GatewayError:
+      type: object
+      description: API Gateway's own answer, sent without reaching a handler
+      properties:
+        message:
+          type: string
+          example: Forbidden
 
     UserPreferences:
       type: object
@@ -694,10 +965,122 @@ components:
             type: string
             format: uuid
           description: >
-            Every workspace this user belongs to. Today's provisioning flow
-            always produces exactly one (their own, auto-created at setup);
-            the shape is a list because the schema doesn't rule out more in
-            the future.
+            Every workspace this user belongs to: their own, created at setup,
+            and any they were added to since.
+
+    DeletionImpactWorkspace:
+      type: object
+      required: [workspaceId, name, members]
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        members:
+          type: array
+          description: Everyone in it but the caller
+          items:
+            type: object
+            required: [userId, name, role]
+            properties:
+              userId:
+                type: string
+              name:
+                type: string
+              role:
+                $ref: '#/components/schemas/WorkspaceRole'
+
+    DeleteAccountInput:
+      type: object
+      properties:
+        workspaceResolutions:
+          type: object
+          description: One entry per workspace from `GET /me/deletion-impact`, by its ID
+          additionalProperties:
+            type: object
+            required: [action]
+            properties:
+              action:
+                type: string
+                enum: [reassign, delete]
+              newOwnerId:
+                type: string
+                description: Needed for `reassign`, the `userId` of another member
+          example:
+            3f1c0f0e-5d0b-4f0e-9a57-0f6f0a3b2c1d: { action: reassign, newOwnerId: 7b2d-user-id }
+
+    WorkspaceRole:
+      type: string
+      enum: [owner, admin, member]
+
+    FilamentPermissions:
+      type: object
+      description: What someone with the role `member` may do. An owner or admin may do everything.
+      required: [create, read, update, delete]
+      properties:
+        create:
+          type: boolean
+        read:
+          type: boolean
+        update:
+          type: boolean
+        delete:
+          type: boolean
+
+    WorkspaceMember:
+      type: object
+      required: [userId, name, email, role, joinedAt]
+      properties:
+        userId:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/WorkspaceRole'
+        filamentPermissions:
+          $ref: '#/components/schemas/FilamentPermissions'
+        joinedAt:
+          type: string
+          format: date-time
+
+    InviteMemberInput:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+          description: Matched case-insensitively
+
+    UpdateMemberRoleInput:
+      type: object
+      required: [role]
+      properties:
+        role:
+          type: string
+          enum: [admin, member]
+
+    UpdateMemberPermissionsInput:
+      type: object
+      required: [filamentPermissions]
+      properties:
+        filamentPermissions:
+          type: object
+          additionalProperties: false
+          description: Only the permissions to change
+          properties:
+            create:
+              type: boolean
+            read:
+              type: boolean
+            update:
+              type: boolean
+            delete:
+              type: boolean
 
     SetupProfileInput:
       type: object
@@ -711,7 +1094,7 @@ components:
 
     Workspace:
       type: object
-      required: [id, name, ownerId, lowStockThresholdG, defaultDiameterMm, defaultEmptySpoolWeightG, createdAt]
+      required: [id, name, ownerId, lowStockThresholdG, defaultDiameterMm, defaultEmptySpoolWeightG, createdAt, callerRole]
       properties:
         id:
           type: string
@@ -736,6 +1119,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        callerRole:
+          $ref: '#/components/schemas/WorkspaceRole'
+        callerFilamentPermissions:
+          $ref: '#/components/schemas/FilamentPermissions'
 
     UpdateWorkspaceInput:
       type: object
@@ -776,30 +1163,10 @@ components:
         memoryTotalBytes:
           type: integer
 
-    Spool:
+    SpoolFields:
       type: object
-      required:
-        - id
-        - workspaceId
-        - brand
-        - materialType
-        - materialName
-        - tags
-        - netWeightG
-        - remainingWeightG
-        - filamentDiameterMm
-        - status
-        - addedBy
-        - createdAt
-        - updatedAt
+      description: The facts about a spool that a request can set
       properties:
-        id:
-          type: string
-          format: uuid
-        workspaceId:
-          type: string
-          format: uuid
-          description: Server-derived on create — see `POST .../spools`
         brand:
           type: string
         materialType:
@@ -903,45 +1270,49 @@ components:
           format: date-time
         countryOfOrigin:
           type: string
-        tag:
-          $ref: '#/components/schemas/SpoolNfcTagStatus'
-        addedBy:
-          type: string
-          description: Server-derived on create (JWT `sub`) — see `POST .../spools`
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
+
+    Spool:
+      allOf:
+        - $ref: '#/components/schemas/SpoolFields'
+        - type: object
+          required: [id, workspaceId, brand, materialType, materialName, tags, netWeightG, remainingWeightG, filamentDiameterMm, status, addedBy, createdAt, updatedAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            workspaceId:
+              type: string
+              format: uuid
+            tag:
+              $ref: '#/components/schemas/SpoolNfcTagStatus'
+            addedBy:
+              type: string
+              description: The `User.id` who added it
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
 
     NewSpool:
-      description: >
-        The full `Spool` shape minus server-generated fields (`id`,
-        `createdAt`, `updatedAt`). `workspaceId` and `addedBy` are part of
-        this shape but ignored server-side — see `POST .../spools`.
       allOf:
-        - $ref: '#/components/schemas/Spool'
-      # id/createdAt/updatedAt are omitted by convention here, not by OpenAPI
-      # mechanics -- this schema exists for documentation clarity; POST
-      # accepts (and ignores) all Spool fields, since the handler validates
-      # only the specific required subset called out below.
+        - $ref: '#/components/schemas/SpoolFields'
+        - type: object
+          required: [brand, materialType, materialName, tags, netWeightG, remainingWeightG, filamentDiameterMm, status]
+          properties:
+            tag:
+              $ref: '#/components/schemas/SpoolNfcTagStatus'
 
     UpdateSpoolInput:
       description: >
-        Every field optional — send only what you want to change. Excludes
-        `id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt`
-        (server-controlled) and `tag` (NFC hardware state, only ever written
-        by an actual tag scan/write). Everything else in `Spool`, including
-        `netWeightG`, is updatable via this endpoint even where the current
-        frontend UI doesn't expose an editor for it. Send `null` to clear an
-        optional field. A change to `remainingWeightG` is also added to the
-        spool's weight history.
+        Every field is optional. Send `null` to clear one, except those every
+        spool has: `brand`, `materialType`, `materialName`, `status`, `tags`,
+        `netWeightG`, `remainingWeightG` and `filamentDiameterMm`. The NFC `tag`
+        can't be changed here: it is only set when the spool is created. A change
+        to `remainingWeightG` is also added to the spool's weight history.
       allOf:
-        - $ref: '#/components/schemas/Spool'
-      # As with NewSpool, the exclusions above are documentation-only --
-      # PATCH .../spools/{spoolId} validates each present key against its
-      # own allowlist server-side, not against this schema mechanically.
+        - $ref: '#/components/schemas/SpoolFields'
 
     UsageEvent:
       type: object
@@ -973,7 +1344,7 @@ components:
           description: Not yet a real foreign key — no Printer resource exists in this API yet
         loggedBy:
           type: string
-          description: The `User.id` who logged this usage event
+          description: The `User.id` who changed the weight
         occurredAt:
           type: string
           format: date-time

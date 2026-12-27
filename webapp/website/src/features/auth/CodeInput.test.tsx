@@ -66,4 +66,23 @@ describe('CodeInput', () => {
 
     boxes().forEach((input) => expect(input).toBeDisabled());
   });
+
+  it('takes the digits out of whatever is pasted, and waits for the rest of a short code', () => {
+    const onChange = vi.fn();
+    const onComplete = vi.fn();
+    renderWithProviders(<CodeInput value="" onChange={onChange} onComplete={onComplete} />);
+    const paste = (text: string) =>
+      fireEvent.paste(boxes()[0], { clipboardData: { getData: () => text } });
+
+    paste('no digits here');
+    expect(onChange).not.toHaveBeenCalled();
+
+    paste('12-34');
+    expect(onChange).toHaveBeenCalledWith('1234');
+    expect(onComplete).not.toHaveBeenCalled();
+    expect(boxes()[4]).toHaveFocus();
+
+    paste('Your code is 123 456 789');
+    expect(onComplete).toHaveBeenCalledWith('123456');
+  });
 });

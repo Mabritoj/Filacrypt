@@ -1,118 +1,112 @@
-import { describe, expect, test, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ChatWidget } from './ChatWidget';
+import { beforeEach, describe, expect, test } from 'vitest';
+import { fireEvent, screen } from '@testing-library/react';
+import { delay, http, HttpResponse } from 'msw';
+import { mockSpools } from '../../api/mock/spools';
+import { mockUser } from '../../api/mock/user';
+import { mockWorkspace } from '../../api/mock/workspace';
 import spinStyles from '../../components/spoolSpin.module.css';
+import { renderWithProviders } from '../../test/helpers';
+import { server } from '../../test/msw/server';
+import { ChatWidget } from './ChatWidget';
 
-const mockSend = vi.fn();
-let mockState = { messages: [] as unknown[], isStreaming: false, error: null as string | null };
-
-vi.mock('./useChatStream', () => ({
-  useChatStream: () => ({ ...mockState, send: mockSend }),
-}));
-vi.mock('../../hooks/useWorkspaceId', () => ({ useWorkspaceId: () => 'ws-1' }));
-vi.mock('../../api/spools', () => ({
-  useSpools: () => ({
-    data: [
-      {
-        id: 'sp-1',
-        brand: 'Prusament',
-        materialType: 'PLA',
-        materialName: 'Galaxy Black',
-        colorHex: '#000000',
-        tags: [],
-        netWeightG: 1000,
-        remainingWeightG: 720,
-        filamentDiameterMm: 1.75,
-        status: 'in_use',
-        workspaceId: 'ws-1',
-        addedBy: 'u',
-        createdAt: '',
-        updatedAt: '',
-      },
-    ],
-  }),
-}));
-vi.mock('../../api/workspace', () => ({
-  useWorkspace: () => ({ data: { lowStockThresholdG: 200 } }),
-}));
-vi.mock('../../api/user', () => ({ usePreferences: () => ({ weightUnit: 'g' }) }));
-
-function renderWidget() {
-  return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
-        <ChatWidget />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-}
+const API = import.meta.env.VITE_API_URL;
+const CHAT = import.meta.env.VITE_CHAT_URL;
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  mockState = { messages: [], isStreaming: false, error: null };
+  server.use(
+    http.get(`${API}/me`, () => HttpResponse.json({ user: mockUser, workspaceIds: ['ws-1'] })),
+    http.get(`${API}/workspaces/ws-1`, () => HttpResponse.json({ workspace: mockWorkspace })),
+    http.get(`${API}/workspaces/ws-1/spools`, () => HttpResponse.json({ spools: mockSpools })),
+  );
 });
 
+/** Answers every question with these events. */
+function answerWith(...events: object[]) {
+  const lines = [...events, { type: 'done' }].map((event) => `${JSON.stringify(event)}\n`);
+  server.use(http.post(CHAT, () => HttpResponse.text(lines.join(''))));
+}
+
+const badge = () => screen.getByRole('button', { name: /inventory assistant chat/i });
+
+function openChat() {
+  renderWithProviders(<ChatWidget />);
+  fireEvent.click(badge());
+  return screen.getByRole('textbox', { name: 'Ask a question' });
+}
+
+function ask(question: string) {
+  const box = openChat();
+  fireEvent.change(box, { target: { value: question } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+  return box;
+}
+
 describe('ChatWidget', () => {
-  test('renders without crashing', () => {
-    renderWidget();
-    expect(
-      screen.getByRole('button', { name: /open inventory assistant chat/i }),
-    ).toBeInTheDocument();
+  test('opens and closes from its button, and closes from inside', () => {
+    openChat();
+    expect(badge()).toHaveAccessibleName('Close inventory assistant chat');
+
+    fireEvent.click(badge());
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(badge()).toHaveAccessibleName('Open inventory assistant chat');
+
+    fireEvent.click(badge());
+    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
-  test('opens the panel when the badge is clicked', () => {
-    renderWidget();
-    fireEvent.click(screen.getByRole('button', { name: /open inventory assistant chat/i }));
-    expect(screen.getByRole('textbox', { name: /ask a question/i })).toBeInTheDocument();
+  test('shows the question, the answer and the spools it is about', async () => {
+    answerWith(
+      { type: 'text', delta: 'One match.' },
+      { type: 'spools', ids: ['spool-galaxy-black'] },
+    );
+    const box = ask('what black filament?');
+
+    expect(screen.getByText('what black filament?')).toBeInTheDocument();
+    expect(box).toHaveValue('');
+    expect(await screen.findByText('One match.')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /galaxy black/i })).toHaveAttribute(
+      'href',
+      '/inventory/spool-galaxy-black',
+    );
   });
 
-  test('closes the panel when the badge is clicked while open', () => {
-    renderWidget();
-    fireEvent.click(screen.getByRole('button', { name: /open inventory assistant chat/i }));
-    expect(screen.getByRole('textbox', { name: /ask a question/i })).toBeInTheDocument();
+  test('leaves out a spool that has since been deleted', async () => {
+    answerWith({ type: 'spools', ids: ['spool-galaxy-black', 'spool-gone'] });
+    ask('which ones?');
 
-    fireEvent.click(screen.getByRole('button', { name: /close inventory assistant chat/i }));
-    expect(screen.queryByRole('textbox', { name: /ask a question/i })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /galaxy black/i })).toBeInTheDocument();
+    expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
-  test('sends the typed question', () => {
-    renderWidget();
-    fireEvent.click(screen.getByRole('button', { name: /open inventory assistant chat/i }));
-    const input = screen.getByRole('textbox', { name: /ask a question/i });
-    fireEvent.change(input, { target: { value: 'what black filament?' } });
-    fireEvent.submit(input.closest('form')!);
-    expect(mockSend).toHaveBeenCalledWith('what black filament?');
+  test('shows what went wrong', async () => {
+    answerWith({ type: 'error', message: 'Your session has expired. Please sign in again.' });
+    ask('hi');
+
+    expect(await screen.findByText(/session has expired/i)).toBeInTheDocument();
   });
 
-  test('renders a spool card for a referenced id', () => {
-    mockState.messages = [
-      { role: 'user', text: 'black?', spoolIds: [] },
-      { role: 'assistant', text: 'One match.', spoolIds: ['sp-1'] },
-    ];
-    renderWidget();
-    fireEvent.click(screen.getByRole('button', { name: /open inventory assistant chat/i }));
-    expect(screen.getByText('Galaxy Black')).toBeInTheDocument();
+  test('has nothing to send until something is typed', () => {
+    openChat();
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
-  test('shows an error message', () => {
-    mockState.error = 'boom';
-    renderWidget();
-    fireEvent.click(screen.getByRole('button', { name: /open inventory assistant chat/i }));
-    expect(screen.getByText('boom')).toBeInTheDocument();
-  });
+  test('spins its icon only while an answer is coming', async () => {
+    server.use(
+      http.post(CHAT, async () => {
+        await delay(20);
+        return HttpResponse.text('{"type":"text","delta":"Done."}\n');
+      }),
+    );
+    const icon = () => badge().querySelector('svg');
+    const box = openChat();
+    expect(icon()).not.toHaveClass(spinStyles.spin);
 
-  test('spins the badge icon while streaming', () => {
-    mockState.isStreaming = true;
-    renderWidget();
-    const badge = screen.getByRole('button', { name: /open inventory assistant chat/i });
-    expect(badge.querySelector('svg')).toHaveClass(spinStyles.spin);
-  });
+    fireEvent.change(box, { target: { value: 'hi' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(icon()).toHaveClass(spinStyles.spin);
 
-  test('does not spin the badge icon when idle', () => {
-    renderWidget();
-    const badge = screen.getByRole('button', { name: /open inventory assistant chat/i });
-    expect(badge.querySelector('svg')).not.toHaveClass(spinStyles.spin);
+    await screen.findByText('Done.');
+    expect(icon()).not.toHaveClass(spinStyles.spin);
   });
 });

@@ -63,4 +63,20 @@ describe('useRovingSelection', () => {
     fireEvent.keyDown(button('a'), { key: 'ArrowDown' });
     expect(onSelect).not.toHaveBeenCalled();
   });
+
+  it('moves with Up and Down too, and leaves every other key alone', () => {
+    const onSelect = vi.fn();
+    render(<Group onSelect={onSelect} />);
+
+    fireEvent.keyDown(button('a'), { key: 'ArrowDown' });
+    expect(button('b')).toHaveFocus();
+    fireEvent.keyDown(button('b'), { key: 'ArrowUp' });
+    fireEvent.keyDown(button('a'), { key: 'ArrowUp' });
+    expect(button('c')).toHaveFocus();
+    expect(onSelect).toHaveBeenCalledTimes(3);
+
+    // `false` would mean the key was swallowed.
+    expect(fireEvent.keyDown(button('c'), { key: 'Tab' })).toBe(true);
+    expect(onSelect).toHaveBeenCalledTimes(3);
+  });
 });

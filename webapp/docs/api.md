@@ -1,16 +1,17 @@
 # Filacrypt API
 
-Backend API reference. For the formal machine-readable version (schemas, exact types, importable into Postman/Insomnia/codegen), see [`openapi.yaml`](../openapi.yaml) at the repo root.
+Backend API reference. For the formal machine-readable version (schemas, exact types, importable into Postman/Insomnia/codegen), see [`openapi.yaml`](../openapi.yaml).
 
 - **Base URL:** `https://api.filacrypt.com`
 - **Auth:** every route except `/health` requires `Authorization: Bearer <Cognito ID token>`
 - **Content type:** `application/json` throughout
+- **Assistant:** the chat streams its answers from its own address, `https://filacrypt.com/chat`; see [Chat](#post-chat)
 
 ## Authentication
 
-There's no username/password on this API — sign-in is passwordless, via Cognito's native email-OTP `USER_AUTH` flow: the frontend calls `signIn()` with the user's email (AWS Amplify), Cognito emails a 6-digit code, and `confirmSignIn()` submits it. The resulting **ID token** (not the access token) is what gets sent as the bearer token; API Gateway's JWT authorizer validates it against the Cognito user pool before a request ever reaches a Lambda, and the token's `sub` claim identifies the caller to every handler — this validation is identical regardless of how the token was issued.
+There's no username/password on this API — sign-in is passwordless, via Cognito's native email-OTP `USER_AUTH` flow: the frontend calls `signIn()` with the user's email (AWS Amplify), Cognito emails an 8-digit code, and `confirmSignIn()` submits it. The resulting **ID token** (not the access token) is what gets sent as the bearer token; API Gateway's JWT authorizer validates it against the Cognito user pool before a request ever reaches a Lambda, and the token's `sub` claim identifies the caller to every handler — this validation is identical regardless of how the token was issued.
 
-A request with no token, or an invalid/expired one, never reaches application code — API Gateway returns `401` itself.
+A request without a token never reaches application code: API Gateway returns `401` itself. So does an invalid or expired token on `/me` and `/user/setup`. On `/workspaces/...` routes, where our own authorizer checks the token, an invalid or expired one is a `403`.
 
 ## Response conventions
 
@@ -22,13 +23,36 @@ A request with no token, or an invalid/expired one, never reaches application co
 { "error": { "code": "NOT_FOUND", "message": "Workspace not found" } }
 ```
 
-`code` is one of: `VALIDATION_ERROR` (400), `FORBIDDEN` (403), `NOT_FOUND` (404), `USERNAME_TAKEN` (409), `METHOD_NOT_ALLOWED` (405), `INTERNAL_ERROR` (500).
+`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`.
+
+A `401` or `403` is the exception: API Gateway sends those itself, as `{ "message": "Unauthorized" }` or `{ "message": "Forbidden" }`.
+
+**Request bodies:** a body that isn't valid JSON, or is JSON but not an object, is a `400` on every route that reads one. A number has to be one the database can hold (`1e999` is a `400`).
+
+**Tracing:** every response a handler sends has an `X-Correlation-Id` header, the ID all of that request's log lines carry.
 
 ## Authorization model
 
-Every `/workspaces/{workspaceId}/...` route (all of them, eight total) enforces one rule: **the caller must be a member of `{workspaceId}`**, checked once, centrally, before any of that request's actual logic runs. There is no other authorization layer — `workspaceId` is an explicit path parameter (not derived from the token), so this membership check is the only thing preventing one user from reading or writing a workspace they don't belong to. A non-member gets `403 FORBIDDEN`.
+Every `/workspaces/{workspaceId}/...` route is checked once, centrally, before any of that request's actual logic runs. The caller must be a member of `{workspaceId}`, with a role or permission that allows the route. Anything else is a `403`, which doesn't say why. `workspaceId` is an explicit path parameter, not derived from the token, so this check is what keeps one user out of another's workspace.
 
-`/me` and `/user/setup` have no `workspaceId` — they operate on the caller's own identity (the JWT's `sub`), nothing else.
+A member has one of three roles. `owner` and `admin` may do everything with filament; a `member` only what their four filament permissions (`create`, `read`, `update`, `delete`) allow, all off when they join.
+
+| Route | Who may call it |
+| --- | --- |
+| `GET /workspaces/{workspaceId}` | any member |
+| `PATCH /workspaces/{workspaceId}` | owner, admin |
+| `GET .../spools`, `GET .../spools/{spoolId}`, `GET .../spools/{spoolId}/usage` | owner, admin, or filament `read` |
+| `POST .../spools` | owner, admin, or filament `create` |
+| `PATCH .../spools/{spoolId}` | owner, admin, or filament `update` |
+| `DELETE .../spools/{spoolId}` | owner, admin, or filament `delete` |
+| `GET .../members` | any member |
+| `POST .../members`, `PATCH .../members/{userId}/permissions` | owner, admin |
+| `PATCH .../members/{userId}/role` | owner |
+| `DELETE .../members/{userId}` | owner, admin; never for the owner themselves |
+
+The rules live in `handlers/permission-authorizer/util/routeRequirements.ts`.
+
+`/me` and `/user/setup` have no `workspaceId`: they operate on the caller's own identity (the JWT's `sub`), nothing else.
 
 ## Endpoints
 
@@ -53,10 +77,10 @@ Request body:
 { "preferences": { "weightUnit": "kg", "theme": "light" } }
 ```
 
-Each present preference key is validated against its fixed set of allowed values: `weightUnit` (`g`/`kg`), `temperatureUnit` (`C`/`F`), `lengthUnit` (`m`/`ft`), `theme` (`dark`/`light`), `defaultEntryMode` (`nfc`/`manual`). `currency` is a free-form string (not enum-validated), matching the frontend's open-ended currency toggle. `materialOrder` is a list of up to 100 distinct material types (`["PETG", "PLA"]`), replaced whole on each update; an empty list means the inventory page orders its sections automatically.
+Each present preference key is validated against its fixed set of allowed values: `weightUnit` (`g`/`kg`), `temperatureUnit` (`C`/`F`), `lengthUnit` (`m`/`ft`), `theme` (`dark`/`light`), `defaultEntryMode` (`nfc`/`manual`). `currency` is a free-form string (not enum-validated), matching the frontend's open-ended currency toggle. `materialOrder` is a list of up to 100 distinct material types (`["PETG", "PLA"]`), replaced whole on each update; an empty list means the inventory page orders its sections automatically. Unknown keys are ignored.
 
 - **200** → `{ "user": {...} }` (the full, merged profile)
-- **400** → a present preference key has a value outside its allowed set, or invalid JSON
+- **400** → `preferences` isn't an object, or a key in it has a value outside its allowed set
 - **404** → not an error condition in the schema sense, but shouldn't normally happen for a signed-in caller — means the profile row was deleted (e.g. mid-request account deletion) between token issuance and this request
 
 ### `DELETE /me`
@@ -69,13 +93,31 @@ Cascade behavior per workspace the user belongs to:
 
 - **Sole member** → the entire workspace is deleted: metadata, spools, and every spool's usage events.
 - **Member, not owner** → only the user's own membership row is removed; the workspace and its data are untouched.
-- **Owner, with other members** → ownership is reassigned to another member first, then the user's membership row is removed. (This path is a data-integrity stopgap for a scenario no current flow can actually produce — there's no working invite/add-member UI yet — not a designed "transfer ownership" experience.)
+- **Owner, with other members** → the caller decides, in the request body: hand the workspace to another member, or delete it for everyone.
+
+`GET /me/deletion-impact` lists the workspaces that need that decision. When there are none, no body is needed. Otherwise send one entry for each:
+
+```json
+{
+  "workspaceResolutions": {
+    "<workspaceId>": { "action": "reassign", "newOwnerId": "<userId>" },
+    "<another workspaceId>": { "action": "delete" }
+  }
+}
+```
 
 Deletion runs as a sequence of batched, idempotent deletes rather than one transaction (spool/usage-event counts are unbounded and DynamoDB transactions cap at 100 items) — safely re-invokable if it's interrupted partway through (e.g. a Lambda timeout). The Cognito user is only removed after all DynamoDB cleanup succeeds; if that last step fails, it's logged but still reported as success, since the account's data is irrecoverably gone either way at that point.
 
 - **204** → deleted, no body
+- **400** → `RESOLUTION_REQUIRED` when a workspace is missing its decision (`error.workspaceIds` lists which), or `VALIDATION_ERROR` when a `newOwnerId` isn't another member of that workspace. Nothing has been deleted.
 - **404** → the profile was already gone (e.g. a retried request after a successful prior delete)
 - **500** → unexpected failure during DynamoDB cleanup (Cognito user is untouched in this case — safe to retry)
+
+### `GET /me/deletion-impact`
+
+List the workspaces the caller owns that have other members, which `DELETE /me` needs a decision for. Each comes with those members, to choose a new owner from.
+
+- **200** → `{ "workspaces": [{ "workspaceId": "...", "name": "...", "members": [{ "userId": "...", "name": "...", "role": "member" }] }] }` (an empty array if there are none)
 
 ### `POST /user/setup`
 
@@ -87,17 +129,17 @@ Request body:
 { "name": "Jonathan Mabrito", "username": "jmabrito" }
 ```
 
-- **200** → already provisioned, existing data returned unchanged
+- **200** → already provisioned, existing data returned unchanged, whatever the body says
 - **201** → newly provisioned
-- **400** → `name`/`username` missing, or invalid JSON
+- **400** → `name`/`username` missing or blank
 - **409** → username already taken (case-insensitive — `JMabrito` collides with `jmabrito`)
 
 ### `GET /workspaces/{workspaceId}`
 
 Get workspace metadata and settings.
 
-- **200** → `{ "workspace": {...} }`. `lowStockThresholdG` (default `200`), `defaultDiameterMm` (default `1.75`), and `defaultEmptySpoolWeightG` (default `215`) are defensively backfilled on every read if missing from storage — the response always has all three, even for workspaces provisioned before these fields existed. This is read-time only; nothing is written back.
-- **403** → not a member
+- **200** → `{ "workspace": {...} }`. `lowStockThresholdG` (default `200`), `defaultDiameterMm` (default `1.75`), and `defaultEmptySpoolWeightG` (default `215`) are defensively backfilled on every read if missing from storage — the response always has all three, even for workspaces provisioned before these fields existed. This is read-time only; nothing is written back. Also has the caller's own `callerRole` and, for a `member`, their `callerFilamentPermissions`, so the frontend knows what to offer.
+- **403** → see [Authorization model](#authorization-model)
 - **404** → no such workspace
 
 ### `PATCH /workspaces/{workspaceId}`
@@ -110,11 +152,11 @@ Request body (all optional, at least one expected):
 { "lowStockThresholdG": 150, "defaultDiameterMm": 1.75, "defaultEmptySpoolWeightG": 200, "defaultPrinterId": "printer-1" }
 ```
 
-Any key outside this set of four is silently ignored, not rejected. Each present field's type is validated (`lowStockThresholdG`/`defaultDiameterMm`/`defaultEmptySpoolWeightG` must be numbers, `defaultPrinterId` must be a string) — a type mismatch returns `400` naming the field, and the update never touches storage.
+The first three must be numbers and `defaultPrinterId` a string. A value of the wrong type, or any key outside this set of four, is a `400` naming the field, and nothing is saved.
 
-- **200** → `{ "workspace": {...} }` (the full, merged workspace)
-- **400** → a present field has the wrong type, or invalid JSON
-- **403** → not a member
+- **200** → `{ "workspace": {...} }` (the full, merged workspace, in the same shape as `GET`)
+- **400** → a field is unknown or has the wrong type
+- **403** → see [Authorization model](#authorization-model)
 - **404** → no such workspace
 
 ### `GET /workspaces/{workspaceId}/spools`
@@ -122,49 +164,51 @@ Any key outside this set of four is silently ignored, not rejected. Each present
 List every spool in the workspace.
 
 - **200** → `{ "spools": [...] }` (empty array, not a 404, if the workspace has none yet)
-- **403** → not a member
+- **403** → see [Authorization model](#authorization-model)
 
 ### `POST /workspaces/{workspaceId}/spools`
 
-Add a spool. Required fields: `brand`, `materialType`, `materialName`, `status` (non-empty strings), `netWeightG`, `remainingWeightG`, `filamentDiameterMm` (numbers), `tags` (an array). Every other `Spool` field (see [`openapi.yaml`](../openapi.yaml) for the full ~40-field list — print temperatures, drying profile, OpenPrintTag identifiers, NFC tag status, purchase info, etc.) is optional.
+Add a spool. Required fields: `brand`, `materialType`, `materialName`, `status` (non-empty strings), `netWeightG`, `remainingWeightG`, `filamentDiameterMm` (numbers), `tags` (an array of strings). `status` is one of `in_use`, `stored`, `empty` or `archived`. Every other `Spool` field (see [`openapi.yaml`](../openapi.yaml) for the full ~40-field list — print temperatures, drying profile, OpenPrintTag identifiers, NFC tag status, purchase info, etc.) is optional.
 
-`workspaceId` and `addedBy` are **always server-derived** — from the URL path and the caller's JWT `sub`, respectively — even though both are technically part of the shape you'd otherwise send. Any value you put there in the request body is silently discarded, never trusted.
+`id`, `workspaceId`, `addedBy`, `createdAt` and `updatedAt` are **always set by the server**. A value sent for one of them is discarded, like any other field that isn't part of a spool.
+
+The starting weight opens the spool's history (see `GET .../usage`). If only that second write fails, the spool is still created and the miss is logged.
 
 - **201** → `{ "spool": {...} }` (the full created spool, including server-assigned `id`/`createdAt`/`updatedAt`)
-- **400** → a required field is missing or the wrong type — `error.message` names which one
-- **403** → not a member
+- **400** → a required field is missing, or a field has a value it can't hold; `error.message` names which one
+- **403** → see [Authorization model](#authorization-model)
 
 ### `GET /workspaces/{workspaceId}/spools/{spoolId}`
 
 Get one spool.
 
 - **200** → `{ "spool": {...} }`
-- **403** → not a member
+- **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID *in this specific workspace* (a real spool ID from a different workspace also 404s, not 403 — the workspace-membership check already ran and passed by this point; the spool genuinely isn't found under this `workspaceId`'s partition)
 
 ### `PATCH /workspaces/{workspaceId}/spools/{spoolId}`
 
 Update a spool. Partial — send only the fields you want to change.
 
-Every `Spool` field is updatable **except**: `id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt` (server-controlled), and the nested `tag` object (NFC tag hardware state — only ever written by an actual tag scan/write, never by this endpoint). That includes fields the current frontend UI doesn't expose an editor for (e.g. `netWeightG` is intentionally read-only in the UI, set once at spool entry) — the API itself doesn't restrict it further than the exclusions above.
+Every `Spool` field is updatable **except**: `id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt` (server-controlled), and the nested `tag` object (NFC tag hardware state, only set when the spool is created). Sending one of those, or a field that isn't part of a spool, is a `400`.
 
-Each present field is type-checked (numbers must be numbers, strings must be strings, `tags` must be an array) — a mismatch returns `400` naming the field, same pattern as `PATCH /workspaces/{workspaceId}`.
+Each present field is checked as on create: the right type, a known `status`, and only strings in `tags` and `certifications`.
 
 Send `null` to clear an optional field. Required ones (`brand`, `materialType`, `materialName`, `status`, `tags`, `netWeightG`, `remainingWeightG`, `filamentDiameterMm`) can change but not be cleared, so `null` there is a `400`.
 
 When `remainingWeightG` changes, the new weight is also added to the spool's history (see `GET .../usage`). If only that second write fails, the update still succeeds and the miss is logged.
 
 - **200** → `{ "spool": {...} }` (the full, merged spool)
-- **400** → a present field has the wrong type, or invalid JSON
-- **403** → not a member
+- **400** → a field is unknown, or has a value it can't hold; `error.message` names which one
+- **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
 
 ### `DELETE /workspaces/{workspaceId}/spools/{spoolId}`
 
-Delete a spool. Immediate and permanent — no soft-delete/undo.
+Delete a spool and its weight history. Immediate and permanent, with no undo.
 
 - **204** → deleted, no body
-- **403** → not a member
+- **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
 
 ### `GET /workspaces/{workspaceId}/spools/{spoolId}/usage`
@@ -172,18 +216,98 @@ Delete a spool. Immediate and permanent — no soft-delete/undo.
 List a spool's weight history, oldest first: one event when it was added, then one per change to its weight. The API writes these itself when a spool is created or updated; spools from before that existed start with their next change.
 
 - **200** → `{ "usageEvents": [...] }` (empty array, not a 404, if the spool has no logged usage yet)
-- **403** → not a member of the workspace
+- **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
 
 **Why this endpoint checks the spool's workspace membership explicitly, not just the caller's:** usage events are stored keyed by spool ID alone, not nested under a workspace the way spools themselves are. Without an explicit "does this spool actually belong to `{workspaceId}`" check before querying, a member of workspace A could read workspace B's usage history just by guessing or observing a spool ID that belongs to B. This endpoint always does that check first — a spool that doesn't belong to the given workspace 404s before any usage data is ever queried.
+
+### `GET /workspaces/{workspaceId}/members`
+
+List everyone in the workspace, in no particular order.
+
+- **200** → `{ "members": [{ "userId": "...", "name": "...", "email": "...", "role": "member", "filamentPermissions": {...}, "joinedAt": "..." }] }`. The owner has no `filamentPermissions`.
+- **403** → see [Authorization model](#authorization-model)
+
+### `POST /workspaces/{workspaceId}/members`
+
+Add an existing Filacrypt user, by email. It takes effect right away and nothing is emailed. They start as a `member` with every filament permission off.
+
+Request body:
+
+```json
+{ "email": "someone@example.com" }
+```
+
+- **201** → `{ "member": {...} }`
+- **400** → `email` is missing
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no Filacrypt user has that email
+- **409** → `ALREADY_MEMBER`
+
+### `DELETE /workspaces/{workspaceId}/members/{userId}`
+
+Remove someone from the workspace. They lose access immediately; the spools they added stay.
+
+- **204** → removed, no body
+- **403** → see [Authorization model](#authorization-model). Also when the target is the owner.
+- **404** → they aren't a member
+
+### `PATCH /workspaces/{workspaceId}/members/{userId}/role`
+
+Make a member an admin, or an admin a member. Ownership only moves when the owner deletes their account.
+
+Request body, `admin` or `member`:
+
+```json
+{ "role": "admin" }
+```
+
+- **200** → `{ "member": {...} }`
+- **400** → any other role, or the target is the owner
+- **403** → see [Authorization model](#authorization-model)
+- **404** → they aren't a member
+
+### `PATCH /workspaces/{workspaceId}/members/{userId}/permissions`
+
+Change what a member may do with filament. Partial: permissions left out stay as they are. They only matter for the role `member`.
+
+Request body:
+
+```json
+{ "filamentPermissions": { "read": true, "update": true } }
+```
+
+- **200** → `{ "member": {...} }`
+- **400** → a permission is unknown or not a boolean, or the target is the owner, who always has full access
+- **403** → see [Authorization model](#authorization-model)
+- **404** → they aren't a member
+
+### `POST /chat`
+
+Ask the inventory assistant. Not on the API's base URL: it is a streaming Lambda of its own, at `https://filacrypt.com/chat`, and takes the same bearer token. Needs filament `read` in the workspace. The assistant can look spools up but not change them.
+
+Request body, the conversation so far with the new question last (only the 20 most recent messages are used):
+
+```json
+{ "workspaceId": "...", "messages": [{ "role": "user", "content": "What black filament do I have?" }] }
+```
+
+The answer is always a `200` with one JSON object per line (`application/x-ndjson`), sent as it is written:
+
+- `{ "type": "text", "delta": "..." }`: the next piece of the answer
+- `{ "type": "spools", "ids": ["..."] }`: spools the answer is about
+- `{ "type": "error", "message": "..." }`: something went wrong, including an expired session or no access; the message is meant for the user
+- `{ "type": "done" }`: always last. An answer that ends without it was cut off.
 
 ## What's not here yet
 
 - **No print-job logging.** The weight history records how a spool's weight changed and when, not which print used it. `UsageEvent` has fields for a job name, duration and printer, but nothing writes them yet.
 - **No `Printer` resource.** `Spool.loadedInPrinterId` and `Workspace.defaultPrinterId` are plain string fields with no corresponding CRUD API or referential validation.
-- **No multi-workspace switching UI**, even though the API shape (`workspaceIds: string[]`, explicit `{workspaceId}` in every URL) already supports a user belonging to more than one workspace.
+- **No multi-workspace switching UI.** Someone added to another workspace belongs to more than one, and the API supports that (`workspaceIds: string[]`, explicit `{workspaceId}` in every URL), but the website only ever shows the first.
 - **No server-side pagination on `GET /workspaces/{workspaceId}/spools`.** The endpoint returns every spool in the workspace, and the frontend paginates, searches, and filters client-side. The underlying DynamoDB query pages correctly (no silent truncation), so this is a payload concern rather than a correctness one — the whole workspace crosses the wire on every inventory load. It becomes a real problem somewhere in the low thousands of spools, at which point the fix is cursor pagination (`?limit=&cursor=`, opaque cursor, `hasMore`) *plus* moving search, filtering, and the stat-tile aggregates server-side, since all three currently depend on the client holding the full list.
 
 ## Source of truth
 
-This document and `openapi.yaml` are hand-written against the actual handler code, not generated from it — if they ever drift, the code wins. The backend lives in `handlers/identity/` (health check lives in `handlers/health/`) and `handlers/workspace/`; response/type shapes are defined in `handlers/workspace/{workspace,spools,usage}-lookup.ts` and `handlers/identity/lookup.ts`, and mirrored (hand-matched, not shared — this is two independent TypeScript projects) in `website/src/api/types/`.
+This document and `openapi.yaml` are hand-written against the actual handler code, not generated from it, so if they ever drift, the code wins. `handlers/__tests__/api-docs.test.ts` fails when a route, an error code or a spool field is missing from either.
+
+The code is in `handlers/health/`, `handlers/identity/`, `handlers/workspace/` and `handlers/chat/`. Each response shape is defined by the service that owns the data, in `layers/common/src/domain/`, and mirrored (hand-matched, not shared, since these are two independent TypeScript projects) in `website/src/api/types/`.

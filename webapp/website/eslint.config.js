@@ -35,6 +35,20 @@ export default tseslint.config(
     },
   },
   {
+    // Test files share the app's modules, so replacing one leaks into the next file.
+    files: ['src/**/*.test.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.object.name='vi'][callee.property.name=/^(mock|doMock)$/]",
+          message: 'Use the real module and fake the network with MSW (see vite.config.ts).',
+        },
+      ],
+    },
+  },
+  {
     // Test helpers legitimately export non-component utilities alongside JSX wrappers.
     files: ['src/test/**/*.{ts,tsx}'],
     rules: {

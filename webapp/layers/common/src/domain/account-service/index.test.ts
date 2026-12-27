@@ -14,9 +14,8 @@ import type { WorkspaceService } from 'workspace-service';
 import type { UsageService } from 'usage-service';
 import type { UserService } from 'user-service';
 
-// Ported from handlers/identity/lookup.test.ts. The facade runs on its real
-// subordinate services, so these pin the exact DynamoDB call sequence the
-// old lookup.ts made, now in the document client's plain-object form.
+// The facade runs on its real subordinate services, so these pin the exact
+// DynamoDB calls it leads to.
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const service = new AccountService();
 
@@ -471,5 +470,37 @@ describe('Domain Facade wiring', () => {
     expect(memberService.removeMembership).toHaveBeenCalledWith('ws-1', 'user-1');
     expect(userService.deleteProfile).toHaveBeenCalledWith('user-1', 'jm');
     expect(ddbMock.calls()).toHaveLength(0);
+  });
+
+  test("deletes every spool's history before the workspace, a few spools at a time", async () => {
+    const spoolIds = Array.from({ length: 23 }, (_, i) => `spool-${i}`);
+    const partition = { workspaceId: 'ws-1', spoolIds, keys: [] };
+    const deleted: string[] = [];
+    let running = 0;
+    let mostAtOnce = 0;
+    const facade = new AccountService({
+      memberService: {
+        listWorkspaceIdsForUser: async () => ['ws-1'],
+        listMemberRecords: async () => [{ userId: 'user-1', role: 'owner' }],
+      } as unknown as MemberService,
+      workspaceService: {
+        loadPartition: async () => partition,
+        deletePartition: async () => void deleted.push('workspace'),
+      } as unknown as WorkspaceService,
+      usageService: {
+        deleteForSpool: async (spoolId: string) => {
+          mostAtOnce = Math.max(mostAtOnce, ++running);
+          await new Promise(setImmediate);
+          running -= 1;
+          deleted.push(spoolId);
+        },
+      } as unknown as UsageService,
+      userService: { getUsername: async () => 'jm', deleteProfile: async () => {} } as unknown as UserService,
+    });
+
+    await facade.deleteAccountData('user-1');
+
+    expect(deleted).toEqual([...spoolIds, 'workspace']);
+    expect(mostAtOnce).toBe(10);
   });
 });

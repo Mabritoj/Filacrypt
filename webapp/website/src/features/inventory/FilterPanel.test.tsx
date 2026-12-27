@@ -67,4 +67,34 @@ describe('FilterPanel', () => {
     expect(screen.getByRole('button', { name: 'PLA' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'PETG' })).toHaveAttribute('aria-pressed', 'false');
   });
+
+  it('reports every other filter as it is changed', () => {
+    const props = renderFilterPanel();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Matte' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Filter by color #ffffff' }));
+    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'eSun' } });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only show low stock' }));
+
+    expect(props.onToggleTag).toHaveBeenCalledWith('matte');
+    expect(props.onToggleColor).toHaveBeenCalledWith('#ffffff');
+    expect(props.onSetBrand).toHaveBeenCalledWith('eSun');
+    expect(props.onToggleLowStockOnly).toHaveBeenCalledOnce();
+  });
+
+  it('goes back to every brand', () => {
+    const props = renderFilterPanel({ brand: 'eSun' });
+
+    fireEvent.change(screen.getByLabelText('Brand'), { target: { value: '' } });
+
+    expect(props.onSetBrand).toHaveBeenCalledWith(null);
+  });
+
+  it('leaves out a filter there is nothing to pick in', () => {
+    renderFilterPanel({ availableTags: [], availableColors: [], availableBrands: [] });
+
+    expect(screen.queryByText('Finish')).not.toBeInTheDocument();
+    expect(screen.queryByText('Color')).not.toBeInTheDocument();
+    expect(screen.queryByText('Brand')).not.toBeInTheDocument();
+  });
 });

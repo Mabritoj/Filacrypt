@@ -1,5 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
-import { DynamoDBDocumentClient, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import { BatchWriteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
 import { UsageService } from './index.js';
 
@@ -77,5 +77,29 @@ describe('recordWeight', () => {
 
     expect(written()).toMatchObject({ remainingWeightG: 1000 });
     expect(written()).not.toHaveProperty('usedWeightG');
+  });
+});
+
+describe('deleteForSpool', () => {
+  test("deletes everything under the spool, and only by key", async () => {
+    ddbMock.on(QueryCommand).resolves({
+      Items: [{ PK: 'SPOOL#spool-1', SK: 'EVENT#1', usedWeightG: 4 }, { PK: 'SPOOL#spool-1', SK: 'EVENT#2' }],
+    });
+    ddbMock.on(BatchWriteCommand).resolves({});
+
+    await service.deleteForSpool('spool-1');
+
+    expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.ExpressionAttributeValues).toEqual({ ':pk': 'SPOOL#spool-1' });
+    expect(ddbMock.commandCalls(BatchWriteCommand)[0].args[0].input.RequestItems).toEqual({
+      [config.tableName]: ['EVENT#1', 'EVENT#2'].map((SK) => ({ DeleteRequest: { Key: { PK: 'SPOOL#spool-1', SK } } })),
+    });
+  });
+
+  test('writes nothing for a spool with no history', async () => {
+    ddbMock.on(QueryCommand).resolves({ Items: [] });
+
+    await service.deleteForSpool('spool-1');
+
+    expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
   });
 });

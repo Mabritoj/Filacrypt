@@ -1,26 +1,14 @@
-import { describe, expect, it, test, vi, beforeEach } from 'vitest';
+import { describe, expect, it, test, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
 
-vi.mock('aws-amplify/auth', () => ({
-  fetchAuthSession: vi.fn(),
-}));
-
 import { fetchAuthSession } from 'aws-amplify/auth';
-import { apiFetch, parseApiError, PERMISSION_DENIED_MESSAGE } from './client';
+import { apiFetch, apiFind, apiRequest, parseApiError, PERMISSION_DENIED_MESSAGE } from './client';
 
 const mockFetchAuthSession = vi.mocked(fetchAuthSession);
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
-
 describe('apiFetch', () => {
   it('attaches the Authorization header from the current session', async () => {
-    mockFetchAuthSession.mockResolvedValue({
-      tokens: { idToken: { toString: () => 'test-id-token' } },
-    } as never);
-
     let receivedAuth: string | null = null;
     server.use(
       http.get(`${import.meta.env.VITE_API_URL}/me`, ({ request }) => {
@@ -134,5 +122,60 @@ describe('parseApiError', () => {
     const error = await parseApiError(response, 'Failed to do the thing: 500');
 
     expect(error.message).toBe('Failed to do the thing: 500');
+  });
+});
+
+// Every hook in api/ goes through these two.
+describe('apiRequest and apiFind', () => {
+  const url = `${import.meta.env.VITE_API_URL}/things/1`;
+
+  it('sends the body as JSON, with the method given', async () => {
+    let sent: unknown;
+    server.use(
+      http.patch(url, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ thing: 'changed' });
+      }),
+    );
+
+    const answer = await apiRequest('/things/1', 'change thing', {
+      method: 'PATCH',
+      body: { size: null },
+    });
+
+    expect(answer).toEqual({ thing: 'changed' });
+    expect(sent).toEqual({ size: null });
+  });
+
+  it('has nothing to return for a 204', async () => {
+    server.use(http.delete(url, () => new HttpResponse(null, { status: 204 })));
+
+    await expect(apiRequest('/things/1', 'delete thing', { method: 'DELETE' })).resolves.toBe(
+      undefined,
+    );
+  });
+
+  it.each([
+    ['a 403', 403, { error: { message: 'x' } }, PERMISSION_DENIED_MESSAGE],
+    ["the API's own message", 400, { error: { message: 'Too big' } }, 'Too big'],
+    ['what was being done, without one', 502, {}, 'Failed to load thing: 502'],
+  ])('throws for %s', async (_what, status, body, message) => {
+    server.use(http.get(url, () => HttpResponse.json(body, { status })));
+
+    await expect(apiRequest('/things/1', 'load thing')).rejects.toThrow(message);
+    await expect(apiFind('/things/1', 'load thing')).rejects.toThrow(message);
+  });
+
+  it('treats a 404 as an error, unless the thing may be missing', async () => {
+    server.use(http.get(url, () => HttpResponse.json({}, { status: 404 })));
+
+    await expect(apiRequest('/things/1', 'load thing')).rejects.toThrow('Failed to load thing');
+    await expect(apiFind('/things/1', 'load thing')).resolves.toBeNull();
+  });
+
+  it('passes on a lost connection', async () => {
+    server.use(http.get(url, () => HttpResponse.error()));
+
+    await expect(apiFind('/things/1', 'load thing')).rejects.toThrow();
   });
 });
