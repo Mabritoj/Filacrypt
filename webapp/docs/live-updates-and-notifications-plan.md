@@ -7,12 +7,13 @@ Status: draft for review · Date: 2026-12-28 · Scope: `infrastructure/`, `handl
 Once printers report their own prints, things change in Filacrypt while nobody is touching it. Two things follow:
 
 1. **Live updates.** A page that is open shows the change by itself, without a full page refresh.
-2. **Notifications.** Filacrypt tells you about the few changes that need you, such as a print with no spool, in the app and later by email or push.
+2. **Notifications.** Filacrypt tells you about the few changes that need you, such as a print with no spool. They appear on the website only.
 
 Both need the server to be able to speak first, so they share one WebSocket.
 
 ### Not in this version
 
+- Email, phone push or any other notification outside the website. With the site closed, notifications wait in the list until you open it.
 - Progress of a running print.
 - Showing who else is looking at a page.
 - Slack, Discord or webhooks.
@@ -76,7 +77,7 @@ No prompt asks you to refresh. A message appears only when an update clashes wit
 
 ## 4. Notifications
 
-A bell in the top bar shows how many are unread and opens a list. Each one says what happened and links to where you deal with it. It appears right away when the app is open, and is waiting when it isn't.
+A bell in the top bar shows how many are unread and opens a list. Each one says what happened and links to where you deal with it. It appears right away when the website is open, and is waiting there when it isn't.
 
 | Notification | When | Who gets it | Goes to |
 |---|---|---|---|
@@ -88,7 +89,7 @@ A bell in the top bar shows how many are unread and opens a list. Each one says 
 - **It clears itself.** Choosing a spool for a print marks that notification as done for everyone.
 - **Nothing for a normal finished print** by default, since it needs nothing from you. It can be turned on.
 - **Kept for 90 days,** then removed by DynamoDB.
-- **Settings:** per person, for each kind: in the app, by email, or off.
+- **Settings:** each person can turn each kind on or off.
 
 | Item | PK | SK |
 |---|---|---|
@@ -96,25 +97,16 @@ A bell in the top bar shows how many are unread and opens a list. Each one says 
 
 Removing them after 90 days needs a time-to-live setting on the table, which it doesn't have today. Deleting an account deletes its notifications, and leaving a workspace deletes those from that workspace.
 
-### Outside the app
-
-A WebSocket reaches only an open tab. For a phone in your pocket:
-
-- **Email first.** The sending domain is already set up in SES, though only Cognito sends from it today. Prints that need a spool within the same hour share one email.
-- **Push later.** Browsers can show push notifications with the site closed. On an iPhone or iPad that works only when the site has been added to the Home Screen, so it needs a trial first.
-
 ## 5. Phases
 
 | Phase | What you get |
 |---|---|
 | **1. Live updates** | Open pages show changes by themselves |
-| **2. Notifications in the app** | The bell, the list and the settings |
-| **3. Outside the app** | Email, and a decision on push |
+| **2. Notifications** | The bell, the list and the settings |
 
 Phase 1 can start any time. It becomes worthwhile once printers report prints (phase 2 of the printers plan). The first notifications need that phase.
 
 ## 6. Questions for review
 
 1. **Are those three the right first notifications?** Is there another you'd want from day one?
-2. **Email:** on by default for "a print needs a spool", or off until someone turns it on?
-3. **Finished prints:** off by default, as proposed?
+2. **Finished prints:** off by default, as proposed?
