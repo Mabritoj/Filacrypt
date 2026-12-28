@@ -17,7 +17,7 @@ const DATA = packageNames('data');
 
 /** Services a service may depend on. account-service is a Domain Facade; the rest stand alone. */
 const FACADES: Record<string, string[]> = {
-  'account-service': ['member-service', 'usage-service', 'user-service', 'workspace-service'],
+  'account-service': ['member-service', 'notification-service', 'usage-service', 'user-service', 'workspace-service'],
 };
 
 const importsAny = (names: string[]) => (source: Source) => importsOf(source).some((name) => names.includes(name));
@@ -38,7 +38,7 @@ it('finds the handlers, orchestrators and packages it checks', () => {
   ]);
   expect(handlers.filter((handler) => handler.orchestrators.length === 0)).toEqual([]);
   expect(packages.filter(({ sources }) => sources.length === 0)).toEqual([]);
-  expect(SERVICES).toHaveLength(11);
+  expect(SERVICES).toHaveLength(12);
 });
 
 describe('web layer', () => {

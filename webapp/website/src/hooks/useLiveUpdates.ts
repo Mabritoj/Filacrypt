@@ -10,7 +10,12 @@ const GATHER_MS = 2_000;
 
 /** What a page may show that this message makes out of date. */
 function outdatedBy(update: LiveUpdate): InvalidateQueryFilters[] {
-  const { workspaceId, spoolIds } = update;
+  const { workspaceId } = update;
+  if (update.type === 'notification.changed') {
+    return [{ queryKey: queryKeys.notifications(workspaceId) }];
+  }
+
+  const { spoolIds } = update;
   const spools = spoolIds.map((id) => ({ queryKey: queryKeys.spool(workspaceId, id) }));
   const histories = spoolIds.map((id) => ({ queryKey: queryKeys.usageEvents(workspaceId, id) }));
   // Exact, because every spool's own key starts with the list's.
@@ -36,7 +41,7 @@ function outdatedBy(update: LiveUpdate): InvalidateQueryFilters[] {
 }
 
 /** Everything that live updates are about, in any workspace. */
-const LIVE = ['spools', 'usageEvents', 'printers', 'waitingPrints'];
+const LIVE = ['spools', 'usageEvents', 'printers', 'waitingPrints', 'notifications'];
 
 /**
  * Keeps what's on screen up to date while someone is signed in. A message only
@@ -66,7 +71,10 @@ export function useLiveUpdates() {
       clearTimeout(timer);
       timer = undefined;
       // Only now, because a change can be heard about before its own request is answered.
-      const others = gathered.filter(({ requestId }) => !isOwnRequest(requestId));
+      // No request says which notifications it led to, so those are never skipped.
+      const others = gathered.filter(
+        ({ type, requestId }) => type === 'notification.changed' || !isOwnRequest(requestId),
+      );
       gathered = [];
       refresh(others.flatMap(outdatedBy));
     };

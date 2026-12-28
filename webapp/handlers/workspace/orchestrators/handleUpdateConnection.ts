@@ -7,6 +7,7 @@ import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { unmatchedPrinterId } from '../util/callers.js';
 import { announce } from '../util/announce.js';
+import { notifyNoSpoolNeeded } from '../util/notify.js';
 import { logger } from '../util/logger.js';
 
 const connectionService = new ConnectionService();
@@ -31,8 +32,11 @@ export const handleUpdateConnection = traceAsync(logger, 'orchestrator', 'handle
 
   const leftOut = (input.printers ?? []).filter(({ printerId }) => printerId === null);
   if (leftOut.length > 0) {
-    await printService.stopWaiting(workspaceId, new Set(leftOut.map(({ id }) => unmatchedPrinterId(connectionId, id))));
-    await announce(workspaceId, { type: 'print.changed', spoolIds: [], waitingChanged: true });
+    const prints = await printService.stopWaiting(workspaceId, new Set(leftOut.map(({ id }) => unmatchedPrinterId(connectionId, id))));
+    await Promise.all([
+      announce(workspaceId, { type: 'print.changed', spoolIds: [], waitingChanged: true }),
+      notifyNoSpoolNeeded(workspaceId, prints),
+    ]);
   }
   return success(200, { connection }, correlationId);
 });

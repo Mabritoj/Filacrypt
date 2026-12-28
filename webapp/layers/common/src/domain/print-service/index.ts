@@ -79,6 +79,14 @@ export interface WaitingPart {
   endedAt: string;
 }
 
+/** What a print, or choosing a spool for one, did to a spool's weight. */
+export interface SpoolChange {
+  spoolId: string;
+  name: string;
+  fromG: number;
+  toG: number;
+}
+
 /** The printer a print ran on. */
 export interface PrintedOn {
   id: string;
@@ -134,6 +142,7 @@ interface SpoolItem {
   id: string;
   status: string;
   materialType: string;
+  materialName: string;
   remainingWeightG: number;
   filamentDiameterMm?: number;
   densityGCm3?: number;
@@ -164,6 +173,8 @@ function toPrint(item: Record<string, unknown>): Print {
   const { version: _version, ...print } = omitDynamoKeys<PrintItem>(item);
   return print;
 }
+
+const toChange = (spool: SpoolItem, toG: number): SpoolChange => ({ spoolId: spool.id, name: spool.materialName, fromG: spool.remainingWeightG, toG });
 
 /** Whether the spool's weight was set by hand once the print was over, so that it already counts the print. */
 const weighedSince = ({ weighedAt }: SpoolItem, { endedAt }: Print) => weighedAt !== undefined && weighedAt >= endedAt;
@@ -335,15 +346,18 @@ export class PrintService {
     return items.map((item) => omitDynamoKeys<WaitingPart>(item)).sort((a, b) => b.endedAt.localeCompare(a.endedAt) || a.slot - b.slot);
   }
 
-  /** Forgets what is waiting from these printers. The prints themselves stay. */
-  async stopWaiting(workspaceId: string, printerIds: Set<string>): Promise<void> {
+  /** Forgets what is waiting from these printers. The prints themselves stay, and are returned. */
+  async stopWaiting(workspaceId: string, printerIds: Set<string>): Promise<Print[]> {
     const parts = (await this.listWaiting(workspaceId)).filter(({ printerId }) => printerIds.has(printerId));
     await this.table.batchDelete(parts.map(({ printId, slot }) => waitingKey(workspaceId, printId, slot)));
+    const printIds = [...new Set(parts.map(({ printId }) => printId))];
+    return (await this.table.batchGet(printIds.map((printId) => printKey(workspaceId, printId)))).map(toPrint);
   }
 
   /**
    * Saves a print and takes what it used off its spools. A print that is
    * already saved is returned as it is, with nothing subtracted again.
+   * `changes` has every spool it was charged to.
    *
    * `spoolsInSlots` has the spools that were in each slot, in order: the first
    * is charged, and more than one means the spool was changed. A spool the
@@ -357,7 +371,7 @@ export class PrintService {
     spoolsInSlots: Map<number, string[]>,
     recordedBy: string,
     connectionName?: string,
-  ): Promise<{ print: Print; isNew: boolean }> {
+  ): Promise<{ print: Print; isNew: boolean; changes: SpoolChange[] }> {
     // Printers may report slots they didn't use.
     const uses = used.filter(({ grams, lengthMm }) => (grams ?? lengthMm ?? 0) > 0).sort((a, b) => a.slot - b.slot);
     const candidates = new Map(uses.map(({ slot, spoolId }) => [slot, spoolId ? [spoolId] : (spoolsInSlots.get(slot) ?? [])]));
@@ -397,6 +411,7 @@ export class PrintService {
         }
       }
       const charged = new Set(print.parts.flatMap(({ charges }) => charges.map(({ spoolId }) => spoolId)));
+      const chargedSpools = [...spools.values()].filter(({ id }) => charged.has(id));
 
       try {
         await this.table.transactWrite([
@@ -406,15 +421,15 @@ export class PrintService {
               ConditionExpression: 'attribute_not_exists(PK)',
             },
           },
-          ...[...spools.values()].filter(({ id }) => charged.has(id)).map((spool) => setWeight(workspaceId, spool, left.get(spool.id)!, now)),
+          ...chargedSpools.map((spool) => setWeight(workspaceId, spool, left.get(spool.id)!, now)),
           ...rows,
         ]);
         logger.info('Print recorded', { workspaceId, printId, printerId: printer.id, outcome, slots: uses.length, waiting: charged.has(null) });
-        return { print, isNew: true };
+        return { print, isNew: true, changes: chargedSpools.map((spool) => toChange(spool, left.get(spool.id)!)) };
       } catch (err) {
         if (!isTransactionOutdated(err)) throw err;
         const existing = await this.getPrint(workspaceId, printId);
-        if (existing) return { print: existing, isNew: false };
+        if (existing) return { print: existing, isNew: false, changes: [] };
         if (attempt >= MAX_ATTEMPTS) throw err;
       }
     }
@@ -429,7 +444,7 @@ export class PrintService {
    * changed halfway. It says what is left there, not how much to move, so
    * asking for the same thing twice changes nothing the second time.
    */
-  async assignSpool(workspaceId: string, printId: string, slot: number, { spoolId, fromSpoolId, keepWeightG = 0 }: AssignmentInput): Promise<Print> {
+  async assignSpool(workspaceId: string, printId: string, slot: number, { spoolId, fromSpoolId, keepWeightG = 0 }: AssignmentInput): Promise<{ print: Print; changes: SpoolChange[] }> {
     if (spoolId === fromSpoolId) throw httpError(400, 'VALIDATION_ERROR', 'Choose another spool than the one it is on');
 
     for (let attempt = 1; ; attempt++) {
@@ -445,7 +460,7 @@ export class PrintService {
       const from = part.charges.find((item) => item.spoolId === (fromSpoolId ?? null));
       const existing = part.charges.find((item) => item.spoolId === spoolId);
       if (!from || from.usedWeightG <= keepWeightG) {
-        if (existing) return toPrint(print as unknown as Record<string, unknown>);
+        if (existing) return { print: toPrint(print as unknown as Record<string, unknown>), changes: [] };
         throw printChanged();
       }
 
@@ -453,12 +468,14 @@ export class PrintService {
       const share = (from.usedWeightG - keepWeightG) / from.usedWeightG;
       const kept = keepWeightG > 0 ? keep(from, keepWeightG, 1 - share) : undefined;
       const operations: TransactOperation[] = [];
+      const changes: SpoolChange[] = [];
 
       // A spool weighed since the print shows what it really has: nothing to give back.
       const source = fromSpoolId ? spools.get(fromSpoolId) : undefined;
       if (source) {
         const givenBack = weighedSince(source, print) ? 0 : from.subtractedWeightG - (kept?.subtractedWeightG ?? 0);
         const sourceLeft = roundGrams(source.remainingWeightG + givenBack);
+        changes.push(toChange(source, sourceLeft));
         operations.push(setWeight(workspaceId, source, sourceLeft, now), historyRow(print, part, source.id, kept, sourceLeft));
       }
 
@@ -467,6 +484,7 @@ export class PrintService {
       const moved = charge(print, amount, part.materialType, target, target.remainingWeightG, restarted);
       const charged = existing ? combine(existing, moved) : moved;
       const targetLeft = roundGrams(target.remainingWeightG - moved.subtractedWeightG);
+      changes.push(toChange(target, targetLeft));
       operations.push(setWeight(workspaceId, target, targetLeft, now), historyRow(print, part, target.id, charged, targetLeft));
 
       const charges = [...part.charges.filter((item) => item !== from && item !== existing), ...(kept ? [kept] : []), charged];
@@ -490,7 +508,7 @@ export class PrintService {
           ...operations,
         ]);
         logger.info('Print moved to a spool', { workspaceId, printId, slot, spoolId, fromSpoolId });
-        return toPrint(changed as unknown as Record<string, unknown>);
+        return { print: toPrint(changed as unknown as Record<string, unknown>), changes };
       } catch (err) {
         if (!isTransactionOutdated(err)) throw err;
         if (attempt >= MAX_ATTEMPTS) throw printChanged();

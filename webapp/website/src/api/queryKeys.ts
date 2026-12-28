@@ -17,6 +17,8 @@ export const queryKeys = {
   histories: (workspaceId: string) => ['usageEvents', workspaceId],
   usageEvents: (workspaceId: string, spoolId: string) => ['usageEvents', workspaceId, spoolId],
   connections: (workspaceId: string) => ['connections', workspaceId],
+  notifications: (workspaceId: string) => ['notifications', workspaceId],
+  notificationSettings: ['notificationSettings'],
   waitingPrints: (workspaceId: string) => ['waitingPrints', workspaceId],
 };
 

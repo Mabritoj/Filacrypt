@@ -259,6 +259,38 @@ Resources:
             Method: get
             Auth:
               Authorizer: CognitoAuthorizer
+        NotificationsGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /me/notifications
+            Method: get
+            Auth:
+              Authorizer: CognitoAuthorizer
+        NotificationsPatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /me/notifications
+            Method: patch
+            Auth:
+              Authorizer: CognitoAuthorizer
+        NotificationSettingsGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /me/notification-settings
+            Method: get
+            Auth:
+              Authorizer: CognitoAuthorizer
+        NotificationSettingsPatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /me/notification-settings
+            Method: patch
+            Auth:
+              Authorizer: CognitoAuthorizer
         UserSetup:
           Type: HttpApi
           Properties:
@@ -283,6 +315,7 @@ Resources:
           - http-response
           - user-service
           - account-service
+          - notification-service
 
   WorkspaceFunction:
     Type: AWS::Serverless::Function
@@ -553,6 +586,7 @@ Resources:
           - print-service
           - connection-service
           - live-update-service
+          - notification-service
           - usage-service
 
   PermissionAuthorizerFunction:

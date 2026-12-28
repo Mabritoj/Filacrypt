@@ -5,7 +5,9 @@ export type Change =
   /** A printer, or what is in its slots. `spoolIds` were loaded or unloaded. */
   | { type: 'printer.changed'; spoolIds: string[] }
   /** Prints took filament off `spoolIds`, or put it back. `waitingChanged`: so did the list of prints that need a spool. */
-  | { type: 'print.changed'; spoolIds: string[]; waitingChanged: boolean };
+  | { type: 'print.changed'; spoolIds: string[]; waitingChanged: boolean }
+  /** The person has a new notification, or one was dealt with. */
+  | { type: 'notification.changed' };
 
 export type LiveUpdate = Change & {
   workspaceId: string;

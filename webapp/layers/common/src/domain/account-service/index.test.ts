@@ -10,6 +10,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { AccountService, type DeletionImpactWorkspace } from './index.js';
 import type { MemberService } from 'member-service';
+import type { NotificationService } from 'notification-service';
 import type { WorkspaceService } from 'workspace-service';
 import type { UsageService } from 'usage-service';
 import type { UserService } from 'user-service';
@@ -34,6 +35,7 @@ const PROFILE_ITEM = {
 
 beforeEach(() => {
   ddbMock.reset();
+  ddbMock.on(QueryCommand).resolves({ Items: [] });
   jest.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -126,7 +128,8 @@ describe('deleteAccountData', () => {
       .resolvesOnce(membership()) // 1: GSI1 membership list
       .resolvesOnce(members(['user-1', 'owner'])) // 2: member list for ws-1
       .resolvesOnce(partition('METADATA', 'SPOOL#spool-a', 'MEMBER#user-1')) // 3: whole ws-1 partition
-      .resolvesOnce({ Items: [{ PK: 'SPOOL#spool-a', SK: 'EVENT#1' }] }); // 4: usage events for spool-a
+      .resolvesOnce({ Items: [{ PK: 'SPOOL#spool-a', SK: 'EVENT#1' }] }) // 4: usage events for spool-a
+      .resolves({ Items: [] }); // what they were notified of
     ddbMock.on(BatchWriteCommand).resolves({});
     ddbMock.on(DeleteCommand).resolves({});
 
@@ -159,7 +162,8 @@ describe('deleteAccountData', () => {
       .on(QueryCommand)
       .resolvesOnce(membership())
       .resolvesOnce(members(['user-1', 'owner']))
-      .resolvesOnce(partition('METADATA', 'MEMBER#user-1'));
+      .resolvesOnce(partition('METADATA', 'MEMBER#user-1'))
+      .resolves({ Items: [] });
     ddbMock
       .on(BatchWriteCommand)
       .resolvesOnce({ UnprocessedItems: { 'test-table': [{ DeleteRequest: { Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' } } }] } })
@@ -178,7 +182,8 @@ describe('deleteAccountData', () => {
       .on(QueryCommand)
       .resolvesOnce(membership())
       .resolvesOnce(members(['user-1', 'owner']))
-      .resolvesOnce(partition('METADATA', 'MEMBER#user-1'));
+      .resolvesOnce(partition('METADATA', 'MEMBER#user-1'))
+      .resolves({ Items: [] });
     ddbMock.on(BatchWriteCommand).resolves({
       UnprocessedItems: { 'test-table': [{ DeleteRequest: { Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' } } }] },
     });
@@ -189,7 +194,7 @@ describe('deleteAccountData', () => {
 
   test('only removes the membership when the user is not the sole member and not the owner', async () => {
     ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
-    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'member'], ['user-2', 'owner']));
+    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'member'], ['user-2', 'owner'])).resolves({ Items: [] });
     ddbMock.on(DeleteCommand).resolves({});
 
     const result = await service.deleteAccountData('user-1');
@@ -212,7 +217,8 @@ describe('deleteAccountData', () => {
     ddbMock
       .on(QueryCommand)
       .resolvesOnce(membership())
-      .resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member'], ['user-3', 'member']));
+      .resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member'], ['user-3', 'member']))
+      .resolves({ Items: [] });
     ddbMock.on(TransactWriteCommand).resolves({});
     ddbMock.on(DeleteCommand).resolves({});
 
@@ -248,7 +254,7 @@ describe('deleteAccountData', () => {
 
   test('fails cleanly (throws, no membership deleted) when reassigning to a nonexistent member', async () => {
     ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
-    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member']));
+    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member'])).resolves({ Items: [] });
     ddbMock.on(TransactWriteCommand).rejects(
       Object.assign(new Error('Transaction cancelled'), {
         name: 'TransactionCanceledException',
@@ -269,7 +275,8 @@ describe('deleteAccountData', () => {
       .on(QueryCommand)
       .resolvesOnce(membership())
       .resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member']))
-      .resolvesOnce(partition('METADATA', 'MEMBER#user-1', 'MEMBER#user-2'));
+      .resolvesOnce(partition('METADATA', 'MEMBER#user-1', 'MEMBER#user-2'))
+      .resolves({ Items: [] });
     ddbMock.on(BatchWriteCommand).resolves({});
     ddbMock.on(DeleteCommand).resolves({});
 
@@ -295,7 +302,7 @@ describe('deleteAccountData', () => {
 
   test('throws when an owned multi-member workspace has no resolution', async () => {
     ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
-    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member']));
+    ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'owner'], ['user-2', 'member'])).resolves({ Items: [] });
 
     await expect(service.deleteAccountData('user-1')).rejects.toThrow('No resolution supplied for owned workspace ws-1');
 
@@ -457,19 +464,43 @@ describe('Domain Facade wiring', () => {
     };
     const workspaceService = { transferOwnership: jest.fn() };
     const userService = { getUsername: jest.fn().mockResolvedValue('jm'), deleteProfile: jest.fn() };
+    const notificationService = { deleteForUser: jest.fn() };
     const facade = new AccountService({
       memberService: memberService as unknown as MemberService,
       workspaceService: workspaceService as unknown as WorkspaceService,
       usageService: {} as UsageService,
       userService: userService as unknown as UserService,
+      notificationService: notificationService as unknown as NotificationService,
     });
 
     await facade.deleteAccountData('user-1', { 'ws-1': { action: 'reassign', newOwnerId: 'user-2' } });
 
     expect(workspaceService.transferOwnership).toHaveBeenCalledWith('ws-1', 'user-2');
     expect(memberService.removeMembership).toHaveBeenCalledWith('ws-1', 'user-1');
+    expect(notificationService.deleteForUser).toHaveBeenCalledWith('user-1');
     expect(userService.deleteProfile).toHaveBeenCalledWith('user-1', 'jm');
     expect(ddbMock.calls()).toHaveLength(0);
+  });
+
+  test('tells nobody about a deleted workspace any more', async () => {
+    const cleared: string[] = [];
+    const facade = new AccountService({
+      memberService: {
+        listWorkspaceIdsForUser: async () => ['ws-1'],
+        listMemberRecords: async () => [{ userId: 'user-1', role: 'owner' }, { userId: 'user-2', role: 'member' }],
+      } as unknown as MemberService,
+      workspaceService: { loadPartition: async () => ({ spoolIds: [] }), deletePartition: async () => {} } as unknown as WorkspaceService,
+      usageService: {} as UsageService,
+      userService: { getUsername: async () => 'jm', deleteProfile: async () => {} } as unknown as UserService,
+      notificationService: {
+        deleteFromWorkspace: async (userId: string, workspaceId: string) => void cleared.push(`${userId} ${workspaceId}`),
+        deleteForUser: async (userId: string) => void cleared.push(userId),
+      } as unknown as NotificationService,
+    });
+
+    await facade.deleteAccountData('user-1', { 'ws-1': { action: 'delete' } });
+
+    expect(cleared).toEqual(['user-1 ws-1', 'user-2 ws-1', 'user-1']);
   });
 
   test("deletes every spool's history before the workspace, a few spools at a time", async () => {
@@ -496,6 +527,7 @@ describe('Domain Facade wiring', () => {
         },
       } as unknown as UsageService,
       userService: { getUsername: async () => 'jm', deleteProfile: async () => {} } as unknown as UserService,
+      notificationService: { deleteFromWorkspace: async () => {}, deleteForUser: async () => {} } as unknown as NotificationService,
     });
 
     await facade.deleteAccountData('user-1');

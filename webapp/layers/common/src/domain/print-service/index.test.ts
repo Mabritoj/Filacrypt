@@ -14,7 +14,7 @@ let table: FakeTable;
 let service: PrintService;
 
 const spoolItem = (id: string, more: Record<string, unknown> = {}) => ({
-  PK: WS, SK: `SPOOL#${id}`, type: 'SPOOL', id, workspaceId: 'ws-1', materialType: 'PLA', filamentDiameterMm: 1.75,
+  PK: WS, SK: `SPOOL#${id}`, type: 'SPOOL', id, workspaceId: 'ws-1', materialType: 'PLA', materialName: `${id} PLA`, filamentDiameterMm: 1.75,
   status: 'stored', netWeightG: 1000, remainingWeightG: 500, ...more,
 });
 const addedEvent = (id: string, remainingWeightG = 500) => ({
@@ -62,7 +62,7 @@ describe('recording a print', () => {
     const first = await record([{ slot: 1, grams: 42 }]);
     const second = await record([{ slot: 1, grams: 99 }]);
 
-    expect(second).toEqual({ print: first.print, isNew: false });
+    expect(second).toEqual({ print: first.print, isNew: false, changes: [] });
     expect(await service.getPrint('ws-1', 'print-1')).toEqual(first.print);
     expect(left('black')).toBe(458);
   });
@@ -235,7 +235,7 @@ describe('needs a spool', () => {
   test('choosing its spool takes the grams off, adds the row and clears it', async () => {
     await record([{ slot: 3, grams: 42 }]);
 
-    const print = await service.assignSpool('ws-1', 'print-1', 3, { spoolId: 'black' });
+    const { print } = await service.assignSpool('ws-1', 'print-1', 3, { spoolId: 'black' });
 
     expect(charges(print, 3)).toEqual([{ spoolId: 'black', usedWeightG: 42, subtractedWeightG: 42, flags: [] }]);
     expect(print).not.toHaveProperty('version');
@@ -257,8 +257,9 @@ describe('needs a spool', () => {
   test('choosing the same spool twice subtracts once; another one after that is refused', async () => {
     await record([{ slot: 3, grams: 42 }]);
     const first = await service.assignSpool('ws-1', 'print-1', 3, { spoolId: 'black' });
+    expect(first.changes).toEqual([{ spoolId: 'black', name: 'black PLA', fromG: 500, toG: 458 }]);
 
-    expect(await service.assignSpool('ws-1', 'print-1', 3, { spoolId: 'black' })).toEqual(first);
+    expect(await service.assignSpool('ws-1', 'print-1', 3, { spoolId: 'black' })).toEqual({ print: first.print, changes: [] });
     await expect(service.assignSpool('ws-1', 'print-1', 3, { spoolId: 'orange' })).rejects.toMatchObject({ statusCode: 409, code: 'PRINT_CHANGED' });
     expect([left('black'), left('orange')]).toEqual([458, 500]);
   });
@@ -283,8 +284,8 @@ describe('needs a spool', () => {
 });
 
 describe('moving to another spool', () => {
-  const move = (more: { spoolId?: string; fromSpoolId?: string; keepWeightG?: number } = {}) =>
-    service.assignSpool('ws-1', 'print-1', 1, { spoolId: 'orange', fromSpoolId: 'black', ...more });
+  const move = async (more: { spoolId?: string; fromSpoolId?: string; keepWeightG?: number } = {}) =>
+    (await service.assignSpool('ws-1', 'print-1', 1, { spoolId: 'orange', fromSpoolId: 'black', ...more })).print;
 
   test('gives the grams back to one and takes them from the other', async () => {
     await record([{ slot: 1, grams: 42 }]);

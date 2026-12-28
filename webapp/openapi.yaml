@@ -223,6 +223,137 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /me/notifications:
+    get:
+      tags: [Identity]
+      summary: List your notifications
+      operationId: listNotifications
+      description: >
+        The caller's own, newest first, at most 100. They are removed after 90
+        days, or when the caller leaves the workspace they are about.
+      parameters:
+        - name: workspaceId
+          in: query
+          description: Only those about this workspace
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notifications, unreadCount]
+                properties:
+                  notifications:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  unreadCount:
+                    type: integer
+                    description: How many of these are unread
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Identity]
+      summary: Mark notifications as read
+      operationId: readNotifications
+      description: An ID that isn't in the caller's own list is skipped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [readIds]
+              properties:
+                readIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+      responses:
+        '204':
+          description: Marked as read
+        '400':
+          description: '`readIds` is missing, empty or too long'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /me/notification-settings:
+    get:
+      tags: [Identity]
+      summary: Get which kinds of notification you get
+      operationId: getNotificationSettings
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/NotificationSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Identity]
+      summary: Turn kinds of notification on or off
+      operationId: updateNotificationSettings
+      description: >
+        Send only the kinds that change. It counts for the caller alone, and for
+        notifications from then on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                needs_spool:
+                  type: boolean
+                low_stock:
+                  type: boolean
+                check_print:
+                  type: boolean
+      responses:
+        '200':
+          description: All the settings, as they are now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/NotificationSettings'
+        '400':
+          description: A kind that doesn't exist, or a value that isn't true or false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /user/setup:
     post:
       tags: [Identity]
@@ -1688,6 +1819,61 @@ components:
           description: >
             Every workspace this user belongs to: their own, created at setup,
             and any they were added to since.
+
+    NotificationSettings:
+      type: object
+      description: Whether the caller gets each kind. All are on until they are turned off.
+      required: [needs_spool, low_stock, check_print]
+      properties:
+        needs_spool:
+          type: boolean
+        low_stock:
+          type: boolean
+        check_print:
+          type: boolean
+
+    Notification:
+      type: object
+      description: >
+        Something that needs attention. Names and weights are as they were at
+        the time. `needs_spool` has the print, `low_stock` the spool and its
+        weight, `check_print` both the print and the spool, with the reasons.
+      required: [id, kind, workspaceId, createdAt, read, done]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [needs_spool, low_stock, check_print]
+        workspaceId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        read:
+          type: boolean
+          description: The caller has read it, or it is done
+        done:
+          type: boolean
+          description: It needs nobody any more, such as once the print has a spool
+        printId:
+          type: string
+        printName:
+          type: string
+        printerName:
+          type: string
+        spoolId:
+          type: string
+        spoolName:
+          type: string
+        remainingWeightG:
+          type: number
+        reasons:
+          type: array
+          items:
+            type: string
+            enum: [spool_changed, other_material, restarted]
 
     DeletionImpactWorkspace:
       type: object

@@ -100,6 +100,7 @@ test('deleting an account: the facade and every service it coordinates log under
   ddbMock.on(GetCommand, { Key: { PK: 'USER#user-1', SK: 'PROFILE' } }).resolves({ Item: profileItem() });
   ddbMock.on(QueryCommand, MEMBERSHIPS_BY_USER).resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] });
   ddbMock.on(QueryCommand, MEMBERS_OF_WORKSPACE).resolves({ Items: [{ SK: 'MEMBER#user-1', role: 'owner' }] });
+  ddbMock.on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'USER#user-1' } }).resolves({ Items: [] });
   ddbMock.on(QueryCommand, { KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': 'WORKSPACE#ws-1' } }).resolves({
     Items: [
       { PK: 'WORKSPACE#ws-1', SK: 'METADATA' },
@@ -123,6 +124,7 @@ test('deleting an account: the facade and every service it coordinates log under
     'data-layer',
     'identity-handler',
     'member-service',
+    'notification-service',
     'usage-service',
     'user-directory',
     'user-service',

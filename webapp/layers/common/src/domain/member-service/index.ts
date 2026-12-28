@@ -29,9 +29,8 @@ export interface WorkspaceMember {
 }
 
 /** A membership's own fields, without the profile join. */
-export interface MemberRecord {
+export interface MemberRecord extends Member {
   userId: string;
-  role: Role;
 }
 
 export interface UserSummary {
@@ -151,13 +150,17 @@ export class MemberService {
     return items.map((item) => (item.GSI1SK as string).replace('WORKSPACE#', ''));
   }
 
-  /** A workspace's memberships with their roles only -- no profile reads. */
+  /** A workspace's memberships with what each may do -- no profile reads. */
   async listMemberRecords(workspaceId: string): Promise<MemberRecord[]> {
     const items = await this.table.query({
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
       ExpressionAttributeValues: { ':pk': `WORKSPACE#${workspaceId}`, ':skPrefix': 'MEMBER#' },
     });
-    return items.map((item) => ({ userId: (item.SK as string).replace('MEMBER#', ''), role: item.role as Role }));
+    return items.map((item) => ({
+      userId: (item.SK as string).replace('MEMBER#', ''),
+      role: item.role as Role,
+      filamentPermissions: item.filamentPermissions as FilamentPermissions | undefined,
+    }));
   }
 
   /** GSI2 is claimed by this feature for email lookup: GSI2PK: EMAIL#{lowercased email}, GSI2SK: PROFILE. */

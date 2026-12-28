@@ -108,6 +108,7 @@
         "dynamodb:DescribeContributorInsights",
         "dynamodb:DescribeKinesisStreamingDestination",
         "dynamodb:DescribeTimeToLive",
+        "dynamodb:UpdateTimeToLive",
         "dynamodb:GetResourcePolicy",
         "dynamodb:ListTagsOfResource",
         "dynamodb:TagResource",

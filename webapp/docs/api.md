@@ -120,7 +120,7 @@ This is a **hard delete**: the Cognito user is removed too (`AdminDeleteUserComm
 
 Cascade behavior per workspace the user belongs to:
 
-- **Sole member** → the entire workspace is deleted: metadata, spools, and every spool's usage events.
+- **Sole member** → the entire workspace is deleted: metadata, spools, every spool's usage events, and what its members were notified of.
 - **Member, not owner** → only the user's own membership row is removed; the workspace and its data are untouched.
 - **Owner, with other members** → the caller decides, in the request body: hand the workspace to another member, or delete it for everyone.
 
@@ -147,6 +147,56 @@ Deletion runs as a sequence of batched, idempotent deletes rather than one trans
 List the workspaces the caller owns that have other members, which `DELETE /me` needs a decision for. Each comes with those members, to choose a new owner from.
 
 - **200** → `{ "workspaces": [{ "workspaceId": "...", "name": "...", "members": [{ "userId": "...", "name": "...", "role": "member" }] }] }` (an empty array if there are none)
+
+### `GET /me/notifications`
+
+The caller's notifications, newest first, at most 100. `?workspaceId=...` gives only those about that workspace. They are removed after 90 days, or when the caller leaves the workspace.
+
+- **200** → `{ "notifications": [...], "unreadCount": 1 }`
+
+```json
+{
+  "id": "2026-12-28T12:31:04.512Z-6f0c2b7de1a94c38", "kind": "check_print", "workspaceId": "...", "createdAt": "2026-12-28T12:31:04.512Z",
+  "printId": "mk39-1766923331", "printName": "Benchy.gcode", "printerName": "MK3.9",
+  "spoolId": "c41a...", "spoolName": "Galaxy Black", "reasons": ["other_material"], "read": false, "done": false
+}
+```
+
+| `kind` | When | Who gets it | Its own fields |
+| --- | --- | --- | --- |
+| `needs_spool` | A print is recorded and part of it has no spool | Members who can update filament | `printId`, `printName`, `printerName` |
+| `low_stock` | A print, or choosing a spool for one, takes a spool below the workspace's `lowStockThresholdG` | Members who can read filament | `spoolId`, `spoolName`, `remainingWeightG` |
+| `check_print` | A new print has the flag `spool_changed`, `other_material` or `restarted` | Members who can update filament | Those of both; `reasons` lists the flags, and the spool is the first one that has one |
+
+Names and weights are as they were at the time. `done` means it needs nobody any more: for `needs_spool`, once all of the print has a spool. What is done counts as read.
+
+### `PATCH /me/notifications`
+
+Mark some of the caller's own notifications as read, up to 100 at a time. An ID that isn't in the caller's list is skipped.
+
+```json
+{ "readIds": ["2026-12-28T12:31:04.512Z-6f0c2b7de1a94c38"] }
+```
+
+- **204** → done, no body
+- **400** → `readIds` is missing, empty or too long
+
+### `GET /me/notification-settings`
+
+Which kinds of notification the caller gets. All are on until they are turned off.
+
+- **200** → `{ "settings": { "needs_spool": true, "low_stock": true, "check_print": true } }`
+
+### `PATCH /me/notification-settings`
+
+Turn kinds on or off for the caller; send only those that change. It counts for notifications from then on.
+
+```json
+{ "low_stock": false }
+```
+
+- **200** → `{ "settings": {...} }`, all of them
+- **400** → a kind that doesn't exist, or a value other than `true` or `false`
 
 ### `POST /user/setup`
 

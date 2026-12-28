@@ -5,6 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { MATCH_STATUSES } from 'connection-service';
+import { CHECK_REASONS, NOTIFICATION_KINDS } from 'notification-service';
 import { PRINT_FLAGS, PRINT_OUTCOMES } from 'print-service';
 import { SPOOL_STATUSES, SpoolService } from 'spool-service';
 import { UserService } from 'user-service';
@@ -41,6 +42,8 @@ it.each([
   ['PrintOutcome', 'print', PRINT_OUTCOMES],
   ['PrintFlag', 'print', PRINT_FLAGS],
   ['MatchStatus', 'connection', MATCH_STATUSES],
+  ['NotificationKind', 'notification', NOTIFICATION_KINDS],
+  ['CheckReason', 'notification', CHECK_REASONS],
 ])('%s has the same values on both sides', (name, file, backend) => {
   const union = new RegExp(`export type ${name} =(.*?);`, 's').exec(website(`api/types/${file}.ts`))![1];
   expect(strings(union).sort()).toEqual([...backend].sort());

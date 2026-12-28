@@ -49,6 +49,8 @@ All DynamoDB data is in one table (`TABLE_NAME`). The services below each own pa
 | Connection | `WORKSPACE#{workspaceId}` | `CONNECTION#{connectionId}` | connection-service |
 | Usage event | `SPOOL#{spoolId}` | `EVENT#{occurredAt}#{id}` | usage-service; print-service writes the ones for prints |
 | User profile | `USER#{userId}` | `PROFILE` | user-service |
+| Notification | `USER#{userId}` | `NOTIFICATION#{createdAt}-{hash}` | notification-service |
+| Notification settings | `USER#{userId}` | `NOTIFICATIONSETTINGS` | notification-service |
 | Username reservation | `USERNAME#{lowercased username}` | `RESERVATION` | user-service |
 
 Slots are numbered from 1 and zero-padded in keys (`01` to `16`), so they sort in order.
@@ -125,7 +127,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Lengths** are weighed with the spool's diameter and density, or the usual density of its material (`filament.ts`).
 - **Main methods:**
   - `toPrintInput`, `toAssignmentInput`: check input. A 400 lists every wrong field.
-  - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy, connectionName?)`: returns the print and whether it is new. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
+  - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy, connectionName?)`: returns the print, whether it is new, and what it did to each spool's weight. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
   - `assignSpool`: chooses a spool for a slot that needs one, or moves all or part of a slot to another spool. 409 `PRINT_CHANGED` when someone else was first.
   - `getPrint`, `listWaiting`
   - `stopWaiting(printerIds)`: forgets what these printers still have waiting, when they are left out.
@@ -150,8 +152,19 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Only a doorbell.** A message says what kind of change it was and the IDs it touched, never a name or a weight. The page reads the change through the API, which checks who may see it.
 - **`tell(userIds, workspaceId, change)`** sends one message to each person's own channel, with the request's ID so the page that made the change can skip it. It never throws: the change is already saved, so what couldn't be sent is logged.
 - **Who hears it** is up to the caller. The workspace handler's `announce(workspaceId, change)` (`util/announce.ts`) reads the members each time, so someone who was removed hears nothing more. Every orchestrator that changes a spool, printer, slot or print calls it once, after saving.
-- **Changes:** `spool.changed`, `printer.changed` (also what is in its slots) and `print.changed`, which says in `waitingChanged` whether the list of prints that need a spool changed too.
+- **Changes:** `spool.changed`, `printer.changed` (also what is in its slots) and `print.changed`, which says in `waitingChanged` whether the list of prints that need a spool changed too. `notification.changed` goes only to the people whose own list changed.
 - **Used by:** workspace.
+
+### notification-service
+
+**What people are told about, each in their own list.**
+
+- **Owns:** `NOTIFICATION#` items and the settings, and the rules for what is worth telling (`notificationsForPrint`, `notificationsForLowStock`, `AUDIENCE`).
+- **Everyone has their own copy**, so what one person has read says nothing about the others. An ID is made from the kind, the moment and the print or spool, so it is the same in every list: `finish` finds them all without a lookup, and making one twice changes nothing.
+- **DynamoDB removes them after 90 days** (`expiresAt`, the table's time to live). That can take it a few days, so `list` leaves out what has expired.
+- **Main methods:** `create(notification, userIds)` skips who turned that kind off; `finish(id, ...)` marks one as dealt with for everyone; `list`, `markRead`, `getSettings`, `updateSettings`; `deleteForUser`, `deleteFromWorkspace`.
+- **Who gets one** is decided in the workspace handler's `util/notify.ts`, from the members and what each may do. It runs after a print is saved, tells the pages of who got one through live-update-service, and never fails the request.
+- **Used by:** workspace (POST print, PUT print spool, PATCH connection, DELETE member), identity (`/me/notifications`, `/me/notification-settings`), account-service.
 
 ### member-service
 
@@ -207,13 +220,13 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 **Everything that spans a whole account: the user plus all their workspaces.**
 
-This is the one service allowed to use other services. member-service, workspace-service, usage-service and user-service are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
+This is the one service allowed to use other services. member-service, workspace-service, usage-service, user-service and notification-service are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
 
 - **Main methods:**
   - `getUserAndWorkspaces(userId)`: the profile and the workspace IDs, read in parallel. It answers GET `/me` and sign-up.
   - `getDeletionImpact(userId)`: the owned workspaces that have other members, and so need a "reassign or delete" decision before the account can go.
   - `toResolutions(impact, body)`: checks those decisions. 400 `RESOLUTION_REQUIRED`, with the workspace IDs still missing one, or 400 for a bad `newOwnerId`.
-  - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
+  - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the notifications and the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
 - **Used by:** identity.
 
 ### assistant-service
@@ -329,8 +342,8 @@ fields @timestamp, @log, service, level, message, reason, status
 
 | Handler | Entry point | Orchestrators | Services | Data tier (through services) |
 |---|---|---|---|---|
-| **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage, live-update | data-layer, live-channel |
-| **identity** | `/me`, `/me/deletion-impact`, `/user/setup` (Cognito JWT authorizer) | 5 | account (facade), user | data-layer, user-directory |
+| **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage, live-update, notification | data-layer, live-channel |
+| **identity** | `/me`, `/me/deletion-impact`, `/me/notifications`, `/me/notification-settings`, `/user/setup` (Cognito JWT authorizer) | 9 | account (facade), user, notification | data-layer, user-directory |
 | **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
 | **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 2 (`handleAuthorize` for people, `handleAuthorizeConnection` for a connection's key) | member, connection | data-layer |
 | **cognito-triggers** | Cognito `CustomMessage` trigger | 1 (`handleSignInCodeMessage`) | none | none |

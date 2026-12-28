@@ -19,9 +19,10 @@ const call = async (method: string, path: string, body?: unknown, more: object =
   const result = await handler(workspaceEvent(method, `/workspaces/ws-1${path}`, { pathParameters, body, requestId: 'req-1', ...more }));
   return { status: result.statusCode, body: result.body ? jsonBody(result) : undefined };
 };
-/** The messages sent since the last look, by channel. */
+/** The messages about changes sent since the last look, by channel. Those about notifications are in notifications.test.ts. */
 const heard = () => {
-  const sent = fetch.mock.calls.map(([, init]) => JSON.parse(init.body)).map(({ channel, events }) => [channel, ...events.map((event: string) => JSON.parse(event))]);
+  const sent = fetch.mock.calls.map(([, init]) => JSON.parse(init.body)).map(({ channel, events }) => [channel, ...events.map((event: string) => JSON.parse(event))])
+    .filter(([, { type }]) => type !== 'notification.changed');
   fetch.mockClear();
   return Object.fromEntries(sent);
 };
