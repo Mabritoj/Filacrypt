@@ -107,7 +107,7 @@ On a phone, the load panel and the spool page:
 
 ### Adding a printer
 
-A small `Modal`: name, number of slots (1 to 16, with quick choices 1, 5 and 8), and "slot" or "tool". With no printers yet, the page is an `EmptyState` that explains the point in a sentence and has the same button. Removing a printer asks first, unloads its spools, and leaves its past prints in the history under its name.
+A small `Modal`: name, number of slots (1 to 16, with quick choices 1, 5 and 8), and "slot" or "tool". With no printers yet, the page is an `EmptyState` that explains the point in a sentence and has the same button. Removing a printer asks first, unloads its spools without changing their weights, and leaves its past prints in the history under its name. There is no archive: added back, it is a new printer, so its spools are loaded again and "used in this slot before" starts empty. Renaming a printer or changing its slots never needs removing it.
 
 ### States to build
 
@@ -129,6 +129,7 @@ Existing: `Card`, `SpoolGraphic`, `Badge`, `SidePanel`, `SearchInput`, `Chip`, `
 
 - **"Weight history" becomes "Usage history".** It also lists the day the spool was added and weigh-ins by hand, so "print history" would be too narrow.
 - A print row has the date, the model name, printer and slot, how long it took, grams used and grams left. Anything but a clean finish says so: Failed, Cancelled.
+- Cancelled prints in a row fold into one line, such as "3 cancelled prints, 14 g", which opens to show each one.
 - The name is the STL's when the printer reports object names ("drawer-front.stl and 3 more"), otherwise the sliced file's name.
 - A print with several colors adds one row to each spool, with only that spool's grams.
 - A row can carry a warning with a fix: "Spool changed during this print", "Printer reported PETG", "Restarted, may be incomplete". Its menu has "Move to another spool".
@@ -171,7 +172,7 @@ interface Load { printerId: string; slot: number; spoolId: string; loadedAt: str
 
 Loading spool X into slot B may touch slot A where X was, and spool Y that was in B. All of it is one `transactWrite`: both slots, both spools, the two `LOAD` records that end and the one that starts. Each write is conditional on what was read, so two people loading at once can't leave a spool in two slots or two spools in one. The loser gets a 409 and sees the new contents.
 
-Loading sets the spool's status to `in_use`, unloading to `stored`, or to `empty` at 0 g. `storageLocation` is kept, so the app can say where the spool goes back. Deleting a spool frees its slot in the same transaction.
+Loading sets the spool's status to `in_use`, unloading to `stored`, or to `empty` at 0 g. Unloading never asks where the spool is going: `storageLocation` is kept, and the app assumes the spool goes back there. Deleting a spool frees its slot in the same transaction.
 
 ## 6. Recording a print
 
@@ -225,7 +226,9 @@ Loading sets the spool's status to `in_use`, unloading to `stored`, or to `empty
 | Uses more than was left | Weight stops at 0 and the row is flagged |
 | Printer says PETG, spool is PLA | Charged and flagged |
 | Printer restarted mid-print | Its counter starts over, so the row is flagged as possibly incomplete |
-| Printer or slot Filacrypt doesn't know | "Needs a spool" |
+| Printer that hasn't been matched yet, or a slot it doesn't have | "Needs a spool" |
+| Printer that was removed from Filacrypt, or left out on purpose | Ignored, including prints reported late, until it is matched again |
+| Print cancelled early | Only what it had used is subtracted, not what the file would have needed |
 
 ## 7. API routes
 
@@ -253,7 +256,7 @@ A plugin can't sign in with an email code, so it needs its own key. The website 
 - A connection can do four things: say which printers it sees, read Filacrypt's printers, set a slot, and record a print. It can't read the inventory, members or settings. The authorizer's route table says which routes accept one, and the default is no.
 - It belongs to the workspace, not a person, so it keeps working when someone leaves. History rows show the connection's name.
 - The secret is never logged. Disconnecting takes effect on the next request, because authorizer results aren't cached.
-- **Matching printers.** The plugin reports the printers it sees, and you match each one to a Filacrypt printer in the same tab, once.
+- **Matching printers.** The plugin reports the printers it sees, and you match each one to a Filacrypt printer in the same tab, once, or leave it out. Removing a printer from Filacrypt leaves it out, so its prints don't pile up under "needs a spool".
 
 ## 9. Prusa Connect Local plugin
 
@@ -277,7 +280,7 @@ Read in the source of Connect Local 0.1.0 (a public beta) and printer firmware 9
 | STL names arrive | Medium: only if the slicer wrote them into the file |
 | Spool changes during a print can be seen | Medium. A known firmware bug charges the whole print to the first spool's tag, so the tag's own weight is only a cross-check |
 
-**Trial prints settle this before the plugin is written:** a two-color print on the MMU, a multi-tool print on the INDX and a single one on the CORE One, each weighed before and after. They need only Connect Local running, so they can happen at any time. If the counters turn out wrong, the fallback is the slicer's estimate per slot, scaled by progress for cancelled prints. Phases 1 to 3 don't change either way.
+**Trial prints settle this before the plugin is written:** a two-color print on the MMU, a multi-tool print on the INDX, a single one on the CORE One, and one cancelled within the first 20 minutes, each weighed before and after. They need only Connect Local running, so they can happen at any time. If the counters turn out wrong, the fallback is the slicer's estimate per slot, scaled by progress for cancelled prints. Phases 1 to 3 don't change either way.
 
 Two risks to accept: Connect Local is a beta and its plugin API may change, and its license restricts commercial use. If Filacrypt becomes a paid product, ask Prusa first. Keeping the plugin in its own repository limits both.
 
@@ -292,9 +295,11 @@ Two risks to accept: Connect Local is a beta and its plugin API may change, and 
 
 Each phase ships on its own. A new route means `template.yaml`, the authorizer's route table, `openapi.yaml` and `docs/api.md` in one commit, which the existing tests enforce. The new layer packages (`printer-service`, `print-service`, `connection-service`) go in `tsconfig.json` and the `External` lists. No IAM, table or pipeline changes are expected.
 
-## 11. Questions for review
+## 11. Decisions
 
-1. **Failed and cancelled prints** are subtracted like finished ones, with the grams actually used. Is that right for you?
-2. **Unloading** sets the spool to "stored" and keeps its old storage location. Or should it ask where the spool is going?
-3. **Who can load?** Proposed: anyone who can update filament, while only owners and admins add or remove printers.
-4. **Removed printers** can't be brought back. Would you rather archive them?
+Settled in review on 2026-12-28:
+
+1. **Failed and cancelled prints** subtract what they actually used.
+2. **Unloading** doesn't ask where the spool is going. It is assumed to be at the location already on the spool.
+3. **Loading** is open to anyone who can update filament. Only owners and admins add or remove printers.
+4. **Removing a printer** is final. It can be added back as a new one.
