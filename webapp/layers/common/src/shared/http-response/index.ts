@@ -12,8 +12,13 @@ export function correlationHeaders(correlationId: string): Record<string, string
   return { 'X-Correlation-Id': correlationId };
 }
 
+/** Said outright: API Gateway doesn't label a body as JSON by itself. */
+function jsonHeaders(correlationId: string): Record<string, string> {
+  return { 'Content-Type': 'application/json', ...correlationHeaders(correlationId) };
+}
+
 export function success(statusCode: number, data: unknown, correlationId: string): Response {
-  return { statusCode, headers: correlationHeaders(correlationId), body: JSON.stringify(data) };
+  return { statusCode, headers: jsonHeaders(correlationId), body: JSON.stringify(data) };
 }
 
 export function noContent(correlationId: string): Response {
@@ -34,7 +39,7 @@ export function requestError(
 ): Response {
   return {
     statusCode,
-    headers: correlationHeaders(correlationId),
+    headers: jsonHeaders(correlationId),
     body: JSON.stringify({ error: { code, message, ...details } }),
   };
 }
