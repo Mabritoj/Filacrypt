@@ -115,6 +115,18 @@ describe('App', () => {
     expect(path()).toBe('/inventory/spool-galaxy-black');
   });
 
+  it('leads back through signing in when the session ends while a page is open', async () => {
+    open('/inventory');
+    fireEvent.click(await screen.findByRole('link', { name: /galaxy black/i }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Galaxy Black' })).toBeVisible();
+
+    vi.mocked(fetchAuthSession).mockResolvedValue({});
+    fireEvent.click(screen.getByRole('link', { name: 'Printers' }));
+
+    expect(await screen.findByLabelText('Email')).toBeInTheDocument();
+    expect(path()).toBe('/login');
+  });
+
   it('takes a new person through setting up their profile first', async () => {
     let isSetUp = false;
     server.use(
