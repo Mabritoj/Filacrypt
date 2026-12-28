@@ -72,6 +72,14 @@ Resources:
         DomainName: !Ref DomainName
         HostedZoneId: !Ref HostedZoneId
 
+  LiveUpdatesStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: infrastructure/live-updates.yaml
+      Parameters:
+        UserPoolId: !GetAtt CognitoStack.Outputs.UserPoolId
+        UserPoolClientId: !GetAtt CognitoStack.Outputs.UserPoolClientId
+
   # One JSON line per API call, including calls no Lambda ever saw (a 401 from
   # the JWT authorizer, a 403 from PermissionAuthorizer, throttling).
   # `correlationId` is API Gateway's request ID: the same value the Lambdas log
@@ -106,6 +114,9 @@ Resources:
         AllowHeaders:
           - Content-Type
           - Authorization
+        # The website reads it to skip live updates about its own changes.
+        ExposeHeaders:
+          - X-Correlation-Id
       Auth:
         Authorizers:
           CognitoAuthorizer:
@@ -285,9 +296,14 @@ Resources:
       Environment:
         Variables:
           TABLE_NAME: !GetAtt DynamoDbStack.Outputs.TableName
+          EVENTS_URL: !GetAtt LiveUpdatesStack.Outputs.EventsUrl
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !GetAtt DynamoDbStack.Outputs.TableName
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !GetAtt LiveUpdatesStack.Outputs.UsersNamespaceArn
       Events:
         WorkspaceGet:
           Type: HttpApi
@@ -536,6 +552,7 @@ Resources:
           - printer-service
           - print-service
           - connection-service
+          - live-update-service
           - usage-service
 
   PermissionAuthorizerFunction:
@@ -674,6 +691,9 @@ Outputs:
   UserPoolClientId:
     Description: Cognito app client id
     Value: !GetAtt CognitoStack.Outputs.UserPoolClientId
+  EventsUrl:
+    Description: Address of the live updates API (VITE_EVENTS_URL)
+    Value: !GetAtt LiveUpdatesStack.Outputs.EventsUrl
   ChatFunctionUrl:
     Description: Function URL for the streaming chat handler (VITE_CHAT_URL)
     Value: !GetAtt ChatFunctionUrl.FunctionUrl

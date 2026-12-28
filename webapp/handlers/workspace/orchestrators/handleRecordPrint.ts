@@ -8,6 +8,7 @@ import { parseJsonBody } from 'event-utils';
 import type { AnyCaller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { actorId, isConnection, unmatchedPrinterId } from '../util/callers.js';
+import { announce } from '../util/announce.js';
 import { logger } from '../util/logger.js';
 
 const connectionService = new ConnectionService();
@@ -39,7 +40,8 @@ async function printedOn(caller: AnyCaller, workspaceId: string, printerId: stri
  * 3. Find the spools: the one with the tag the printer read, else what was in
  *    the slot when the print started. Not what is there now, since a report
  *    can be hours late.
- * 4. Save the print and take what it used off those spools (201).
+ * 4. Save the print and take what it used off those spools (201), and tell the
+ *    workspace once, however many spools it used.
  */
 export const handleRecordPrint = traceAsync(logger, 'orchestrator', 'handleRecordPrint', async (
   correlationId: string,
@@ -65,5 +67,13 @@ export const handleRecordPrint = traceAsync(logger, 'orchestrator', 'handleRecor
 
   const connectionName = isConnection(caller) ? caller.connectionName : undefined;
   const { print, isNew } = await printService.recordPrint(workspaceId, input, printer, spoolsInSlots, actorId(caller), connectionName);
+  if (isNew) {
+    const spoolIds = print.parts.flatMap(({ charges }) => charges.map(({ spoolId }) => spoolId));
+    await announce(workspaceId, {
+      type: 'print.changed',
+      spoolIds: [...new Set(spoolIds.filter((id) => id !== null))],
+      waitingChanged: spoolIds.includes(null),
+    });
+  }
   return success(isNew ? 201 : 200, { print }, correlationId);
 });

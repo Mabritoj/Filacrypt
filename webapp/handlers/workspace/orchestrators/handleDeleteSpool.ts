@@ -2,6 +2,7 @@ import { SpoolService } from 'spool-service';
 import { PrinterService } from 'printer-service';
 import { UsageService } from 'usage-service';
 import { noContent, requestError } from 'http-response';
+import { announce } from '../util/announce.js';
 import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
@@ -23,7 +24,8 @@ const usageService = new UsageService();
  */
 export const handleDeleteSpool = traceAsync(logger, 'orchestrator', 'handleDeleteSpool', async (correlationId: string, workspaceId: string, spoolId: string): Promise<Response> => {
   let result = await spoolService.deleteSpool(workspaceId, spoolId);
-  if (result === 'loaded') {
+  const wasLoaded = result === 'loaded';
+  if (wasLoaded) {
     await printerService.unloadSpool(workspaceId, spoolId);
     result = await spoolService.deleteSpool(workspaceId, spoolId);
   }
@@ -42,5 +44,6 @@ export const handleDeleteSpool = traceAsync(logger, 'orchestrator', 'handleDelet
     });
   }
 
+  await announce(workspaceId, { type: wasLoaded ? 'printer.changed' : 'spool.changed', spoolIds: [spoolId] });
   return noContent(correlationId);
 });

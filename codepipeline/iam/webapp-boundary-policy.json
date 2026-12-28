@@ -49,6 +49,12 @@
       }
     },
     {
+      "Sid": "SendLiveUpdates",
+      "Effect": "Allow",
+      "Action": "appsync:EventPublish",
+      "Resource": "arn:aws:appsync:us-east-1:<YOUR_ACCOUNT_ID>:apis/*/channelNamespace/users"
+    },
+    {
       "Sid": "ChatModel",
       "Effect": "Allow",
       "Action": "bedrock:InvokeModelWithResponseStream",

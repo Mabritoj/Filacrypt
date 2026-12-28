@@ -4,6 +4,7 @@ import { noContent } from 'http-response';
 import type { AnyCaller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { isConnection } from '../util/callers.js';
+import { announce } from '../util/announce.js';
 import { logger } from '../util/logger.js';
 
 const connectionService = new ConnectionService();
@@ -31,6 +32,7 @@ export const handleUnloadSlot = traceAsync(logger, 'orchestrator', 'handleUnload
     if (!printer) return noContent(correlationId);
     target = printer.id;
   }
-  await printerService.unloadSlot(workspaceId, target, slotNumber, expectedSpoolId);
+  const spoolIds = await printerService.unloadSlot(workspaceId, target, slotNumber, expectedSpoolId);
+  if (spoolIds.length > 0) await announce(workspaceId, { type: 'printer.changed', spoolIds });
   return noContent(correlationId);
 });

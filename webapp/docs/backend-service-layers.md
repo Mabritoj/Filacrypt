@@ -142,6 +142,17 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Main methods:** `verifyKey`; `createConnection`, `listConnections`, `updateConnection`, `deleteConnection`; `reportPrinters`, `matchPrinter`, `markUsed`, which also write down when it was last used.
 - **Used by:** permission-authorizer (`verifyKey`), workspace (connection routes; GET printers, PUT and DELETE slot, POST print).
 
+### live-update-service
+
+**Tells people's open pages that something changed**, so they can read it again.
+
+- **Owns:** no items. It sends through live-channel.
+- **Only a doorbell.** A message says what kind of change it was and the IDs it touched, never a name or a weight. The page reads the change through the API, which checks who may see it.
+- **`tell(userIds, workspaceId, change)`** sends one message to each person's own channel, with the request's ID so the page that made the change can skip it. It never throws: the change is already saved, so what couldn't be sent is logged.
+- **Who hears it** is up to the caller. The workspace handler's `announce(workspaceId, change)` (`util/announce.ts`) reads the members each time, so someone who was removed hears nothing more. Every orchestrator that changes a spool, printer, slot or print calls it once, after saving.
+- **Changes:** `spool.changed`, `printer.changed` (also what is in its slots) and `print.changed`, which says in `waitingChanged` whether the list of prints that need a spool changed too.
+- **Used by:** workspace.
+
 ### member-service
 
 **Workspace membership, roles, filament permissions and the access rules.**
@@ -241,6 +252,10 @@ This is the one service allowed to use other services. member-service, workspace
 
 **The only Cognito client.** `deleteUser(userId)` removes a user from the user pool. `USER_POOL_ID` is read on first use, so functions that import it without deleting anyone don't need it set.
 
+### live-channel
+
+**The only sender of live updates.** `sendToUser(userId, message)` publishes one message to the channel `/users/{userId}` of AppSync Events (`infrastructure/live-updates.yaml`) over HTTPS. AWS has no SDK client for that call, so it's signed here with the function role's credentials (`signedHeaders`, Signature Version 4, tested against AWS's own signer). It gives up after 2 seconds. `EVENTS_URL` is read on first use.
+
 ### assistant-model
 
 **The only Bedrock client** and the only importer of `@anthropic-ai/bedrock-sdk`. `getAssistantModel().streamTurn(request, onText)` streams a turn, passing each text delta to `onText` and returning the complete turn. `AWS_REGION` is read on first use.
@@ -273,7 +288,7 @@ One ID per API call, owned by the backend. The website neither creates nor sends
 - **Where callers see it.**
   - Lambda responses: `X-Correlation-Id` (success, errors, and chat's stream headers).
   - API Gateway: returns the same value as `apigw-requestid` on every response, including the 401s and 403s no Lambda produced.
-  - The browser can't read either header without `Access-Control-Expose-Headers`. It's not exposed, since the website doesn't use the ID.
+  - The browser can't read these headers without `Access-Control-Expose-Headers`. The API's CORS settings expose `X-Correlation-Id`: live updates carry the ID of the request that caused them, and the website skips those about its own requests.
 - **The authorizer logs every decision.** One line per call, under the same ID as the handler's lines:
   - `Request authorized` (info, with the role);
   - `Request denied` (warning, with a `reason`): `INVALID_TOKEN`, `MISSING_WORKSPACE`, `UNKNOWN_ROUTE`, `NOT_A_MEMBER`, `ROLE_REQUIRED`, `FILAMENT_PERMISSION_MISSING`, `MISSING_TARGET_USER`, `CANNOT_REMOVE_OWNER`.
@@ -288,7 +303,7 @@ One ID per API call, owned by the backend. The website neither creates nor sends
 | web | `Request started` (method, path / routeKey / triggerSource) and `Request completed` (status, `durationMs`) | `traceRequest` in each `index.ts` |
 | orchestrator | `handleX started` / `handleX finished` | `traceAsync` wrapping each exported `handleX` |
 | service | `SpoolService.getSpool started` / `... finished`, for every method (reads included) | `traceMethods(Class, logger, 'Class')` after each service class |
-| data | `dynamodb.get started` / `... finished` (every table operation), `cognito.adminDeleteUser`, `bedrock.streamTurn` | `traceAsync` in data-layer, user-directory, assistant-model |
+| data | `dynamodb.get started` / `... finished` (every table operation), `cognito.adminDeleteUser`, `appsync.publish`, `bedrock.streamTurn` | `traceAsync` in data-layer, user-directory, live-channel, assistant-model |
 
 - **Fields on every trace line:** `layer`, `step` and `phase` (`start` or `end`).
 - **Fields on finish lines:** `outcome` (`ok` or `error`) and `durationMs`, plus `errorName` and `errorMessage` on errors.
@@ -314,7 +329,7 @@ fields @timestamp, @log, service, level, message, reason, status
 
 | Handler | Entry point | Orchestrators | Services | Data tier (through services) |
 |---|---|---|---|---|
-| **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage | data-layer |
+| **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage, live-update | data-layer, live-channel |
 | **identity** | `/me`, `/me/deletion-impact`, `/user/setup` (Cognito JWT authorizer) | 5 | account (facade), user | data-layer, user-directory |
 | **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
 | **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 2 (`handleAuthorize` for people, `handleAuthorizeConnection` for a connection's key) | member, connection | data-layer |

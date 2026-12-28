@@ -295,7 +295,7 @@ export class PrinterService {
    * afterwards: a failure there leaves records nothing can reach, so it's only
    * logged.
    */
-  async deletePrinter(workspaceId: string, printerId: string): Promise<void> {
+  async deletePrinter(workspaceId: string, printerId: string): Promise<string[]> {
     const [printer, slots] = await Promise.all([this.getPrinter(workspaceId, printerId), this.readSlots(workspaceId, printerId)]);
     if (!printer) throw printerNotFound();
 
@@ -330,6 +330,7 @@ export class PrinterService {
     } catch (err) {
       logger.error('Printer deleted but its load records were not', { workspaceId, printerId, error: (err as Error)?.message });
     }
+    return slots.map(({ spoolId }) => spoolId);
   }
 
   /** What is in a slot, and what was in it before. */
@@ -378,6 +379,9 @@ export class PrinterService {
    * Puts a spool in a slot. It leaves the slot it was in, if any, and the spool
    * that was in this slot is unloaded. With `expectedSpoolId` (null for empty),
    * a slot that holds something else by now is a 409 instead.
+   *
+   * Like the other ways to change a slot, it answers with every spool it moved:
+   * none when there was nothing to do.
    */
   async loadSpool(
     workspaceId: string,
@@ -385,7 +389,7 @@ export class PrinterService {
     slot: number,
     { spoolId, expectedSpoolId }: LoadInput,
     loadedBy: string,
-  ): Promise<LoadedSlot> {
+  ): Promise<{ loaded: LoadedSlot; movedSpoolIds: string[] }> {
     const [, spools, current] = await Promise.all([
       this.requireSlot(workspaceId, printerId, slot),
       this.readSpools(workspaceId, [spoolId]),
@@ -393,7 +397,7 @@ export class PrinterService {
     ]);
     const spool = spools.get(spoolId);
     if (!spool) throw httpError(404, 'NOT_FOUND', 'Spool not found');
-    if (current?.spoolId === spoolId) return toLoadedSlot(current);
+    if (current?.spoolId === spoolId) return { loaded: toLoadedSlot(current), movedSpoolIds: [] };
     if (expectedSpoolId !== undefined && expectedSpoolId !== (current?.spoolId ?? null)) throw slotChanged();
 
     const [previous, replaced] = await Promise.all([
@@ -454,7 +458,7 @@ export class PrinterService {
         : []),
     ]);
     logger.info('Spool loaded', { workspaceId, printerId, slot, spoolId, replaced: current?.spoolId, movedFrom: previous?.printerId });
-    return toLoadedSlot(loaded);
+    return { loaded: toLoadedSlot(loaded), movedSpoolIds: [spoolId, ...(current ? [current.spoolId] : [])] };
   }
 
   /**
@@ -470,27 +474,29 @@ export class PrinterService {
     tagInstanceUuid: string,
     spoolId: string | undefined,
     loadedBy: string,
-  ): Promise<LoadedSlot | null> {
+  ): Promise<{ loaded: LoadedSlot | null; movedSpoolIds: string[] }> {
     const key = tagKey(workspaceId, printerId, slot);
     const tag = tagInstanceUuid.toLowerCase();
     const [last, current] = await Promise.all([this.table.get({ Key: key, ConsistentRead: true }), this.readSlot(workspaceId, printerId, slot)]);
-    if (current && last?.tagInstanceUuid === tag) return toLoadedSlot(current);
+    if (current && last?.tagInstanceUuid === tag) return { loaded: toLoadedSlot(current), movedSpoolIds: [] };
 
-    const loaded = spoolId ? await this.loadSpool(workspaceId, printerId, slot, { spoolId }, loadedBy) : null;
-    if (!loaded) await this.unloadSlot(workspaceId, printerId, slot);
+    const result = spoolId
+      ? await this.loadSpool(workspaceId, printerId, slot, { spoolId }, loadedBy)
+      : { loaded: null, movedSpoolIds: await this.unloadSlot(workspaceId, printerId, slot) };
     await this.table.put({ Item: { printerId, slot, tagInstanceUuid: tag, ...key, type: 'SLOTTAG' } });
-    return loaded;
+    return result;
   }
 
   /** Empties a slot; nothing happens if it is empty. With `expectedSpoolId`, any other spool in it is a 409. */
-  async unloadSlot(workspaceId: string, printerId: string, slot: number, expectedSpoolId?: string): Promise<void> {
+  async unloadSlot(workspaceId: string, printerId: string, slot: number, expectedSpoolId?: string): Promise<string[]> {
     const [, current] = await Promise.all([
       this.requireSlot(workspaceId, printerId, slot),
       this.readSlot(workspaceId, printerId, slot),
     ]);
-    if (!current) return;
+    if (!current) return [];
     if (expectedSpoolId !== undefined && expectedSpoolId !== current.spoolId) throw slotChanged();
     await this.unload(workspaceId, current);
+    return [current.spoolId];
   }
 
   /** Takes a spool out of whatever slot it is in, so it can be deleted. */

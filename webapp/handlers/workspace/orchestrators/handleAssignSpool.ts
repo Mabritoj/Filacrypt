@@ -4,6 +4,7 @@ import { success } from 'http-response';
 import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
+import { announce } from '../util/announce.js';
 import { logger } from '../util/logger.js';
 
 const printerService = new PrinterService();
@@ -20,5 +21,10 @@ export const handleAssignSpool = traceAsync(logger, 'orchestrator', 'handleAssig
   const slotNumber = printerService.toSlotNumber(slot);
   const input = printService.toAssignmentInput(parseJsonBody(body));
   const print = await printService.assignSpool(workspaceId, printId, slotNumber, input);
+  await announce(workspaceId, {
+    type: 'print.changed',
+    spoolIds: [input.spoolId, ...(input.fromSpoolId ? [input.fromSpoolId] : [])],
+    waitingChanged: !input.fromSpoolId,
+  });
   return success(200, { print }, correlationId);
 });

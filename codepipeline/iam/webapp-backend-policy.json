@@ -26,7 +26,8 @@
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-CognitoStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-CloudFrontStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-ApiDomainStack-*/*",
-        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-SesStack-*/*"
+        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-SesStack-*/*",
+        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-LiveUpdatesStack-*/*"
       ]
     },
     {
@@ -140,6 +141,37 @@
         "cognito-idp:UntagResource"
       ],
       "Resource": "arn:aws:cognito-idp:us-east-1:<YOUR_ACCOUNT_ID>:userpool/*"
+    },
+    {
+      "Sid": "CreateLiveUpdatesApi",
+      "Effect": "Allow",
+      "Action": [
+        "appsync:CreateApi",
+        "appsync:ListApis"
+      ],
+      "Resource": "*"
+    },
+    {
+      "Sid": "LiveUpdatesApi",
+      "Effect": "Allow",
+      "Action": [
+        "appsync:GetApi",
+        "appsync:UpdateApi",
+        "appsync:DeleteApi",
+        "appsync:CreateChannelNamespace",
+        "appsync:GetChannelNamespace",
+        "appsync:UpdateChannelNamespace",
+        "appsync:DeleteChannelNamespace",
+        "appsync:ListChannelNamespaces",
+        "appsync:ListTagsForResource",
+        "appsync:TagResource",
+        "appsync:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:appsync:us-east-1:<YOUR_ACCOUNT_ID>:apis/*",
+        "arn:aws:appsync:us-east-1:<YOUR_ACCOUNT_ID>:/v2/apis*",
+        "arn:aws:appsync:us-east-1:<YOUR_ACCOUNT_ID>:/v1/tags/*"
+      ]
     }
   ]
 }

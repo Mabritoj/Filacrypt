@@ -13,8 +13,8 @@ const spoolItem = (id: string, more: Record<string, unknown> = {}) => ({
 });
 const spool = (id: string) => table.item(WS, `SPOOL#${id}`)!;
 const loads = () => table.items().filter(({ type }) => type === 'LOAD');
-const load = (printerId: string, slot: number, spoolId: string, expectedSpoolId?: string | null) =>
-  service.loadSpool('ws-1', printerId, slot, { spoolId, expectedSpoolId }, 'user-1');
+const load = async (printerId: string, slot: number, spoolId: string, expectedSpoolId?: string | null) =>
+  (await service.loadSpool('ws-1', printerId, slot, { spoolId, expectedSpoolId }, 'user-1')).loaded;
 /** What each slot holds, as "printer/slot": spool. */
 const contents = async () =>
   Object.fromEntries((await service.listPrinters('ws-1')).flatMap(({ name, slots }) => slots.map(({ slot, spoolId }) => [`${name}/${slot}`, spoolId])));
@@ -192,6 +192,23 @@ describe('loading', () => {
     await load(mmu, 1, 'old');
     expect(spool('old')).toMatchObject({ loadedInPrinterId: mmu, loadedInSlot: 1 });
   });
+});
+
+test('every change to a slot answers with the spools it moved', async () => {
+  const loadInput = (spoolId: string) => service.loadSpool('ws-1', mmu, 1, { spoolId }, 'user-1');
+  const read = (tag: string, spoolId?: string) => service.loadByTag('ws-1', mmu, 1, tag, spoolId, 'connection:1');
+
+  expect((await loadInput('black')).movedSpoolIds).toEqual(['black']);
+  expect((await loadInput('black')).movedSpoolIds).toEqual([]);
+  expect((await loadInput('orange')).movedSpoolIds).toEqual(['orange', 'black']);
+  expect((await read('tag-1', 'clear')).movedSpoolIds).toEqual(['clear', 'orange']);
+  expect((await read('tag-1', 'clear')).movedSpoolIds).toEqual([]);
+  expect((await read('tag-2')).movedSpoolIds).toEqual(['clear']);
+  expect(await service.unloadSlot('ws-1', mmu, 1)).toEqual([]);
+  await loadInput('black');
+  expect(await service.unloadSlot('ws-1', mmu, 1)).toEqual(['black']);
+  await loadInput('black');
+  expect(await service.deletePrinter('ws-1', mmu)).toEqual(['black']);
 });
 
 describe('unloading', () => {

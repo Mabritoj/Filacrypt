@@ -2,6 +2,7 @@ import { PrinterService } from 'printer-service';
 import { noContent } from 'http-response';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
+import { announce } from '../util/announce.js';
 import { logger } from '../util/logger.js';
 
 const printerService = new PrinterService();
@@ -12,6 +13,7 @@ export const handleDeletePrinter = traceAsync(logger, 'orchestrator', 'handleDel
   workspaceId: string,
   printerId: string,
 ): Promise<Response> => {
-  await printerService.deletePrinter(workspaceId, printerId);
+  const spoolIds = await printerService.deletePrinter(workspaceId, printerId);
+  await announce(workspaceId, { type: 'printer.changed', spoolIds });
   return noContent(correlationId);
 });
