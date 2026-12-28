@@ -4,6 +4,7 @@ import { server } from '../test/msw/server';
 
 import { fetchAuthSession } from 'aws-amplify/auth';
 import { apiFetch, apiFind, apiRequest, parseApiError, PERMISSION_DENIED_MESSAGE } from './client';
+import { onSessionEnded } from './session';
 
 const mockFetchAuthSession = vi.mocked(fetchAuthSession);
 
@@ -22,25 +23,32 @@ describe('apiFetch', () => {
     expect(receivedAuth).toBe('Bearer test-id-token');
   });
 
-  it('omits the Authorization header when there is no session', async () => {
+  it('sends nothing once the session has ended, and says so', async () => {
     mockFetchAuthSession.mockResolvedValue({ tokens: undefined } as never);
+    const ended = vi.fn();
+    const stopListening = onSessionEnded(ended);
 
-    let receivedAuth: string | null = 'not-set';
-    server.use(
-      http.get(`${import.meta.env.VITE_API_URL}/me`, ({ request }) => {
-        receivedAuth = request.headers.get('Authorization');
-        return HttpResponse.json({ ok: true });
-      }),
-    );
+    // Any request would fail the test: none is expected.
+    await expect(apiFetch('/me')).rejects.toThrow('Your session has expired');
+    expect(ended).toHaveBeenCalledTimes(1);
 
-    await apiFetch('/me');
+    stopListening();
+    await expect(apiFetch('/me')).rejects.toThrow('Your session has expired');
+    expect(ended).toHaveBeenCalledTimes(1);
+  });
 
-    expect(receivedAuth).toBeNull();
+  it('does not take a lost connection for the end of the session', async () => {
+    mockFetchAuthSession.mockRejectedValue(new Error('Network error'));
+    const ended = vi.fn();
+    const stopListening = onSessionEnded(ended);
+
+    await expect(apiFetch('/me')).rejects.toThrow('Network error');
+
+    expect(ended).not.toHaveBeenCalled();
+    stopListening();
   });
 
   it('sends the request to VITE_API_URL + the given path', async () => {
-    mockFetchAuthSession.mockResolvedValue({ tokens: undefined } as never);
-
     let receivedUrl = '';
     server.use(
       http.post(`${import.meta.env.VITE_API_URL}/user/setup`, ({ request }) => {
@@ -55,8 +63,6 @@ describe('apiFetch', () => {
   });
 
   it('does not set Content-Type header when there is no request body', async () => {
-    mockFetchAuthSession.mockResolvedValue({ tokens: undefined } as never);
-
     let receivedContentType: string | null = 'not-read';
     server.use(
       http.get(`${import.meta.env.VITE_API_URL}/me`, ({ request }) => {
@@ -71,8 +77,6 @@ describe('apiFetch', () => {
   });
 
   it('sets Content-Type: application/json when there is a request body', async () => {
-    mockFetchAuthSession.mockResolvedValue({ tokens: undefined } as never);
-
     let receivedContentType: string | null = 'not-read';
     server.use(
       http.post(`${import.meta.env.VITE_API_URL}/user/setup`, ({ request }) => {

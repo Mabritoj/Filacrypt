@@ -174,9 +174,9 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Access rules:** pure functions, shared by the authorizer and chat so each rule exists once:
   - `isOwnerOrAdmin(member)`
   - `hasFilamentPermission(member, action)`: owner and admin always have it; a `member` needs the flag set to exactly `true`.
-  - `isRemovable(target)`: anyone but the owner.
+  - `canRemoveMember(caller, target)`: the owner anyone but themselves, an admin only plain members.
 - **Main methods:**
-  - `getMember`
+  - `getMember`: a consistent read, so a removal or a change of access counts from the next request.
   - `assertFilamentPermission`: throws 403 `FORBIDDEN`.
   - `listMembers`: joins each membership with its profile name and email, reading the profiles in **one batch** per 100 members.
   - `listWorkspaceIdsForUser`, `listMemberRecords`
@@ -184,7 +184,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `addMember`: 409 `ALREADY_MEMBER` if the user is already a member.
   - `toAssignableRole` and `updateMemberRole`: refuses to change the owner's role, with a 400.
   - `toPermissionUpdates` and `updateMemberPermissions`
-  - `removeMember`: 404 when the target isn't a member.
+  - `removeMember`: 404 when the target isn't a member, 403 when they're the owner.
   - `removeMembership`: an unconditional delete, used when a user leaves.
 - **Used by:** workspace (member routes, and the caller's permissions on GET/PATCH workspace), permission-authorizer, chat, account-service.
 
@@ -213,7 +213,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `toSetupInput`, `assertUsernameAvailable` (409 `USERNAME_TAKEN`)
   - `provisionUser`: **one transaction** that creates the profile, the user's first workspace, their owner membership and the username reservation. It reports `alreadyProvisioned` if a concurrent sign-up won.
   - `deleteSignIn`: removes the Cognito user, through user-directory.
-  - `deleteProfile`
+  - `deleteProfile`: the profile and the username reservation in **one transaction**, so a username is never left taken.
 - **Used by:** identity, account-service.
 
 ### account-service (Domain Facade)

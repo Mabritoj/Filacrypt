@@ -1445,7 +1445,8 @@ paths:
       operationId: removeMember
       description: >
         They lose access immediately; the spools they added stay. Needs the
-        owner or an admin. The owner can't be removed (`403`).
+        owner or an admin. Only the owner can remove an admin, and the owner
+        can't be removed (`403`).
       responses:
         '204':
           description: Removed

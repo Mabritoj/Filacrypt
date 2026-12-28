@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { fetchAuthSession } from 'aws-amplify/auth';
+import { getIdToken } from '../../api/session';
 
 /**
  * Mirrors the backend union in handlers/chat/stream.ts. The website and the
@@ -61,8 +61,7 @@ export function useChatStream(workspaceId: string) {
       ]);
 
       try {
-        const session = await fetchAuthSession();
-        const idToken = session.tokens?.idToken?.toString();
+        const idToken = await getIdToken();
 
         const response = await fetch(chatUrl, {
           method: 'POST',

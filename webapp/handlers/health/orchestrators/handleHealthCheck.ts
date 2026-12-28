@@ -1,4 +1,4 @@
-import type { APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
+import { success, type Response } from 'http-response';
 import { logger } from '../util/logger.js';
 import { traceAsync } from 'logger';
 
@@ -8,7 +8,7 @@ import { traceAsync } from 'logger';
  * Liveness only: answers 200 {"status":"ok"} whenever the function runs. It
  * checks no dependency.
  */
-export const handleHealthCheck = traceAsync(logger, 'orchestrator', 'handleHealthCheck', async (correlationId: string): Promise<APIGatewayProxyStructuredResultV2> => {
+export const handleHealthCheck = traceAsync(logger, 'orchestrator', 'handleHealthCheck', async (correlationId: string): Promise<Response> => {
   logger.info('Health check OK');
-  return { statusCode: 200, body: JSON.stringify({ status: 'ok' }) };
+  return success(200, { status: 'ok' }, correlationId);
 });

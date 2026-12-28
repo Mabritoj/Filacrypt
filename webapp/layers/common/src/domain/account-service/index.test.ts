@@ -107,7 +107,13 @@ describe('deleteAccountData', () => {
     Items: roles.map(([userId, role]) => ({ PK: 'WORKSPACE#ws-1', SK: `MEMBER#${userId}`, role })),
   });
   const partition = (...sks: string[]) => ({ Items: sks.map((SK) => ({ PK: 'WORKSPACE#ws-1', SK })) });
-  const deletedKeys = () => ddbMock.commandCalls(DeleteCommand).map((call) => call.args[0].input.Key);
+  /** Every key deleted, on its own or in a transaction, in order. */
+  const deletedKeys = () =>
+    ddbMock.calls().flatMap(({ args: [command] }) => {
+      if (command instanceof DeleteCommand) return [command.input.Key];
+      if (command instanceof TransactWriteCommand) return command.input.TransactItems!.flatMap((item) => (item.Delete ? [item.Delete.Key] : []));
+      return [];
+    });
   const batchKeys = (i: number) =>
     ddbMock.commandCalls(BatchWriteCommand)[i].args[0].input.RequestItems!['test-table'].map((r) => r.DeleteRequest!.Key);
 
@@ -118,7 +124,7 @@ describe('deleteAccountData', () => {
 
     expect(result).toBe(false);
     expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
-    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+    expect(deletedKeys()).toEqual([]);
   });
 
   test('cascade-deletes a workspace where the user is the sole member', async () => {
@@ -189,7 +195,7 @@ describe('deleteAccountData', () => {
     });
 
     await expect(service.deleteAccountData('user-1')).rejects.toThrow(/unprocessed/i);
-    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+    expect(deletedKeys()).toEqual([]);
   });
 
   test('only removes the membership when the user is not the sole member and not the owner', async () => {
@@ -202,7 +208,8 @@ describe('deleteAccountData', () => {
     expect(result).toBe(true);
     expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
-    expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    // Nobody else became the owner: the one transaction removes the profile.
+    expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(1);
     expect(deletedKeys()).toEqual([
       { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' },
       { PK: 'USER#user-1', SK: 'PROFILE' },
@@ -266,7 +273,7 @@ describe('deleteAccountData', () => {
       service.deleteAccountData('user-1', { 'ws-1': { action: 'reassign', newOwnerId: 'nonexistent-user' } }),
     ).rejects.toThrow('Transaction cancelled');
 
-    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+    expect(deletedKeys()).toEqual([]);
   });
 
   test('deletes the whole workspace when the resolution says so', async () => {
@@ -284,7 +291,8 @@ describe('deleteAccountData', () => {
 
     expect(result).toBe(true);
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
-    expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(0);
+    // Nobody else became the owner: the one transaction removes the profile.
+    expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(1);
     expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(1);
     expect(batchKeys(0)).toEqual(
       expect.arrayContaining([
@@ -307,7 +315,7 @@ describe('deleteAccountData', () => {
     await expect(service.deleteAccountData('user-1')).rejects.toThrow('No resolution supplied for owned workspace ws-1');
 
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
-    expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+    expect(deletedKeys()).toEqual([]);
   });
 
   test('lower-cases the username for the reservation key', async () => {

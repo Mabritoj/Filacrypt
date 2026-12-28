@@ -230,8 +230,19 @@ describe('DELETE /workspaces/{workspaceId}/members/{userId}', () => {
     });
   });
 
+  test('returns 403 for someone who has become the owner', async () => {
+    ddbMock.on(DeleteCommand).rejects(conditionalCheckFailed());
+    ddbMock.on(GetCommand).resolves({ Item: { role: 'owner' } });
+
+    const result = await handler(workspaceEvent('DELETE', '/workspaces/ws-1/members/user-2', target));
+
+    expect(result.statusCode).toBe(403);
+    expect(jsonBody(result).error.code).toBe('FORBIDDEN');
+  });
+
   test('returns 404 when the target is not a member', async () => {
     ddbMock.on(DeleteCommand).rejects(conditionalCheckFailed());
+    ddbMock.on(GetCommand).resolves({});
 
     const result = await handler(workspaceEvent('DELETE', '/workspaces/ws-1/members/user-2', target));
 

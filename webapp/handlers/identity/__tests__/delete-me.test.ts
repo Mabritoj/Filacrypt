@@ -8,6 +8,13 @@ const ddbMock = mockClient(DynamoDBDocumentClient);
 const cognitoMock = mockClient(CognitoIdentityProviderClient);
 
 const deleteMe = (body?: unknown) => handler(identityEvent('DELETE', '/me', { body }));
+/** Every key deleted, on its own or in a transaction, in order. */
+const deletedKeys = () =>
+  ddbMock.calls().flatMap(({ args: [command] }) => {
+    if (command instanceof DeleteCommand) return [command.input.Key];
+    if (command instanceof TransactWriteCommand) return command.input.TransactItems!.flatMap((item) => (item.Delete ? [item.Delete.Key] : []));
+    return [];
+  });
 
 /** user-1 owns ws-1 with user-2 as a member, so deleting needs a resolution. */
 function ownsSharedWorkspace() {
@@ -40,7 +47,7 @@ test('deletes the DynamoDB data, then the Cognito user, returning 204', async ()
   const result = await deleteMe();
 
   expect(result.statusCode).toBe(204);
-  expect(ddbMock.commandCalls(DeleteCommand).map((call) => call.args[0].input.Key)).toEqual([
+  expect(deletedKeys()).toEqual([
     { PK: 'USER#user-1', SK: 'PROFILE' },
     { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },
   ]);
@@ -62,7 +69,7 @@ test('returns 404 without calling Cognito when the user does not exist', async (
 
 test('returns 500 and does not call Cognito when the DynamoDB cleanup throws', async () => {
   ddbMock.on(GetCommand).resolves({ Item: profileItem() });
-  ddbMock.on(DeleteCommand).rejects(new Error('DynamoDB unavailable'));
+  ddbMock.on(TransactWriteCommand).rejects(new Error('DynamoDB unavailable'));
 
   const result = await deleteMe();
 
@@ -102,7 +109,7 @@ test('400s listing every owned multi-member workspace missing a resolution, dele
       workspaceIds: ['ws-1'],
     },
   });
-  expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+  expect(deletedKeys()).toEqual([]);
   expect(cognitoMock.commandCalls(AdminDeleteUserCommand)).toHaveLength(0);
 });
 
@@ -113,7 +120,7 @@ test("400s when newOwnerId is not among that workspace's other members", async (
 
   expect(result.statusCode).toBe(400);
   expect(jsonBody(result).error.message).toBe('newOwnerId for workspace ws-1 must be an existing member');
-  expect(ddbMock.commandCalls(DeleteCommand)).toHaveLength(0);
+  expect(deletedKeys()).toEqual([]);
 });
 
 test('proceeds with a valid resolution for every owned multi-member workspace', async () => {
@@ -127,7 +134,7 @@ test('proceeds with a valid resolution for every owned multi-member workspace', 
     PK: 'WORKSPACE#ws-1',
     SK: 'MEMBER#user-2',
   });
-  expect(ddbMock.commandCalls(DeleteCommand).map((call) => call.args[0].input.Key)).toEqual([
+  expect(deletedKeys()).toEqual([
     { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' },
     { PK: 'USER#user-1', SK: 'PROFILE' },
     { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },

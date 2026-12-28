@@ -1,11 +1,11 @@
 import { httpError } from 'domain-errors';
 import { errorResponse, noContent, requestError, statusSummary, success } from './index.js';
 
-const HEADERS = { 'X-Correlation-Id': 'req-1' };
+const HEADERS = { 'Content-Type': 'application/json', 'X-Correlation-Id': 'req-1' };
 
-test('success and noContent carry the correlation header', () => {
+test('success and noContent carry the correlation header, and a body says it is JSON', () => {
   expect(success(201, { id: 'a' }, 'req-1')).toEqual({ statusCode: 201, headers: HEADERS, body: '{"id":"a"}' });
-  expect(noContent('req-1')).toEqual({ statusCode: 204, headers: HEADERS });
+  expect(noContent('req-1')).toEqual({ statusCode: 204, headers: { 'X-Correlation-Id': 'req-1' } });
 });
 
 test('requestError wraps the code, message and any details in the error envelope', () => {
