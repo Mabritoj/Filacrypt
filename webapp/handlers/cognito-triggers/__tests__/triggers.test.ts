@@ -45,6 +45,19 @@ describe('CustomMessage_Authentication (the sign-in code)', () => {
     expect(result.response.emailMessage!.match(/\{####\}/g)).toHaveLength(1);
   });
 
+  test.each([[undefined], [null], [''], ['  ']])('without a code placeholder (%j), Cognito sends its own email, and it is logged as an error', async (codeParameter) => {
+    const event = triggerEvent('CustomMessage_Authentication');
+    event.request.codeParameter = codeParameter as string;
+    const before = JSON.parse(JSON.stringify(event));
+    const error = jest.spyOn(logger, 'error');
+
+    const result = await handler(event);
+
+    expect(result).toBe(event);
+    expect(JSON.parse(JSON.stringify(result))).toEqual(before);
+    expect(error).toHaveBeenCalledWith('No code placeholder in the sign-in event, using Cognito default');
+  });
+
   test("uses only the site's light colours", async () => {
     const tokens = fs.readFileSync(path.join(__dirname, '../../../website/src/styles/tokens.css'), 'utf8');
     const light = /^\[data-theme='light'\] \{(.*?)^\}/ms.exec(tokens)![1];

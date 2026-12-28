@@ -12,8 +12,10 @@ info:
     exposed by this API directly.
 
     Errors share one envelope: `{ "error": { "code": "...", "message": "..." } }`.
-    The exceptions are a `401` or `403`, which API Gateway answers itself, before
-    any handler runs, as `{ "message": "..." }`. Every response a handler sends
+    The exceptions are a `401`, `403` or `429`, which API Gateway answers itself,
+    before any handler runs, as `{ "message": "..." }`. Any route can answer a
+    `429` when the whole API gets too many requests at once: wait a moment, then
+    try again. Every response a handler sends
     has an `X-Correlation-Id` header, which finds the request in the logs. Success responses are a single JSON object with one
     named top-level key matching the resource (`{ "user": ... }`,
     `{ "workspace": ... }`, `{ "spools": [...] }`, etc.) — never a bare array

@@ -1,4 +1,5 @@
 import { correlationIdFor } from 'event-utils';
+import { isIdentifier } from 'input-validation';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { verifyBearerToken, UnauthorizedError } from 'workspace-auth';
 import { handleAuthorize } from './orchestrators/handleAuthorize.js';
@@ -26,11 +27,13 @@ export const handler = (event: AuthorizerEvent): Promise<AuthorizerResult> => {
 
 async function authorize(event: AuthorizerEvent, correlationId: string): Promise<AuthorizerResult> {
   const workspaceId = event.pathParameters?.workspaceId;
+  const targetUserId = event.pathParameters?.userId;
   const authorization = event.headers?.authorization ?? event.headers?.Authorization;
 
   try {
     if (isConnectionKey(authorization)) {
       if (!workspaceId) return deny({ routeKey: event.routeKey }, 'MISSING_WORKSPACE');
+      if (!isIdentifier(workspaceId)) return deny({ routeKey: event.routeKey }, 'MALFORMED_ID', { parameter: 'workspaceId' });
       return await handleAuthorizeConnection(authorization, workspaceId, event.routeKey, event.pathParameters?.connectionId);
     }
 
@@ -44,8 +47,11 @@ async function authorize(event: AuthorizerEvent, correlationId: string): Promise
     }
 
     if (!workspaceId) return deny({ routeKey: event.routeKey, userId }, 'MISSING_WORKSPACE');
+    // Both become part of a table key. The line names the parameter, not what was sent.
+    if (!isIdentifier(workspaceId)) return deny({ routeKey: event.routeKey, userId }, 'MALFORMED_ID', { parameter: 'workspaceId' });
+    if (targetUserId && !isIdentifier(targetUserId)) return deny({ routeKey: event.routeKey, workspaceId, userId }, 'MALFORMED_ID', { parameter: 'userId' });
 
-    return await handleAuthorize(correlationId, userId, workspaceId, event.routeKey, event.pathParameters?.userId);
+    return await handleAuthorize(correlationId, userId, workspaceId, event.routeKey, targetUserId);
   } catch (err) {
     logger.error('Authorizer failed', {
       routeKey: event.routeKey,

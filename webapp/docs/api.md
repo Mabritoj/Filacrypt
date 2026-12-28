@@ -45,7 +45,9 @@ The website doesn't show the bare key but a **connection code** to paste: base64
 
 `code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. On the printer, print and connection routes, `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, not just the first.
 
-A `401` or `403` is the exception: API Gateway sends those itself, as `{ "message": "Unauthorized" }` or `{ "message": "Forbidden" }`.
+A `401`, `403` or `429` is the exception: API Gateway sends those itself, as `{ "message": "..." }`.
+
+**Request limit:** the whole API takes 100 requests a second, with bursts of 200. The limit is shared by everyone, not per caller. Anything over it is a `429`: wait a moment, then try again.
 
 **Request bodies:** a body that isn't valid JSON, or is JSON but not an object, is a `400` on every route that reads one. A number has to be one the database can hold (`1e999` is a `400`).
 
@@ -600,7 +602,7 @@ Request body:
 
 Ask the inventory assistant. Not on the API's base URL: it is a streaming Lambda of its own, at `https://filacrypt.com/chat`, and takes the same bearer token. Needs filament `read` in the workspace. The assistant can look spools up but not change them.
 
-Request body, the conversation so far with the new question last (only the 20 most recent messages are used):
+Request body, the conversation so far with the new question last: at most 20 messages, each question up to 2,000 characters and each answer up to 20,000. `role` is `user` or `assistant`, and `content` is text.
 
 ```json
 { "workspaceId": "...", "messages": [{ "role": "user", "content": "What black filament do I have?" }] }
@@ -610,7 +612,7 @@ The answer is always a `200` with one JSON object per line (`application/x-ndjso
 
 - `{ "type": "text", "delta": "..." }`: the next piece of the answer
 - `{ "type": "spools", "ids": ["..."] }`: spools the answer is about
-- `{ "type": "error", "message": "..." }`: something went wrong, including an expired session or no access; the message is meant for the user
+- `{ "type": "error", "message": "..." }`: something went wrong, including an expired session, no access or a body that breaks the rules above; the message is meant for the user
 - `{ "type": "done" }`: always last. An answer that ends without it was cut off.
 
 ## What's not here yet

@@ -1,4 +1,4 @@
-import { identifier, moment, parseInput, text, z } from './index.js';
+import { identifier, isIdentifier, moment, parseInput, text, z } from './index.js';
 
 const schema = z.strictObject({
   name: text(5),
@@ -64,4 +64,15 @@ test.each([
 
 test('says so when the body itself is wrong', () => {
   expect(problems([])).toEqual(['must be an object']);
+});
+
+it.each([
+  ['3f1c2b7e-6d0a-4c55-9a0e-6f2f2d1c9a11', true],
+  ['ws-1', true],
+  ['', false],
+  ['a#b', false],
+  ['a b', false],
+  ['x'.repeat(101), false],
+])('isIdentifier(%j) is %s', (value, expected) => {
+  expect(isIdentifier(value)).toBe(expected);
 });
