@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { mockPrinters } from '../../api/mock/printers';
+import { mockWaitingPrints } from '../../api/mock/prints';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
@@ -65,6 +66,7 @@ beforeEach(() => {
     ),
     http.get(API, () => HttpResponse.json({ workspace: mockWorkspace })),
     http.get(`${API}/spools`, () => HttpResponse.json({ spools })),
+    http.get(`${API}/prints/needs-spool`, () => HttpResponse.json({ waiting: [] })),
     http.get(`${API}/printers`, () => HttpResponse.json({ printers })),
     http.post(`${API}/printers`, async ({ request }) => {
       const printer = { ...mockPrinters[1], ...(await record(request)), id: 'printer-new' };
@@ -419,6 +421,29 @@ describe('managing printers', () => {
     expect(await screen.findByRole('region', { name: 'MMU' })).toHaveTextContent(
       '1 of 2 slots loaded',
     );
+  });
+
+  it('logs a print from the menu', async () => {
+    await openPage();
+    click('MK3.9 options');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Log a print' }));
+
+    expect(screen.getByRole('dialog', { name: 'Log a print on MK3.9' })).toBeInTheDocument();
+  });
+
+  it('puts prints that need a spool at the top', async () => {
+    server.use(
+      http.get(`${API}/prints/needs-spool`, () =>
+        HttpResponse.json({ waiting: mockWaitingPrints }),
+      ),
+    );
+    await openPage();
+    await screen.findByText('hinge.stl');
+
+    const names = screen
+      .getAllByRole('region')
+      .map((region) => region.getAttribute('aria-labelledby'));
+    expect(document.getElementById(names[0] ?? '')).toHaveTextContent('1 print needs a spool');
   });
 
   it('asks before removing a printer', async () => {

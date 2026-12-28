@@ -383,7 +383,7 @@ paths:
         `id`, `workspaceId`, `addedBy`, `createdAt` and `updatedAt` are always
         set by the server. A value sent for one of them is ignored, like any
         other field that isn't in `NewSpool`. The starting weight opens the
-        spool's weight history. Needs filament `create`.
+        spool's usage history. Needs filament `create`.
       requestBody:
         required: true
         content:
@@ -498,7 +498,7 @@ paths:
       tags: [Spools]
       summary: Delete a spool
       operationId: deleteSpool
-      description: Immediate and permanent, with the spool's weight history. There is no undo. A spool in a printer is unloaded first. Needs filament `delete`.
+      description: Immediate and permanent, with the spool's usage history. There is no undo. A spool in a printer is unloaded first. Needs filament `delete`.
       responses:
         '204':
           description: Deleted
@@ -2125,6 +2125,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PrintFlag'
+        reportedMaterial:
+          type: string
+          description: What the printer said the material was, when that isn't the spool's
         loggedBy:
           type: string
           description: The `User.id` who changed the weight

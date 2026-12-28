@@ -19,6 +19,12 @@ export function formatExactWeight(grams: number, unit: WeightUnit): string {
   return `${Math.round(grams)} g`;
 }
 
+/** What a print used. Never "0 g" for a little. */
+export function formatUsedWeight(grams: number, unit: WeightUnit): string {
+  if (grams > 0 && grams < 0.5) return `<${formatExactWeight(1, unit)}`;
+  return formatExactWeight(grams, unit);
+}
+
 export function formatTemperature(celsius: number, unit: TemperatureUnit): string {
   if (unit === 'F') return `${Math.round((celsius * 9) / 5 + 32)} °F`;
   return `${Math.round(celsius)} °C`;

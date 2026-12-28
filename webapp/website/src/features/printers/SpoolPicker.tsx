@@ -12,6 +12,7 @@ import styles from './SpoolPicker.module.css';
 export interface SpoolPickerProps {
   choices: SpoolChoices;
   weightUnit: WeightUnit;
+  /** Whether to offer adding one when there is nothing to choose. */
   canAddSpool: boolean;
   /** The spool being saved. The list waits for it. */
   pendingId?: string;

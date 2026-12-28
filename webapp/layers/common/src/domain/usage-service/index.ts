@@ -30,6 +30,8 @@ export interface UsageEvent {
   slot?: number;
   /** What to know or check about it; see print-service. */
   flags?: ('already_weighed' | 'weighed_during_print' | 'spool_changed' | 'other_material' | 'ran_out' | 'restarted')[];
+  /** What the printer said the material was, when it isn't the spool's (`other_material`). */
+  reportedMaterial?: string;
   loggedBy: string;
   occurredAt: string;
 }

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { ApiError } from '../../api/client';
 import { useUpdateSpool } from '../../api/spools';
 import { usePreferences } from '../../api/user';
 import type { Spool, UserPreferences } from '../../api/types';
+import { Alert } from '../../components/Alert';
 import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -43,6 +45,8 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
   const isPhone = useIsPhone();
   /** The weight on the slider, or null when it isn't out. */
   const [draftG, setDraftG] = useState<number | null>(null);
+  /** What was left when the slider came out. */
+  const [startG, setStartG] = useState(spool.remainingWeightG);
   const adjusting = draftG !== null;
   const sliderRef = useRef<HTMLInputElement>(null);
   const updateButtonRef = useRef<HTMLButtonElement>(null);
@@ -57,6 +61,10 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
 
   const shownG = draftG ?? spool.remainingWeightG;
   const usedG = spool.remainingWeightG - shownG;
+  // A print can be recorded while the slider is out. The next save goes by the new weight.
+  const weightChanged = adjusting && spool.remainingWeightG !== startG;
+  const isRefusal =
+    updateSpool.error instanceof ApiError && updateSpool.error.code === 'WEIGHT_CHANGED';
   // A spool can hold more than its label says.
   const maxG = Math.max(spool.netWeightG, spool.remainingWeightG);
   const percent = spool.netWeightG > 0 ? Math.round((shownG / spool.netWeightG) * 100) : 0;
@@ -65,6 +73,7 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
 
   function startAdjusting() {
     updateSpool.reset();
+    setStartG(spool.remainingWeightG);
     setDraftG(spool.remainingWeightG);
   }
 
@@ -76,7 +85,11 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
     event.preventDefault();
     if (usedG === 0) return setDraftG(null);
     updateSpool.mutate(
-      { id: spool.id, updates: { remainingWeightG: shownG } },
+      {
+        id: spool.id,
+        updates: { remainingWeightG: shownG },
+        expectedRemainingWeightG: spool.remainingWeightG,
+      },
       { onSuccess: () => setDraftG(null) },
     );
   }
@@ -173,7 +186,15 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
                 maxLabel={formatWeight(maxG, weightUnit)}
                 disabled={updateSpool.isPending}
               />
-              {updateSpool.isError && <ErrorMessage message={updateSpool.error.message} />}
+              {weightChanged && (
+                <Alert tone="warning">
+                  This spool&apos;s weight just changed. It has{' '}
+                  {formatExactWeight(spool.remainingWeightG, weightUnit)} now.
+                </Alert>
+              )}
+              {updateSpool.isError && !(isRefusal && weightChanged) && (
+                <ErrorMessage message={updateSpool.error.message} />
+              )}
               <div className={styles.adjustEnd}>
                 <Text tone="brand" as="p" className={styles.change} aria-live="polite">
                   {usedG > 0 && `${formatExactWeight(usedG, weightUnit)} used`}

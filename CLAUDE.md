@@ -28,6 +28,7 @@ Always run `npm run typecheck && npm run lint` before committing.
 - `website/src/features/` — feature modules (e.g. `auth`, `inventory`, `filament-detail`, `account-settings`, `chat`), each with its own components, hooks, and API calls
 - `website/src/features/spool-form/` — the one definition of a spool's form fields: labels, units, checks (`spoolForm.ts`), state (`useSpoolForm`) and inputs (`SpoolFields`). The add form (`scan-spool`) and the edit panel (`filament-detail`) only choose which fields to show; a new spool field goes here once. A fact nobody entered stays blank, never a default
 - `website/src/features/printers/` — the Printers page, and everything about where a spool is loaded: `LoadedIn` (on the spool page), `LoadPanel` (a spool for a slot), `PlacePanel` (a slot for a spool), and `SpoolPicker`/`useSpoolChoices`, the one searchable list of spools to choose from
+- `website/src/features/prints/` — what prints did to spools: `UsageHistory` (on the spool page), `LogPrintPanel` (from a printer's menu), `WaitingPrints` (prints that need a spool, on the Printers page) and `ChooseSpoolPanel`, the one way to say which spool a print used
 - `website/src/hooks/` — shared custom hooks; sign out only through `useSignOut` (it also drops the person's cached data) and check for a session with `useSession`
 - `website/src/routes/pages.ts` — every page, each in its own download (`lazyPage`); a new page goes here
 - `website/src/api/types/` — domain type modules (`openPrintTag.ts`, `spool.ts`, `user.ts`), re-exported from `index.ts`

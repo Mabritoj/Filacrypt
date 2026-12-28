@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { apiFind, apiRequest } from './client';
+import { ApiError, apiFind, apiRequest } from './client';
 import { queryKeys, refetchOnReturn } from './queryKeys';
 import type { Spool } from './types';
 
@@ -70,14 +70,21 @@ export type NewSpool = Omit<
 /** The fields to change. `null` clears an optional one. */
 export type SpoolUpdates = { [Key in keyof Spool]?: Spool[Key] | null };
 
+export interface SpoolChange {
+  id: string;
+  updates: SpoolUpdates;
+  /** What it weighs as far as the person knows. If a print changed that, it's a `WEIGHT_CHANGED`. */
+  expectedRemainingWeightG?: number;
+}
+
 export function useUpdateSpool(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, updates }: { id: string; updates: SpoolUpdates }) => {
+    mutationFn: async ({ id, updates, expectedRemainingWeightG }: SpoolChange) => {
       const { spool } = await apiRequest<{ spool: Spool }>(
         `/workspaces/${workspaceId}/spools/${id}`,
         'update spool',
-        { method: 'PATCH', body: updates },
+        { method: 'PATCH', body: { ...updates, expectedRemainingWeightG } },
       );
       return spool;
     },
@@ -95,6 +102,13 @@ export function useUpdateSpool(workspaceId: string) {
       await updateSpoolList(queryClient, workspaceId, (spools) =>
         spools.map((existing) => (existing.id === spool.id ? spool : existing)),
       );
+    },
+    onError: async (error, { id }) => {
+      if (!(error instanceof ApiError) || error.code !== 'WEIGHT_CHANGED') return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.spools(workspaceId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.usageEvents(workspaceId, id) }),
+      ]);
     },
   });
 }

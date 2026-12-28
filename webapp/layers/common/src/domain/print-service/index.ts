@@ -220,7 +220,7 @@ function setWeight(workspaceId: string, spool: SpoolItem, remainingWeightG: numb
 }
 
 /** A usage event (usage-service's `UsageEvent`), or its removal once the spool has none of the slot left. */
-function historyRow(print: Print, slot: number, spoolId: string, charged: PrintCharge | undefined, remainingWeightG: number): TransactOperation {
+function historyRow(print: Print, { slot, materialType }: Omit<PrintPart, 'charges'>, spoolId: string, charged: PrintCharge | undefined, remainingWeightG: number): TransactOperation {
   const key = eventKey(print, slot, spoolId);
   if (!charged) return { Delete: { Key: key } };
   const minutes = print.startedAt && Math.round((Date.parse(print.endedAt) - Date.parse(print.startedAt)) / 60_000);
@@ -241,6 +241,7 @@ function historyRow(print: Print, slot: number, spoolId: string, charged: PrintC
         ...(print.slotWord ? { slotWord: print.slotWord } : {}),
         slot,
         ...(charged.flags.length > 0 ? { flags: charged.flags } : {}),
+        ...(charged.flags.includes('other_material') ? { reportedMaterial: materialType } : {}),
         loggedBy: print.recordedBy,
         occurredAt: print.endedAt,
         ...key,
@@ -379,7 +380,7 @@ export class PrintService {
 
         if (spool) {
           left.set(spool.id, roundGrams(left.get(spool.id)! - charged.subtractedWeightG));
-          rows.push(historyRow(print, slot, spool.id, charged, left.get(spool.id)!));
+          rows.push(historyRow(print, part, spool.id, charged, left.get(spool.id)!));
         } else {
           rows.push(waitingRow(print, part));
         }
@@ -447,7 +448,7 @@ export class PrintService {
       if (source) {
         const givenBack = weighedSince(source, print) ? 0 : from.subtractedWeightG - (kept?.subtractedWeightG ?? 0);
         const sourceLeft = roundGrams(source.remainingWeightG + givenBack);
-        operations.push(setWeight(workspaceId, source, sourceLeft, now), historyRow(print, slot, source.id, kept, sourceLeft));
+        operations.push(setWeight(workspaceId, source, sourceLeft, now), historyRow(print, part, source.id, kept, sourceLeft));
       }
 
       const amount = from.lengthMm === undefined ? { grams: from.usedWeightG * share } : { lengthMm: from.lengthMm * share };
@@ -455,7 +456,7 @@ export class PrintService {
       const moved = charge(print, amount, part.materialType, target, target.remainingWeightG, restarted);
       const charged = existing ? combine(existing, moved) : moved;
       const targetLeft = roundGrams(target.remainingWeightG - moved.subtractedWeightG);
-      operations.push(setWeight(workspaceId, target, targetLeft, now), historyRow(print, slot, target.id, charged, targetLeft));
+      operations.push(setWeight(workspaceId, target, targetLeft, now), historyRow(print, part, target.id, charged, targetLeft));
 
       const charges = [...part.charges.filter((item) => item !== from && item !== existing), ...(kept ? [kept] : []), charged];
       const changed: PrintItem = {

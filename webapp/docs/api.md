@@ -215,7 +215,7 @@ When `remainingWeightG` changes, the new weight is also added to the spool's his
 
 ### `DELETE /workspaces/{workspaceId}/spools/{spoolId}`
 
-Delete a spool and its weight history. Immediate and permanent, with no undo. A spool that is in a printer is unloaded first.
+Delete a spool and its usage history. Immediate and permanent, with no undo. A spool that is in a printer is unloaded first.
 
 - **204** → deleted, no body
 - **403** → see [Authorization model](#authorization-model)
@@ -230,7 +230,7 @@ List a spool's usage history, oldest first: one event when it was added, one per
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
 
-An event with a `printId` came from a print and also has `printJobName`, `outcome`, `slot`, `printerId`, `printerName`, `slotWord` (unless the printer has one slot), `durationMin` when the start is known, and `flags` when there is something to check (see `POST .../prints`). Its `occurredAt` is when the print ended.
+An event with a `printId` came from a print and also has `printJobName`, `outcome`, `slot`, `printerId`, `printerName`, `slotWord` (unless the printer has one slot), `durationMin` when the start is known, and `flags` when there is something to check (see `POST .../prints`), with `reportedMaterial` for `other_material`. Its `occurredAt` is when the print ended.
 
 `remainingWeightG` and `usedWeightG` are worked out from the whole history on every read, so a print that is reported late, or moved to another spool, corrects the events after it.
 

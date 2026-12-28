@@ -13,7 +13,10 @@ export const queryKeys = {
     printerId,
     slot,
   ],
+  /** Every spool's history. */
+  histories: (workspaceId: string) => ['usageEvents', workspaceId],
   usageEvents: (workspaceId: string, spoolId: string) => ['usageEvents', workspaceId, spoolId],
+  waitingPrints: (workspaceId: string) => ['waitingPrints', workspaceId],
 };
 
 /**

@@ -4,6 +4,7 @@ import type {
   MaterialType,
   NfcWriteProtection,
 } from './openPrintTag';
+import type { PrintFlag, PrintOutcome, PrintPlace } from './print';
 
 export type SpoolStatus = 'in_use' | 'stored' | 'empty' | 'archived';
 
@@ -81,7 +82,7 @@ export interface Spool {
   updatedAt: string;
 }
 
-export interface UsageEvent {
+export interface UsageEvent extends Partial<PrintPlace> {
   id: string;
   spoolId: string;
   workspaceId: string;
@@ -92,9 +93,15 @@ export interface UsageEvent {
    * absent on the first event, when the spool was added.
    */
   usedWeightG?: number;
+  /** The print it came from, with what follows. Absent when the weight was set by hand. */
+  printId?: string;
   printJobName?: string;
+  outcome?: PrintOutcome;
   durationMin?: number;
   printerId?: string;
+  flags?: PrintFlag[];
+  /** What the printer said the material was, when it isn't the spool's. */
+  reportedMaterial?: string;
   loggedBy: string;
   occurredAt: string;
 }

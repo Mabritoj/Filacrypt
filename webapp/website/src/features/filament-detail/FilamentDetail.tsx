@@ -16,10 +16,10 @@ import { hasBlankDetails } from './blankDetails';
 import { EditSpoolPanel } from './EditSpoolPanel';
 import { SpoolDetails } from './SpoolDetails';
 import { LoadedIn } from '../printers/LoadedIn';
+import { UsageHistory } from '../prints/UsageHistory';
 import type { SpoolField } from '../spool-form/spoolForm';
 import { SpoolSummary } from './SpoolSummary';
 import { TagStrip } from './TagStrip';
-import { WeightHistory } from './WeightHistory';
 import styles from './FilamentDetail.module.css';
 
 export function FilamentDetail() {
@@ -94,7 +94,7 @@ export function FilamentDetail() {
   const details = (
     <SpoolDetails spool={spool} onAdd={canUpdate ? (field) => setEditing({ field }) : undefined} />
   );
-  const history = <WeightHistory workspaceId={workspaceId} spool={spool} />;
+  const history = <UsageHistory workspaceId={workspaceId} spool={spool} canUpdate={canUpdate} />;
 
   return (
     <PageShell>

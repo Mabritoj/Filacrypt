@@ -16,6 +16,8 @@ import { Text } from '../../components/Text';
 import { VisuallyHidden } from '../../components/VisuallyHidden';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament, isOwnerOrAdmin } from '../../utils/permissions';
+import { LogPrintPanel } from '../prints/LogPrintPanel';
+import { WaitingPrints } from '../prints/WaitingPrints';
 import { LoadPanel } from './LoadPanel';
 import { PrinterDialog } from './PrinterDialog';
 import { PrinterRow } from './PrinterRow';
@@ -26,6 +28,7 @@ type Open =
   | { kind: 'add' }
   | { kind: 'edit'; printerId: string }
   | { kind: 'remove'; printerId: string }
+  | { kind: 'log'; printerId: string }
   | { kind: 'slot'; printerId: string; slot: number };
 
 /** What is loaded in every printer, and where to change it. */
@@ -110,6 +113,8 @@ export function PrintersPage() {
         {canManage && printers.length > 0 && addButton}
       </div>
 
+      <WaitingPrints workspaceId={workspaceId} canUpdate={canLoad} />
+
       {printers.length === 0 ? (
         <EmptyState title="No printers yet" action={canManage && addButton}>
           {canManage
@@ -130,6 +135,7 @@ export function PrintersPage() {
                 onSelectSlot={
                   canLoad ? (slot) => setOpen({ kind: 'slot', printerId, slot }) : undefined
                 }
+                onLogPrint={canLoad ? () => setOpen({ kind: 'log', printerId }) : undefined}
                 onEdit={canManage ? () => setOpen({ kind: 'edit', printerId }) : undefined}
                 onRemove={
                   canManage
@@ -164,6 +170,14 @@ export function PrintersPage() {
             Adding it again later makes a new printer.
           </p>
         </ConfirmDialog>
+      )}
+      {open?.kind === 'log' && openPrinter && (
+        <LogPrintPanel
+          workspaceId={workspaceId}
+          printer={openPrinter}
+          spoolsById={spoolsById}
+          onClose={close}
+        />
       )}
       {open?.kind === 'slot' && openPrinter && (
         <LoadPanel

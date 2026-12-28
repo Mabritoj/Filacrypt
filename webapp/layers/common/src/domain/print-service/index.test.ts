@@ -193,6 +193,13 @@ describe('what to check about a print', () => {
     expect(await flags([{ slot: 1, grams: 42 }], undefined, { restarted: true })).toEqual(['restarted']);
   });
 
+  test('says in the history which other material it was', async () => {
+    await record([{ slot: 1, grams: 1, materialType: 'PETG' }, { slot: 2, grams: 1, materialType: 'PLA' }]);
+
+    expect(await prints('black')).toMatchObject([{ flags: ['other_material'], reportedMaterial: 'PETG' }]);
+    expect((await prints('orange'))[0]).not.toHaveProperty('reportedMaterial');
+  });
+
   test.each([['PETG', ['other_material']], ['petg ', ['other_material']], ['PLA', []], ['pla', []], ['PLA Silk', []], ['Generic', []]])(
     'a printer that says %j over a PLA spool', async (materialType, expected) => {
       expect(await flags([{ slot: 1, grams: 42, materialType }])).toEqual(expected);

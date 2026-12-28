@@ -18,6 +18,8 @@ export interface PrinterRowProps {
   weightUnit: WeightUnit;
   /** Leave out for someone who can't change what is loaded. */
   onSelectSlot?: (slot: number) => void;
+  /** Leave out for someone who can't change weights. */
+  onLogPrint?: () => void;
   /** Leave both out for someone who can't manage printers. */
   onEdit?: () => void;
   onRemove?: () => void;
@@ -37,6 +39,7 @@ export function PrinterRow({
   lowStockThresholdG,
   weightUnit,
   onSelectSlot,
+  onLogPrint,
   onEdit,
   onRemove,
 }: PrinterRowProps) {
@@ -61,7 +64,7 @@ export function PrinterRow({
             {summary(printer)}
           </Text>
         </div>
-        {(onEdit || onRemove) && (
+        {(onLogPrint || onEdit || onRemove) && (
           <Menu
             label={`${printer.name} options`}
             trigger={(triggerProps) => (
@@ -72,12 +75,19 @@ export function PrinterRow({
               />
             )}
           >
-            <MenuGroup>
-              <MenuItem onClick={onEdit}>Edit printer</MenuItem>
-              <MenuItem tone="destructive" onClick={onRemove}>
-                Remove printer
-              </MenuItem>
-            </MenuGroup>
+            {onLogPrint && (
+              <MenuGroup>
+                <MenuItem onClick={onLogPrint}>Log a print</MenuItem>
+              </MenuGroup>
+            )}
+            {(onEdit || onRemove) && (
+              <MenuGroup>
+                <MenuItem onClick={onEdit}>Edit printer</MenuItem>
+                <MenuItem tone="destructive" onClick={onRemove}>
+                  Remove printer
+                </MenuItem>
+              </MenuGroup>
+            )}
           </Menu>
         )}
       </div>

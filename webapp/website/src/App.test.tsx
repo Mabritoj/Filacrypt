@@ -45,6 +45,7 @@ beforeEach(() => {
     http.get(`${API}/workspaces/ws-1/printers`, () =>
       HttpResponse.json({ printers: mockPrinters }),
     ),
+    http.get(`${API}/workspaces/ws-1/prints/needs-spool`, () => HttpResponse.json({ waiting: [] })),
     http.get(`${API}/workspaces/ws-1/spools/:id`, ({ params }) =>
       HttpResponse.json({ spool: mockSpools.find((spool) => spool.id === params.id) }),
     ),

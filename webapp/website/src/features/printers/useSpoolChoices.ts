@@ -23,11 +23,13 @@ export interface SpoolChoicesOptions {
   firstTitle: string;
   /** A spool to leave out, such as the one that is there already. */
   exceptId?: string;
+  /** Offer empty ones too, for something that was printed before they ran out. */
+  withEmpty?: boolean;
 }
 
 /**
  * The spools someone can choose from, searchable and grouped by how likely
- * each is. Empty and archived ones are left out.
+ * each is. Archived ones are left out, and empty ones unless `withEmpty`.
  */
 export function useSpoolChoices({
   spools,
@@ -35,13 +37,15 @@ export function useSpoolChoices({
   firstIds,
   firstTitle,
   exceptId,
+  withEmpty = false,
 }: SpoolChoicesOptions) {
   const [search, setSearch] = useState('');
   const [materials, setMaterials] = useState<MaterialType[]>([]);
 
   const choices = useMemo(() => {
     const usable = spools.filter(
-      ({ id, status }) => id !== exceptId && status !== 'empty' && status !== 'archived',
+      ({ id, status }) =>
+        id !== exceptId && (withEmpty || status !== 'empty') && status !== 'archived',
     );
     const lookalikes = findLookalikes(spools);
     return usable
@@ -59,7 +63,7 @@ export function useSpoolChoices({
           a.spool.materialName.localeCompare(b.spool.materialName, 'en', { sensitivity: 'base' }) ||
           a.spool.remainingWeightG - b.spool.remainingWeightG,
       );
-  }, [spools, printers, exceptId]);
+  }, [spools, printers, exceptId, withEmpty]);
 
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const matching = choices.filter(({ spool, where = '' }) => {

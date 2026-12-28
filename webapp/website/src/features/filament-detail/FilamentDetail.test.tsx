@@ -76,7 +76,7 @@ function renderAtSpool(id: string) {
 async function openSpool(id = 'spool-galaxy-black') {
   renderAtSpool(id);
   await screen.findByRole('heading', { level: 1 });
-  await screen.findByRole('heading', { name: 'Weight history' });
+  await screen.findByRole('heading', { name: 'Usage history' });
 }
 
 function mockSpool(changes: Partial<Spool>) {
@@ -207,7 +207,7 @@ describe('FilamentDetail', () => {
 
       const button = await screen.findByRole('button', { name: 'Update weight' });
       expect(button).toHaveFocus();
-      expect(patchBodies).toEqual([{ remainingWeightG: 500 }]);
+      expect(patchBodies).toEqual([{ remainingWeightG: 500, expectedRemainingWeightG: 720 }]);
       expect(screen.getByText('left of 1000 g (50%)')).toBeInTheDocument();
     });
 
@@ -250,6 +250,44 @@ describe('FilamentDetail', () => {
       expect(patchBodies).toEqual([]);
     });
 
+    it('says when a print changed the weight meanwhile, and goes by the new one', async () => {
+      await openSpool();
+      click('Update weight');
+      slideTo(500);
+      server.use(
+        http.patch(
+          `${API}/spools/:id`,
+          () =>
+            HttpResponse.json(
+              { error: { code: 'WEIGHT_CHANGED', message: 'Refused' } },
+              { status: 409 },
+            ),
+          { once: true },
+        ),
+      );
+      mockSpool({ remainingWeightG: 678 });
+      click('Save weight');
+
+      expect(await screen.findByText(/weight just changed. It has 678 g now/)).toBeInTheDocument();
+      expect(screen.queryByText('Refused')).not.toBeInTheDocument();
+      expect(slider()).toHaveValue('500');
+      expect(screen.getByText('178 g used')).toBeInTheDocument();
+
+      click('Save weight');
+      await screen.findByRole('button', { name: 'Update weight' });
+      expect(patchBodies).toEqual([{ remainingWeightG: 500, expectedRemainingWeightG: 678 }]);
+    });
+
+    it('says so too when the page finds out by itself', async () => {
+      await openSpool();
+      click('Update weight');
+      mockSpool({ remainingWeightG: 678 });
+
+      fireEvent(document, new Event('visibilitychange', { bubbles: true }));
+
+      expect(await screen.findByText(/It has 678 g now/)).toBeInTheDocument();
+    });
+
     it('keeps the slider where it was when saving fails', async () => {
       await openSpool();
       server.use(http.patch(`${API}/spools/:id`, failWith('Could not save the weight')));
@@ -262,33 +300,10 @@ describe('FilamentDetail', () => {
     });
   });
 
-  describe('weight history', () => {
-    it('lists every weight, newest first', async () => {
-      await openSpool();
-      await screen.findByText('Added');
-
-      const entries = screen.getAllByRole('listitem').map((item) => item.textContent);
-      expect(entries).toEqual([
-        expect.stringMatching(/Jul 4.*Used 42 g720 g/),
-        expect.stringMatching(/Jul 2.*Added back 62 g762 g/),
-        expect.stringMatching(/Jun 28.*Used 300 g700 g/),
-        expect.stringMatching(/Nov 20, 2025Added1000 g/),
-      ]);
-      expect(screen.getByText('280 g used')).toBeInTheDocument();
-    });
-
-    it('starts with the day it was added for a spool from before there was a history', async () => {
-      await openSpool('spool-signal-orange');
-
-      const entry = await screen.findByRole('listitem');
-      expect(entry).toHaveTextContent('Added');
-      expect(entry).not.toHaveTextContent(/\d g/);
-      expect(screen.getByText(/each time you update the weight/i)).toBeInTheDocument();
-    });
-
+  describe('usage history', () => {
     it('is loaded again after the weight changes', async () => {
       await openSpool();
-      await screen.findByText('Used 42 g');
+      await screen.findByText('42 g');
       server.use(
         http.get(`${API}/spools/:id/usage`, () =>
           HttpResponse.json({
@@ -309,7 +324,7 @@ describe('FilamentDetail', () => {
       slideTo(709);
       click('Save weight');
 
-      const line = (await screen.findByText('Used 11 g')).closest('li');
+      const line = (await screen.findByText('11 g')).closest('li');
       expect(line).toHaveTextContent('Today');
     });
 
