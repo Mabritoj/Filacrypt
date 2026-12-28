@@ -185,7 +185,7 @@ interface PrintRowProps {
 }
 
 function PrintRow({ event, weightUnit, onMove }: PrintRowProps) {
-  const { printJobName, outcome, durationMin, usedWeightG } = event;
+  const { printJobName, outcome, durationMin, usedWeightG, connectionName } = event;
   const outcomeLabel = OUTCOME_LABELS[outcome];
   const menuLabel = `${printJobName} options`;
   return (
@@ -194,7 +194,11 @@ function PrintRow({ event, weightUnit, onMove }: PrintRowProps) {
       title={printJobName}
       detail={
         <>
-          {[printPlaceLabel(event), durationMin && formatDuration(durationMin)]
+          {[
+            printPlaceLabel(event),
+            durationMin && formatDuration(durationMin),
+            connectionName && `via ${connectionName}`,
+          ]
             .filter(Boolean)
             .join(' · ')}
           {outcomeLabel && (

@@ -1,6 +1,6 @@
 # Printers and print tracking plan
 
-Status: agreed, being built · Jira: IRB-30 · Date: 2026-12-28 · Scope: `handlers/`, `layers/common/`, `website/`, and later a separate Prusa Connect Local plugin. Built so far: phases 1 and 2.
+Status: agreed, being built · Jira: IRB-30 · Date: 2026-12-28 · Scope: `handlers/`, `layers/common/`, `website/`, and later a separate Prusa Connect Local plugin. Built so far: phases 1 to 3.
 
 ## 1. Summary
 
@@ -154,6 +154,7 @@ One table, no new indexes. Everything new is inside the workspace partition, so 
 | What was in a slot, and when | `WORKSPACE#{workspaceId}` | `LOAD#{printerId}#{slot}#{loadedAt}` | printer-service |
 | Print | `WORKSPACE#{workspaceId}` | `PRINT#{printId}` | print-service |
 | Part of a print with no spool | `WORKSPACE#{workspaceId}` | `NEEDSPOOL#{printId}#{slot}` | print-service |
+| The tag last read in a slot | `WORKSPACE#{workspaceId}` | `SLOTTAG#{printerId}#{slot}` | printer-service |
 | Connection (access token) | `WORKSPACE#{workspaceId}` | `CONNECTION#{connectionId}` | connection-service |
 
 Slots are numbered from 1 and zero-padded in keys (`01` to `16`).
@@ -252,12 +253,13 @@ All are served by the workspace handler, one orchestrator each. Fewer slots than
 
 A plugin can't sign in with an email code, so it needs its own key. The website is the only thing that can call the API today: the permission authorizer accepts Cognito tokens and nothing else.
 
-- Account settings gets a **Connections** tab for owners and admins. "Connect a printer service" shows a connection code once, to paste into the plugin. The list shows each connection's name, when it was last used, and "Disconnect".
+- Account settings gets a **Connections** tab for owners and admins. "Add connection" shows a connection code once, to paste into the plugin. The list shows each connection's name, when it was last used, and "Disconnect".
 - The code holds the API address, the workspace and a random 256-bit secret. Only a SHA-256 hash of the secret is stored, inside the workspace's partition. The path already names the workspace, so checking a key is one read.
 - A connection can do four things: say which printers it sees, read Filacrypt's printers, set a slot, and record a print. It can't read the inventory, members or settings. The authorizer's route table says which routes accept one, and the default is no.
 - It belongs to the workspace, not a person, so it keeps working when someone leaves. History rows show the connection's name.
 - The secret is never logged. Disconnecting takes effect on the next request, because authorizer results aren't cached.
 - **Matching printers.** The plugin reports the printers it sees, and you match each one to a Filacrypt printer in the same tab, once, or leave it out. Removing a printer from Filacrypt leaves it out, so its prints don't pile up under "needs a spool".
+- **A connection uses its own IDs for printers**, and Filacrypt translates them. So the plugin needs no list of matches, and a new match applies to the next thing it sends. Prints from a printer nobody matched yet wait under "needs a spool", unless a tag says which spool it was.
 
 ## 9. Prusa Connect Local plugin
 

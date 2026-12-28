@@ -70,6 +70,13 @@ describe('UsageHistory', () => {
     expect(screen.getByText('322 g used, 1 print')).toBeInTheDocument();
   });
 
+  it('says which connection reported it', async () => {
+    events = [print(1, { connectionName: 'Prusa Connect' })];
+    await openHistory();
+
+    expect(screen.getByText(/2h\s10m · via Prusa Connect/)).toBeInTheDocument();
+  });
+
   it('leaves out the slot of a printer with one, and a duration nobody knows', async () => {
     events = [print(1, { slotWord: undefined, durationMin: undefined, usedWeightG: 0.2 })];
     await openHistory();

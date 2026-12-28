@@ -4,6 +4,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { MATCH_STATUSES } from 'connection-service';
 import { PRINT_FLAGS, PRINT_OUTCOMES } from 'print-service';
 import { SPOOL_STATUSES, SpoolService } from 'spool-service';
 import { UserService } from 'user-service';
@@ -37,10 +38,11 @@ describe('what the assistant can filter by', () => {
 });
 
 it.each([
-  ['PrintOutcome', PRINT_OUTCOMES],
-  ['PrintFlag', PRINT_FLAGS],
-])('%s has the same values on both sides', (name, backend) => {
-  const union = new RegExp(`export type ${name} =(.*?);`, 's').exec(website('api/types/print.ts'))![1];
+  ['PrintOutcome', 'print', PRINT_OUTCOMES],
+  ['PrintFlag', 'print', PRINT_FLAGS],
+  ['MatchStatus', 'connection', MATCH_STATUSES],
+])('%s has the same values on both sides', (name, file, backend) => {
+  const union = new RegExp(`export type ${name} =(.*?);`, 's').exec(website(`api/types/${file}.ts`))![1];
   expect(strings(union).sort()).toEqual([...backend].sort());
 });
 

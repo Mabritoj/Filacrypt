@@ -337,6 +337,32 @@ describe('AccountSettings', () => {
     });
   });
 
+  it('has connections for owners and admins only', async () => {
+    renderAccountSettings();
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/connections`, () =>
+        HttpResponse.json({ connections: [] }),
+      ),
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/printers`, () =>
+        HttpResponse.json({ printers: [] }),
+      ),
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Connections' }));
+    expect(screen.getByRole('button', { name: 'Add connection' })).toBeInTheDocument();
+  });
+
+  it('has no connections tab for a member', async () => {
+    renderAccountSettings();
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () =>
+        HttpResponse.json({ workspace: { ...mockWorkspace, callerRole: 'member' } }),
+      ),
+    );
+
+    expect(await screen.findByRole('tab', { name: 'Members' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Connections' })).not.toBeInTheDocument();
+  });
+
   it('shows the header while account data is still loading', async () => {
     server.use(
       http.get(`${import.meta.env.VITE_API_URL}/me`, () =>

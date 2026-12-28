@@ -100,6 +100,8 @@ export interface UsageEvent extends Partial<PrintPlace> {
   durationMin?: number;
   printerId?: string;
   flags?: PrintFlag[];
+  /** The connection that reported the print. Absent for one logged by hand. */
+  connectionName?: string;
   /** What the printer said the material was, when it isn't the spool's. */
   reportedMaterial?: string;
   loggedBy: string;

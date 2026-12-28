@@ -7,6 +7,7 @@ import { PageShell } from '../../components/PageShell';
 import { TabPanel, Tabs } from '../../components/Tabs';
 import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
+import { ConnectionsSection } from './ConnectionsSection';
 import { GeneralSettings } from './GeneralSettings';
 import { MembersSection } from './MembersSection';
 import { useSettingsForm } from './useSettingsForm';
@@ -16,6 +17,7 @@ const TABS = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
 ];
+const CONNECTIONS_TAB = { id: 'connections', label: 'Connections' };
 
 export function AccountSettings() {
   const workspaceId = useWorkspaceId() ?? '';
@@ -35,6 +37,9 @@ export function AccountSettings() {
     );
   }
 
+  const callerRole = workspace.callerRole ?? 'member';
+  const tabs = callerRole === 'member' ? TABS : [...TABS, CONNECTIONS_TAB];
+
   return (
     <PageShell header={header}>
       <Text variant="h1">Account settings</Text>
@@ -42,14 +47,16 @@ export function AccountSettings() {
         Manage your profile and printing preferences.
       </Text>
 
-      <Tabs id="account-settings" tabs={TABS} activeId={activeTab} onChange={setActiveTab} />
+      <Tabs id="account-settings" tabs={tabs} activeId={activeTab} onChange={setActiveTab} />
 
       <TabPanel tabsId="account-settings" tabId={activeTab}>
-        {activeTab === 'general' ? (
+        {activeTab === 'general' && (
           <GeneralSettings user={user} workspace={workspace} form={form} />
-        ) : (
-          <MembersSection workspaceId={workspaceId} callerRole={workspace.callerRole ?? 'member'} />
         )}
+        {activeTab === 'members' && (
+          <MembersSection workspaceId={workspaceId} callerRole={callerRole} />
+        )}
+        {activeTab === 'connections' && <ConnectionsSection workspaceId={workspaceId} />}
       </TabPanel>
     </PageShell>
   );

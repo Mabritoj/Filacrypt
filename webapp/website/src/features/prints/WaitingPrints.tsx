@@ -42,7 +42,7 @@ export function WaitingPrints({ workspaceId, canUpdate }: WaitingPrintsProps) {
             {printCount === 1 ? '1 print needs a spool' : `${printCount} prints need a spool`}
           </Text>
           <Text variant="bodySm" tone="muted" className={styles.why}>
-            Nothing was loaded in that slot, so no spool lost any weight yet.
+            Filacrypt doesn&apos;t know which spool was used, so none lost any weight yet.
           </Text>
           <ul className={styles.list}>
             {waiting.map((part) => (

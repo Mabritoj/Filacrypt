@@ -16,6 +16,7 @@ export const queryKeys = {
   /** Every spool's history. */
   histories: (workspaceId: string) => ['usageEvents', workspaceId],
   usageEvents: (workspaceId: string, spoolId: string) => ['usageEvents', workspaceId, spoolId],
+  connections: (workspaceId: string) => ['connections', workspaceId],
   waitingPrints: (workspaceId: string) => ['waitingPrints', workspaceId],
 };
 

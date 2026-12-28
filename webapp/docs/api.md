@@ -22,6 +22,8 @@ A service that acts for a workspace without a person, such as a Prusa Connect pl
 - `PUT` and `DELETE .../printers/{printerId}/slots/{slot}`
 - `POST .../prints`
 
+The website doesn't show the bare key but a **connection code** to paste: base64url of `{ "api": "https://api.filacrypt.com", "workspaceId": "...", "key": "filacrypt_..." }`.
+
 **A connection uses its own IDs for printers**, in the `printerId` of a print and in the path of a slot. People match each printer it reported to a Filacrypt printer once, or leave it out:
 
 | The printer is | A print | A slot |
