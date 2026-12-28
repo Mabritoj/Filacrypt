@@ -105,6 +105,25 @@ describe('payloadToDraft', () => {
     });
   });
 
+  it('leaves out what the API would refuse and the form has no field for', () => {
+    const nonsense = {
+      actualNetWeightG: 0,
+      densityGCm3: 1240,
+      nominalFullLengthMm: 4e9,
+      preheatTempC: 900,
+      maxBedTempC: 300,
+      idealChamberTempC: -60,
+      gtin: 'x'.repeat(65),
+      brandUuid: ' ',
+      manufacturedAt: '1970-01-01T00:00:00.000Z',
+    };
+    const draft = payloadToDraft({ ...emptyPayload, ...nonsense }, workspace);
+    for (const field of Object.keys(nonsense)) {
+      expect([field, draft[field as keyof typeof draft]]).toEqual([field, undefined]);
+    }
+    expect(draft.totalLengthMm).toBeUndefined();
+  });
+
   it('says what is left only when the tag reports some was used', () => {
     const used = (consumedWeightG: number) =>
       payloadToDraft({ ...emptyPayload, aux: { consumedWeightG } }, workspace).remainingWeightG;

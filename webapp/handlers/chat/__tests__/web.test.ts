@@ -162,7 +162,7 @@ describe('failures are reported in-band, then done', () => {
   test("a refusal's log line stays short, however much was wrong", async () => {
     const warning = jest.spyOn(logger, 'warning');
 
-    await run(chatEvent({ ...QUESTION, ['x'.repeat(5000)]: 1 }));
+    await run(chatEvent({ ...QUESTION, ...Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`unknown-field-with-a-long-name-${i}`, 1])) }));
 
     expect((warning.mock.calls[0][1] as { reason: string }).reason).toHaveLength(500);
   });

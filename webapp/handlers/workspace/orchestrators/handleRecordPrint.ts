@@ -1,11 +1,10 @@
 import { ConnectionService } from 'connection-service';
 import { needsSpool } from 'notification-service';
 import { PrinterService } from 'printer-service';
-import { PrintService, type PrintedOn, type SlotUse } from 'print-service';
+import { PrintService, type PrintedOn, type SlotUse, type PrintInput } from 'print-service';
 import { SpoolService } from 'spool-service';
 import { success } from 'http-response';
 import { httpError } from 'domain-errors';
-import { parseJsonBody } from 'event-utils';
 import type { AnyCaller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { actorId, isConnection, unmatchedPrinterId } from '../util/callers.js';
@@ -50,9 +49,8 @@ export const handleRecordPrint = traceAsync(logger, 'orchestrator', 'handleRecor
   correlationId: string,
   caller: AnyCaller,
   workspaceId: string,
-  body: string | undefined,
+  input: PrintInput,
 ): Promise<Response> => {
-  const input = printService.toPrintInput(parseJsonBody(body));
   const recorded = await printService.getPrint(workspaceId, input.printId);
   if (recorded) return success(200, { print: recorded }, correlationId);
 

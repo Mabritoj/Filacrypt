@@ -174,20 +174,19 @@ export function ScanSpool() {
     reset();
   }
 
-  function handleSubmit(draft: SpoolDraft, updates: SpoolUpdates, tag: ScannedTag | null) {
-    addSpool.mutate(
-      toNewSpool(draft, updates, {
-        workspaceId: workspaceId ?? '',
-        addedBy: userQuery.data?.id ?? '',
-        tag: tag?.status,
-      }),
-      {
-        onSuccess: (spool) => {
-          setAddedSpool(spool);
-          setStepOverride('added');
-        },
+  function handleSubmit(
+    draft: SpoolDraft,
+    updates: SpoolUpdates,
+    tag: ScannedTag | null,
+    onError: (error: Error) => void,
+  ) {
+    addSpool.mutate(toNewSpool(draft, updates, tag?.status), {
+      onSuccess: (spool) => {
+        setAddedSpool(spool);
+        setStepOverride('added');
       },
-    );
+      onError,
+    });
   }
 
   const header = <AppHeader showAddSpool={false} />;
@@ -254,14 +253,13 @@ export function ScanSpool() {
             <div className={styles.formWrap}>
               {tagInUse && <TagPreview draft={tagInUse.draft} />}
 
-              {addSpool.isError && <ErrorMessage message={addSpool.error.message} />}
-
               <AddSpoolForm
                 draft={draft}
                 title={tagInUse ? 'Straight from the tag. Look right?' : 'Spool details'}
                 isSubmitting={addSpool.isPending}
+                error={addSpool.error}
                 onCancel={handleCancel}
-                onSubmit={(updates) => handleSubmit(draft, updates, tagInUse)}
+                onSubmit={(updates, onError) => handleSubmit(draft, updates, tagInUse, onError)}
               />
             </div>
           </Card>

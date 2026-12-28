@@ -1,7 +1,6 @@
-import { AccountService } from 'account-service';
+import { AccountService, type WorkspaceResolution } from 'account-service';
 import { UserService } from 'user-service';
 import { noContent, requestError } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import { logger } from '../util/logger.js';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
@@ -10,20 +9,18 @@ const accountService = new AccountService();
 const userService = new UserService();
 
 /**
- * DELETE /me -- body `{ workspaceResolutions: { [workspaceId]: { action, newOwnerId? } } }`.
+ * DELETE /me
  *
- * 1. Work out which owned workspaces need a decision, and check the body
- *    supplies one for each (400 otherwise).
+ * 1. Work out which owned workspaces need a decision, and check there is one
+ *    for each (400 otherwise).
  * 2. Delete the account's data (404 if there is no account).
  * 3. Delete the Cognito user LAST. If that fails, the data is already gone:
  *    log it for manual cleanup and still succeed. The reverse order would
  *    risk a user locked out of an account whose data can never be removed.
  */
-export const handleDeleteMe = traceAsync(logger, 'orchestrator', 'handleDeleteMe', async (correlationId: string, userId: string, body: string | undefined): Promise<Response> => {
-  const request = parseJsonBody(body);
-
+export const handleDeleteMe = traceAsync(logger, 'orchestrator', 'handleDeleteMe', async (correlationId: string, userId: string, supplied?: Record<string, WorkspaceResolution>): Promise<Response> => {
   const impact = await accountService.getDeletionImpact(userId);
-  const resolutions = accountService.toResolutions(impact, request);
+  const resolutions = accountService.toResolutions(impact, supplied);
 
   const deleted = await accountService.deleteAccountData(userId, resolutions);
   if (!deleted) return requestError(404, 'NOT_FOUND', 'User not found', correlationId);

@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
-import { isStorableNumber, omitDynamoKeys } from 'dynamo-utils';
+import { omitDynamoKeys } from 'dynamo-utils';
+import { amount, currency, invalidInput, LIMITS, materialType, moment, positiveAmount, temperature, text, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 import { colorFamily, type ColorFamily } from './color-family.js';
 
@@ -76,15 +77,122 @@ export interface Spool {
   updatedAt: string;
 }
 
-export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
+/** Tags and certifications are codes such as `matte` or `ul_94_v0`. New ones are fine. */
+const codes = (max: number) => z.array(z.string().max(LIMITS.code).regex(/^[a-z0-9_]+$/)).max(max);
 
-/** A create request's fields: everything except what the server derives. */
-export type SpoolInput = Omit<NewSpool, 'workspaceId' | 'addedBy' | 'loadedInPrinterId' | 'loadedInSlot' | 'weighedAt'>;
+/** Every spool has these, so an edit can change them but not clear them. */
+const requiredFields = {
+  brand: text(LIMITS.name),
+  materialType: materialType(),
+  materialName: text(LIMITS.materialName),
+  tags: codes(LIMITS.tags),
+  netWeightG: positiveAmount(LIMITS.weightG),
+  remainingWeightG: amount(LIMITS.weightG),
+  filamentDiameterMm: positiveAmount(LIMITS.diameterMm),
+  status: z.enum(SPOOL_STATUSES),
+};
+const optionalFields = {
+  certifications: codes(LIMITS.certifications),
+  colorHex: z.string().regex(/^#[0-9a-f]{6}$/i, { error: 'must be a color, such as #cf9161' }),
+  actualNetWeightG: positiveAmount(LIMITS.weightG),
+  emptyContainerWeightG: amount(LIMITS.emptySpoolG),
+  densityGCm3: positiveAmount(LIMITS.densityGCm3),
+  totalLengthMm: amount(LIMITS.lengthMm),
+  minNozzleTempC: temperature(LIMITS.nozzleTempC),
+  maxNozzleTempC: temperature(LIMITS.nozzleTempC),
+  preheatTempC: temperature(LIMITS.nozzleTempC),
+  minBedTempC: temperature(LIMITS.bedTempC),
+  maxBedTempC: temperature(LIMITS.bedTempC),
+  minChamberTempC: temperature(LIMITS.bedTempC),
+  maxChamberTempC: temperature(LIMITS.bedTempC),
+  idealChamberTempC: temperature(LIMITS.bedTempC),
+  maxVolumetricFlowMm3s: amount(LIMITS.flowMm3s),
+  partCoolingFanPct: amount(LIMITS.fanPct),
+  dryingTempC: temperature(LIMITS.bedTempC),
+  dryingTimeMin: amount(LIMITS.dryingTimeMin),
+  purchasePriceCents: z.int().min(0).max(LIMITS.priceCents),
+  purchaseCurrency: currency(),
+  purchasedAt: moment(),
+  vendor: text(LIMITS.name),
+  storageLocation: text(LIMITS.name),
+  openedAt: moment(),
+  brandUuid: text(LIMITS.code),
+  materialUuid: text(LIMITS.code),
+  packageUuid: text(LIMITS.code),
+  instanceUuid: text(LIMITS.code),
+  gtin: text(LIMITS.code),
+  batchLot: text(LIMITS.code),
+  serial: text(LIMITS.code),
+  manufacturedAt: moment(),
+  countryOfOrigin: text(LIMITS.name),
+};
 
-/** A PATCH's changes. `null` clears an optional field. */
-export type SpoolUpdate = { [Key in keyof Spool]?: Spool[Key] | null };
+const tagSchema = z.strictObject({
+  /** Blank when the phone couldn't tell. */
+  uid: z.string().max(LIMITS.code),
+  standard: text(LIMITS.name),
+  writeProtection: z.enum(['no', 'irreversible', 'protect_page_unlockable']),
+  healthy: z.boolean(),
+  lastScannedAt: moment().optional(),
+  lastWrittenAt: moment().optional(),
+  memoryUsedBytes: z.int().min(0).optional(),
+  memoryTotalBytes: z.int().min(0).optional(),
+});
 
-/** A PATCH, and what the spool must still weigh for it to go through. */
+/**
+ * Two values where one can't be above the other. The schemas compare them when
+ * a request sends both, and the database when it sends one.
+ */
+const PAIRS = [
+  { low: 'remainingWeightG', high: 'netWeightG', lowError: "can't be more than the full weight", highError: "can't be less than what is left on it" },
+  { low: 'minNozzleTempC', high: 'maxNozzleTempC', lowError: "can't be above the maximum", highError: "can't be below the minimum" },
+] as const;
+
+type PairValues = { [Key in (typeof PAIRS)[number]['low' | 'high']]?: unknown };
+const isOutOfOrder = (values: PairValues, { low, high }: (typeof PAIRS)[number]): boolean => {
+  const [from, to] = [values[low], values[high]];
+  return typeof from === 'number' && typeof to === 'number' && from > to;
+};
+
+/** Adds the pair rules to a schema. They run whatever else is wrong, so one answer names it all. */
+function withPairs<Schema extends z.ZodType<PairValues>>(schema: Schema): Schema {
+  return PAIRS.reduce<Schema>(
+    (checked, pair) =>
+      checked.refine((values) => !isOutOfOrder(values, pair), { path: [pair.high], error: pair.highError, when: ({ value }) => typeof value === 'object' && value !== null }),
+    schema,
+  );
+}
+
+/** What adding a spool takes. The server sets everything else about it. */
+export const newSpoolSchema = withPairs(
+  z.strictObject({ ...requiredFields, ...z.strictObject(optionalFields).partial().shape, tag: tagSchema.optional() }),
+);
+
+/** An optional field can be left alone, or cleared with `null`. */
+type Clearable<Shape> = { [Key in keyof Shape]: Shape[Key] extends z.ZodType ? z.ZodOptional<z.ZodNullable<Shape[Key]>> : never };
+const clearable = Object.fromEntries(
+  Object.entries(optionalFields).map(([field, schema]) => [field, schema.nullable().optional()]),
+) as unknown as Clearable<typeof optionalFields>;
+
+/**
+ * What changing a spool takes: any of its fields, but not the tag, which is
+ * only set when it is added. `expectedRemainingWeightG` is what the person saw
+ * when they set a new weight: a print may have been recorded since.
+ */
+export const spoolChangeSchema = withPairs(
+  z.strictObject({
+    ...z.strictObject(requiredFields).partial().shape,
+    ...clearable,
+    /** Compared with what is saved, which may be from before the limits. */
+    expectedRemainingWeightG: z.number().min(Number.MIN_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).optional(),
+  }),
+).transform(({ expectedRemainingWeightG, ...updates }) => ({ updates, expectedRemainingWeightG }));
+
+export type SpoolInput = z.output<typeof newSpoolSchema>;
+/** The changed fields. `null` clears an optional one. */
+export type SpoolUpdate = z.output<typeof spoolChangeSchema>['updates'];
+
+/** An edit, and what the spool must still weigh for it to go through. */
 export interface SpoolChange {
   updates: SpoolUpdate;
   expectedRemainingWeightG?: number;
@@ -96,86 +204,7 @@ export interface UpdatedSpool {
   previous: Spool;
 }
 
-const REQUIRED_STRING_FIELDS = ['brand', 'materialType', 'materialName', 'status'] as const;
-const REQUIRED_NUMBER_FIELDS = ['netWeightG', 'remainingWeightG', 'filamentDiameterMm'] as const;
-
-const NUMBER_UPDATE_KEYS: (keyof Spool)[] = [
-  'netWeightG',
-  'actualNetWeightG',
-  'emptyContainerWeightG',
-  'remainingWeightG',
-  'filamentDiameterMm',
-  'densityGCm3',
-  'totalLengthMm',
-  'minNozzleTempC',
-  'maxNozzleTempC',
-  'preheatTempC',
-  'minBedTempC',
-  'maxBedTempC',
-  'minChamberTempC',
-  'maxChamberTempC',
-  'idealChamberTempC',
-  'maxVolumetricFlowMm3s',
-  'partCoolingFanPct',
-  'dryingTempC',
-  'dryingTimeMin',
-  'purchasePriceCents',
-];
-
-const STRING_UPDATE_KEYS: (keyof Spool)[] = [
-  'brand',
-  'materialType',
-  'materialName',
-  'colorHex',
-  'purchaseCurrency',
-  'purchasedAt',
-  'vendor',
-  'storageLocation',
-  'status',
-  'openedAt',
-  'brandUuid',
-  'materialUuid',
-  'packageUuid',
-  'instanceUuid',
-  'gtin',
-  'batchLot',
-  'serial',
-  'manufacturedAt',
-  'countryOfOrigin',
-];
-
-const ARRAY_UPDATE_KEYS: (keyof Spool)[] = ['tags', 'certifications'];
-
-const ALLOWED_UPDATE_KEYS: (keyof Spool)[] = [...NUMBER_UPDATE_KEYS, ...STRING_UPDATE_KEYS, ...ARRAY_UPDATE_KEYS];
-
-/** What a create request may set: the updatable fields plus the NFC tag record. */
-const CREATE_KEYS: (keyof Spool)[] = [...ALLOWED_UPDATE_KEYS, 'tag'];
-
-/** Every spool has these, so an update can change them but not clear them. */
-const REQUIRED_KEYS: (keyof Spool)[] = [...REQUIRED_STRING_FIELDS, ...REQUIRED_NUMBER_FIELDS, 'tags'];
-
 const spoolKey = (workspaceId: string, spoolId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `SPOOL#${spoolId}` });
-
-const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
-
-/** A 400 unless `value` is one the field can hold. Creating and updating share it. */
-function assertFieldType(key: keyof Spool, value: unknown): void {
-  if (NUMBER_UPDATE_KEYS.includes(key) && !isStorableNumber(value)) {
-    throw validationError(`${key} must be a number`);
-  }
-  if (STRING_UPDATE_KEYS.includes(key) && typeof value !== 'string') {
-    throw validationError(`${key} must be a string`);
-  }
-  if (key === 'status' && !SPOOL_STATUSES.some((status) => status === value)) {
-    throw validationError(`status must be one of: ${SPOOL_STATUSES.join(', ')}`);
-  }
-  if (ARRAY_UPDATE_KEYS.includes(key) && !(Array.isArray(value) && value.every((entry) => typeof entry === 'string'))) {
-    throw validationError(`${key} must be an array of strings`);
-  }
-  if (key === 'tag' && (typeof value !== 'object' || value === null || Array.isArray(value))) {
-    throw validationError('tag must be an object');
-  }
-}
 
 /** Search filters; all optional, combined with AND. */
 export interface SpoolFilters {
@@ -311,33 +340,6 @@ export class SpoolService {
     );
   }
 
-  /**
-   * Validates a create request body, type-checks every field it sets and keeps
-   * only known spool fields.
-   * Everything else is dropped: the server-derived `workspaceId`, `addedBy`,
-   * `id` and timestamps, and any key that isn't a Spool field -- including
-   * the table's own `PK`/`SK`/`type`, which would otherwise redirect the write.
-   */
-  toSpoolInput(body: Record<string, unknown>): SpoolInput {
-    for (const field of REQUIRED_STRING_FIELDS) {
-      if (typeof body[field] !== 'string' || !body[field]) {
-        throw validationError(`${field} is required`);
-      }
-    }
-    for (const field of REQUIRED_NUMBER_FIELDS) {
-      if (typeof body[field] !== 'number') {
-        throw validationError(`${field} is required and must be a number`);
-      }
-    }
-    if (!Array.isArray(body.tags)) {
-      throw validationError('tags is required and must be an array');
-    }
-
-    const keys = CREATE_KEYS.filter((key) => key in body);
-    for (const key of keys) assertFieldType(key, body[key]);
-    return Object.fromEntries(keys.map((key) => [key, body[key]])) as unknown as SpoolInput;
-  }
-
   async createSpool(workspaceId: string, addedBy: string, input: SpoolInput): Promise<Spool> {
     const id = randomUUID();
     const now = new Date().toISOString();
@@ -357,43 +359,10 @@ export class SpoolService {
   }
 
   /**
-   * The fields a PATCH body changes, type-checked. `null` clears an optional
-   * field; a required one can't be cleared, so there it is a type error. Any key that isn't an
-   * updatable field -- including server-owned ones like id, workspaceId and
-   * updatedAt -- is a 400, so a typo fails loudly instead of being a silent
-   * no-op.
-   */
-  toSpoolUpdate(body: Record<string, unknown>): SpoolUpdate {
-    const updates: SpoolUpdate = {};
-    for (const key of Object.keys(body) as (keyof Spool)[]) {
-      if (!ALLOWED_UPDATE_KEYS.includes(key)) {
-        throw validationError(`Unrecognized field: ${key}`);
-      }
-
-      if (body[key] === null && !REQUIRED_KEYS.includes(key)) {
-        (updates as Record<string, unknown>)[key] = null;
-        continue;
-      }
-      assertFieldType(key, body[key]);
-      (updates as Record<string, unknown>)[key] = body[key];
-    }
-    return updates;
-  }
-
-  /**
-   * A PATCH body. `expectedRemainingWeightG` is what the person saw when they
-   * set a new weight: a print may have been recorded since.
-   */
-  toSpoolChange({ expectedRemainingWeightG, ...body }: Record<string, unknown>): SpoolChange {
-    if (expectedRemainingWeightG === undefined) return { updates: this.toSpoolUpdate(body) };
-    if (!isStorableNumber(expectedRemainingWeightG)) throw validationError('expectedRemainingWeightG must be a number');
-    return { updates: this.toSpoolUpdate(body), expectedRemainingWeightG };
-  }
-
-  /**
    * Null when the spool doesn't exist, and a 409 WEIGHT_CHANGED when it no
-   * longer weighs `expectedRemainingWeightG`. With nothing to change, it's a plain
-   * read. The write itself returns the previous values, so `previous` is right
+   * longer weighs `expectedRemainingWeightG`. An edit that sends one of a pair
+   * (PAIRS) is compared with the other as it is saved: a 400 when it doesn't
+   * fit. With nothing to change, it's a plain read. The write itself returns the previous values, so `previous` is right
    * even when two people save at once.
    */
   async updateSpool(
@@ -401,7 +370,7 @@ export class SpoolService {
     spoolId: string,
     { updates, expectedRemainingWeightG }: SpoolChange,
   ): Promise<UpdatedSpool | null> {
-    const requestedKeys = Object.keys(updates) as (keyof Spool)[];
+    const requestedKeys = Object.keys(updates) as (keyof SpoolUpdate)[];
     if (requestedKeys.length === 0) {
       const spool = await this.getSpool(workspaceId, spoolId);
       return spool && { spool, previous: spool };
@@ -418,6 +387,15 @@ export class SpoolService {
     const keys = Object.keys(values) as (keyof Spool)[];
     const cleared = requestedKeys.filter((key) => updates[key] === null);
 
+    /** Holds unless the other one of the pair is saved and doesn't fit. */
+    const fits = PAIRS.flatMap(({ low, high }) =>
+      ([[low, high, '>='], [high, low, '<=']] as const).flatMap(([sent, saved, sign]) =>
+        values[sent] === undefined || updates[saved] !== undefined
+          ? []
+          : [{ saved, condition: `(attribute_not_exists(#${saved}) OR #${saved} ${sign} :v${keys.indexOf(sent)})` }],
+      ),
+    );
+
     const set = `SET ${keys.map((_key, i) => `#k${i} = :v${i}`).join(', ')}`;
     const remove = cleared.length > 0 ? ` REMOVE ${cleared.map((_key, i) => `#r${i}`).join(', ')}` : '';
 
@@ -428,12 +406,16 @@ export class SpoolService {
         ExpressionAttributeNames: Object.fromEntries([
           ...keys.map((key, i) => [`#k${i}`, key]),
           ...cleared.map((key, i) => [`#r${i}`, key]),
+          ...fits.map(({ saved }) => [`#${saved}`, saved]),
         ]),
         ExpressionAttributeValues: {
           ...Object.fromEntries(keys.map((key, i) => [`:v${i}`, values[key]])),
           ...(expectedRemainingWeightG === undefined ? {} : { ':expected': expectedRemainingWeightG }),
         },
-        ConditionExpression: expectedRemainingWeightG === undefined ? 'attribute_exists(PK)' : 'remainingWeightG = :expected',
+        ConditionExpression: [
+          expectedRemainingWeightG === undefined ? 'attribute_exists(PK)' : 'remainingWeightG = :expected',
+          ...fits.map(({ condition }) => condition),
+        ].join(' AND '),
         ReturnValues: 'ALL_OLD',
         ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       });
@@ -446,8 +428,22 @@ export class SpoolService {
       if (!isConditionalCheckFailed(err)) throw err;
       // The refusal carries the item, if there is one.
       if (!(err as { Item?: unknown }).Item) return null;
+      if (fits.length > 0) await this.assertPairsFit(workspaceId, spoolId, updates, expectedRemainingWeightG);
       throw httpError(409, 'WEIGHT_CHANGED', "This spool's weight just changed. Check it and try again.");
     }
+  }
+
+  /**
+   * After a refused edit: a 400 when what it sent doesn't fit what is saved.
+   * Not when the weight isn't what the person saw, because that comes first.
+   */
+  private async assertPairsFit(workspaceId: string, spoolId: string, updates: SpoolUpdate, expectedRemainingWeightG?: number): Promise<void> {
+    const saved = await this.table.get({ Key: spoolKey(workspaceId, spoolId), ConsistentRead: true });
+    if (!saved || (expectedRemainingWeightG !== undefined && saved.remainingWeightG !== expectedRemainingWeightG)) return;
+    const problems = PAIRS.filter((pair) => isOutOfOrder({ ...saved, ...updates }, pair)).map(({ low, high, lowError, highError }) =>
+      updates[high] === undefined ? { field: low, message: lowError } : { field: high, message: highError },
+    );
+    if (problems.length > 0) throw invalidInput(problems);
   }
 
   /**

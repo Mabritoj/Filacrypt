@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ApiError, splitError } from '../../api/client';
 import { useSetupProfile } from '../../api/user';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
@@ -8,7 +9,10 @@ import { Field } from '../../components/Field';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
+import { LIMITS } from '../../utils/limits';
 import styles from './Setup.module.css';
+
+const USERNAME_HINT = `${LIMITS.usernameMin} to ${LIMITS.username} letters, numbers, dots, dashes or underscores.`;
 
 export function Setup() {
   const navigate = useNavigate();
@@ -16,13 +20,24 @@ export function Setup() {
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
 
+  const { error } = setupProfile;
+  const isTaken = error instanceof ApiError && error.code === 'USERNAME_TAKEN';
+  const { fields, message } = isTaken
+    ? { fields: { name: undefined, username: error.message }, message: undefined }
+    : splitError(error, ['name', 'username']);
+
+  /** What was wrong may not be any more. */
+  function forgetError() {
+    if (error) setupProfile.reset();
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     try {
       await setupProfile.mutateAsync({ name, username });
       navigate('/inventory');
     } catch {
-      // Error is already captured in setupProfile.error and displayed via isError
+      // Shown through setupProfile.error.
     }
   }
 
@@ -37,25 +52,37 @@ export function Setup() {
             </Text>
           </div>
 
-          <Field label="Name">
+          <Field label="Name" error={fields.name}>
             <TextInput
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => {
+                setName(event.target.value);
+                forgetError();
+              }}
               autoComplete="name"
+              maxLength={LIMITS.name}
               required
             />
           </Field>
 
-          <Field label="Username">
+          <Field label="Username" hint={USERNAME_HINT} error={fields.username}>
             <TextInput
               value={username}
-              onChange={(event) => setUsername(event.target.value)}
+              onChange={(event) => {
+                setUsername(event.target.value);
+                forgetError();
+              }}
               autoComplete="username"
+              autoCapitalize="none"
+              minLength={LIMITS.usernameMin}
+              maxLength={LIMITS.username}
+              pattern="[A-Za-z0-9_.\-]+"
+              title={USERNAME_HINT}
               required
             />
           </Field>
 
-          {setupProfile.isError && <ErrorMessage message={setupProfile.error.message} />}
+          {message && <ErrorMessage message={message} />}
 
           <Button type="submit" loading={setupProfile.isPending}>
             {setupProfile.isPending ? 'Setting up…' : 'Continue'}

@@ -57,14 +57,11 @@
 }
 
 .inviteForm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 12px;
   padding-top: 20px;
   border-top: 1px solid var(--color-border);
 }
 
-.inviteField {
-  flex: 1 1 240px;
+.inviteRow {
+  display: flex;
+  gap: 12px;
 }

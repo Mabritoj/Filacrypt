@@ -43,7 +43,16 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 const send = (method: string, url: string, opts: Parameters<typeof identityEvent>[2] = {}) =>
-  handler(identityEvent(method, url, { body: {}, ...opts }));
+  handler(identityEvent(method, url, { body: BODIES[`${method} ${url}`], ...opts }));
+
+/** A body each route that takes one accepts. */
+const BODIES: Record<string, unknown> = {
+  'PATCH /me': { preferences: { theme: 'dark' } },
+  'DELETE /me': { workspaceResolutions: { 'ws-1': { action: 'delete' } } },
+  'PATCH /me/notifications': { readIds: ['n-1'] },
+  'PATCH /me/notification-settings': { low_stock: false },
+  'POST /user/setup': { name: 'Ada', username: 'ada' },
+};
 
 /** [method, path, expectedOrchestrator] */
 const ROUTES: [string, string, string][] = [
@@ -72,13 +81,35 @@ describe('route dispatch', () => {
     expect(ROUTES.map(([method, url]) => `${method} ${url}`).sort()).toEqual(routesTo('identity'));
   });
 
-  it("passes API Gateway's request ID as the correlation id, with the caller and the raw body", async () => {
+  it("passes API Gateway's request ID as the correlation id, with the caller and the checked body", async () => {
     await handler(identityEvent('PATCH', '/me', { userId: 'user-9', rawBody: '{"preferences":{}}', requestId: 'req-test' }));
-    expect(calls).toEqual([{ name: 'handleUpdatePreferences', args: ['req-test', 'user-9', '{"preferences":{}}'] }]);
+    expect(calls).toEqual([{ name: 'handleUpdatePreferences', args: ['req-test', 'user-9', {}] }]);
 
     calls.length = 0;
-    await handler(identityEvent('POST', '/user/setup', { userId: 'user-9', email: 'Ada@Example.com', rawBody: '{}' }));
-    expect(calls[0].args.slice(1)).toEqual([{ userId: 'user-9', email: 'Ada@Example.com', emailVerified: true }, '{}']);
+    await handler(identityEvent('POST', '/user/setup', { userId: 'user-9', email: 'Ada@Example.com', body: { name: ' Ada ', username: 'ada' } }));
+    expect(calls[0].args.slice(1)).toEqual([{ userId: 'user-9', email: 'Ada@Example.com', emailVerified: true }, { name: 'Ada', username: 'ada' }]);
+
+    calls.length = 0;
+    await send('DELETE', '/me');
+    await handler({ ...identityEvent('GET', '/me/notifications'), queryStringParameters: { workspaceId: 'ws-1' } });
+    expect(calls.map(({ args }) => args[2])).toEqual([{ 'ws-1': { action: 'delete' } }, 'ws-1']);
+  });
+});
+
+describe('input', () => {
+  it.each(Object.keys(BODIES))('%s refuses a field it does not know, and does nothing', async (route) => {
+    const [method, url] = route.split(' ');
+    const res = await send(method, url, { body: { ...(BODIES[route] as object), extra: 1 } });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body as string)).toEqual({
+      error: { code: 'VALIDATION_ERROR', message: "extra isn't a known field", fields: [{ field: 'extra', message: "isn't a known field" }] },
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it('checks the query of a route that takes one', async () => {
+    const res = await handler({ ...identityEvent('GET', '/me/notifications'), queryStringParameters: { workspaceId: 'a#b', page: '2' } });
+    expect(JSON.parse(res.body as string).error.message).toBe("workspaceId isn't in the right format; page isn't a known field");
   });
 });
 

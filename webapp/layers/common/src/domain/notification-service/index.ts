@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { omitDynamoKeys } from 'dynamo-utils';
-import { identifier, parseInput, z } from 'input-validation';
+import { identifier, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('notification-service');
@@ -57,8 +57,10 @@ interface PrintFacts {
 const DAYS_KEPT = 90;
 const MAX_LISTED = 100;
 
-const readSchema = z.strictObject({ readIds: z.array(identifier()).min(1).max(MAX_LISTED) });
-const settingsSchema = z.strictObject({
+/** What marking notifications as read takes. */
+export const readNotificationsSchema = z.strictObject({ readIds: z.array(identifier()).min(1).max(MAX_LISTED) });
+/** What changing the settings takes: any of the kinds. */
+export const notificationSettingsSchema = z.strictObject({
   needs_spool: z.boolean().optional(),
   low_stock: z.boolean().optional(),
   check_print: z.boolean().optional(),
@@ -131,14 +133,6 @@ export class NotificationService {
 
   constructor({ table }: { table?: Table } = {}) {
     this.table = table ?? getMainTable();
-  }
-
-  toReadIds(body: Record<string, unknown>): string[] {
-    return parseInput(readSchema, body).readIds;
-  }
-
-  toSettingsUpdate(body: Record<string, unknown>): Partial<NotificationSettings> {
-    return parseInput(settingsSchema, body);
   }
 
   /**

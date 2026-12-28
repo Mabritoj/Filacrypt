@@ -119,7 +119,7 @@ test("400s when newOwnerId is not among that workspace's other members", async (
   const result = await deleteMe({ workspaceResolutions: { 'ws-1': { action: 'reassign', newOwnerId: 'not-a-member' } } });
 
   expect(result.statusCode).toBe(400);
-  expect(jsonBody(result).error.message).toBe('newOwnerId for workspace ws-1 must be an existing member');
+  expect(jsonBody(result).error.message).toBe('workspaceResolutions.ws-1.newOwnerId must be another member of that workspace');
   expect(deletedKeys()).toEqual([]);
 });
 

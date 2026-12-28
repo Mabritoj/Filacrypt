@@ -1,6 +1,5 @@
-import { PrinterService } from 'printer-service';
+import { PrinterService, type PrinterUpdate } from 'printer-service';
 import { success } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { announce } from '../util/announce.js';
@@ -13,9 +12,8 @@ export const handleUpdatePrinter = traceAsync(logger, 'orchestrator', 'handleUpd
   correlationId: string,
   workspaceId: string,
   printerId: string,
-  body: string | undefined,
+  updates: PrinterUpdate,
 ): Promise<Response> => {
-  const updates = printerService.toPrinterUpdate(parseJsonBody(body));
   const printer = await printerService.updatePrinter(workspaceId, printerId, updates);
   await announce(workspaceId, { type: 'printer.changed', spoolIds: [] });
   return success(200, { printer }, correlationId);

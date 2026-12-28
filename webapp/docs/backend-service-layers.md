@@ -18,18 +18,30 @@ layers/common/src/data/<package>       4. Data tier: the only code that talks to
 
 | Tier | Lives in | Rules |
 |---|---|---|
-| **Web layer** | `handlers/<name>/index.ts` | Takes the correlation ID from `correlationIdFor(event)` and runs the request inside `runWithCorrelationId` (see [Correlation IDs](#correlation-ids)), matches the route, makes exactly one `await handleX(...)` call, and maps errors in a single catch. No business logic, no data access. |
-| **Orchestrators** | `handlers/<name>/orchestrators/handleX.ts` | One exported async function per file, named after the file. Creates its services once, at module load. Coordinates across services (for example "check the spool belongs to this workspace, then read its usage"). Builds the response. Never imports the data tier or another orchestrator. |
-| **Domain services** | `layers/common/src/domain/<x>-service/` | One class per domain. Owns that domain's keys, validation and rules. Throws `httpError(...)` for client-facing failures and never builds HTTP responses. Never calls another service; the one exception is a Domain Facade, which receives its services through its constructor. |
+| **Web layer** | `handlers/<name>/index.ts` | Takes the correlation ID from `correlationIdFor(event)` and runs the request inside `runWithCorrelationId` (see [Correlation IDs](#correlation-ids)), matches the route, checks its input (see [Input](#input)), makes exactly one `await handleX(...)` call, and maps errors in a single catch. No business logic, no data access. |
+| **Orchestrators** | `handlers/<name>/orchestrators/handleX.ts` | One exported async function per file, named after the file. Creates its services once, at module load. Gets input that is already checked and typed. Coordinates across services (for example "check the spool belongs to this workspace, then read its usage"). Builds the response. Never imports the data tier or another orchestrator. |
+| **Domain services** | `layers/common/src/domain/<x>-service/` | One class per domain. Owns that domain's keys and rules, and exports a schema for each input it takes. Throws `httpError(...)` for client-facing failures and never builds HTTP responses. Never calls another service; the one exception is a Domain Facade, which receives its services through its constructor. |
 | **Data tier** | `layers/common/src/data/`: `data-layer`, `user-directory`, `assistant-model` | The only modules that create AWS SDK clients. Clients are created on first use, not at module load. |
 
 Utilities any tier may use (errors, logging, config, token checks) are in `layers/common/src/shared/`.
 
 The tier folder is source organisation only. Every package is published as `nodejs/node_modules/<package>/` and imported by its bare name (`from 'member-service'`), wherever its folder is, so package names must be unique across tiers.
 
-Pure helpers that need no AWS go in `handlers/<name>/util/` (for example request-body parsing, the chat tool schemas, the sign-in email template). Handlers with no domain data (Cognito triggers, health) have no service tier: just orchestrators and `util/`.
+Pure helpers that need no AWS go in `handlers/<name>/util/` (for example the table of what each route takes, the chat tool schemas, the sign-in email template). Handlers with no domain data (Cognito triggers, health) have no service tier: just orchestrators and `util/`.
 
 `handlers/__tests__/architecture.test.ts` enforces these rules for every handler and service, new ones included, so a layering mistake fails the build rather than reaching review.
+
+## Input
+
+What a request sends is checked in one step, before any orchestrator runs:
+
+1. A service exports a Zod schema for each input it takes, next to the code that uses it (`newSpoolSchema` in spool-service), built from the fields and limits in `input-validation`.
+2. `handlers/<name>/util/inputs.ts` lists every route with the schema of its query and body, `{}` for nothing, and what each name in a path can hold.
+3. The web layer calls `read('PATCH /workspaces/{workspaceId}/spools/{spoolId}')` in that route's branch. It gets the path, query and body checked and typed, or a 400 is thrown that lists everything wrong with all three.
+
+An orchestrator never sees a raw body. What depends on saved data (is this printer in the workspace, does the new weight fit the full weight that is saved) stays in the service, which throws the same kind of 400 with `invalidInput`.
+
+`handlers/__tests__/inputs.test.ts` fails when a route in `template.yaml` has no entry, a body or part of one takes unknown fields, or a text, list or number has no limit. The website has the same limits in `website/src/utils/limits.ts`; `website-contract.test.ts` compares the two files.
 
 ## Single-table key layout
 
@@ -72,7 +84,6 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Owns:** the `METADATA` item, and the default settings (`WORKSPACE_DEFAULTS`: low-stock threshold 200 g, diameter 1.75 mm, empty spool 215 g) that are filled in for older workspaces that predate them.
 - **Main methods:**
   - `getWorkspace`, `getWorkspaceName`
-  - `toUpdateInput(body)`: validates a PATCH body. Unknown fields are a 400.
   - `updateWorkspace`: with nothing to change, it is a plain read.
   - `transferOwnership(workspaceId, newOwnerId)`: **one transaction** that sets `ownerId` and makes the new owner's membership `role: owner`. The two must never diverge, because the authorizer reads the membership, not `ownerId`.
   - `loadPartition`, `deletePartition`: read and batch-delete every item under a workspace.
@@ -80,15 +91,14 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 ### spool-service
 
-**Spool inventory: CRUD, validation, search and totals.**
+**Spool inventory: CRUD, search and totals.**
 
 - **Owns:** `SPOOL#` items, the `Spool` type (it matches the website's), and the colour-family matching (`color-family.ts`: a hex colour becomes black, red, blue and so on).
 - **Main methods:**
   - `listSpools`, `getSpool`: scoped to a workspace, so a spool from another workspace reads as not found.
-  - `toSpoolInput(body)`: validates a create body and keeps **only known spool fields**. Table keys and server-owned fields can never be set by the client.
   - `createSpool`
-  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before. A new weight also sets `weighedAt`, so a print from before it isn't subtracted.
-  - `toSpoolChange(body)`: a PATCH body, with the weight the caller expects the spool to have. If a print changed it meanwhile, `updateSpool` is a 409 `WEIGHT_CHANGED`.
+  - `updateSpool`: `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before. A new weight also sets `weighedAt`, so a print from before it isn't subtracted.
+    With the weight the caller expects the spool to have, it's a 409 `WEIGHT_CHANGED` if a print changed it meanwhile. An edit of only the weight left or only the full weight (or one of the two nozzle temperatures) is compared with the other in the write itself, and is a 400 when it doesn't fit.
   - `findByTags`: the one spool with each OpenPrintTag instance UUID.
   - `deleteSpool`: refuses a spool that is in a printer, so no slot is left holding a spool that is gone. The orchestrator unloads it first.
   - `searchSpools(workspaceId, filters, lowStockThresholdG?)`:
@@ -106,7 +116,6 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Loading is one transaction.** What is in a slot is written down in the slot, on the spool (with its status) and in a dated load record. Loading may also move the spool out of another slot and unload the spool that was there. Every write is conditional on what was read, so two people changing one slot can't leave a spool in two places: the second gets a 409 `SLOT_CHANGED`. That is why this service writes to `SPOOL#` items, which are otherwise spool-service's.
 - **Load records** say what was in a slot at any time in the past. They answer "used in this slot before", and which spool a print that is reported late was using.
 - **Main methods:**
-  - `toPrinterInput`, `toPrinterUpdate`, `toLoadInput`, `toSlotNumber`: check input. A 400 lists every wrong field.
   - `listPrinters` (with their loaded slots), `listPrinterIds`, `getPrinter`, `createPrinter`
   - `updatePrinter`: 409 `SLOTS_IN_USE` if a slot that would go has a spool.
   - `deletePrinter`: unloads its spools in the same transaction, then deletes its load records.
@@ -126,7 +135,6 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Weighing wins.** A print that ended before the spool's `weighedAt` gets a row but isn't subtracted: the scale already saw it.
 - **Lengths** are weighed with the spool's diameter and density, or the usual density of its material (`filament.ts`).
 - **Main methods:**
-  - `toPrintInput`, `toAssignmentInput`: check input. A 400 lists every wrong field.
   - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy, connectionName?)`: returns the print, whether it is new, and what it did to each spool's weight. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
   - `assignSpool`: chooses a spool for a slot that needs one, or moves all or part of a slot to another spool. 409 `PRINT_CHANGED` when someone else was first.
   - `getPrint`, `listWaiting`
@@ -180,10 +188,10 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `assertFilamentPermission`: throws 403 `FORBIDDEN`.
   - `listMembers`: joins each membership with its profile name and email, reading the profiles in **one batch** per 100 members.
   - `listWorkspaceIdsForUser`, `listMemberRecords`
-  - `findUserByEmail`, `toInviteEmail`
+  - `findUserByEmail`
   - `addMember`: 409 `ALREADY_MEMBER` if the user is already a member.
-  - `toAssignableRole` and `updateMemberRole`: refuses to change the owner's role, with a 400.
-  - `toPermissionUpdates` and `updateMemberPermissions`
+  - `updateMemberRole`: refuses to change the owner's role, with a 400.
+  - `updateMemberPermissions`
   - `removeMember`: 404 when the target isn't a member, 403 when they're the owner.
   - `removeMembership`: an unconditional delete, used when a user leaves.
 - **Used by:** workspace (member routes, and the caller's permissions on GET/PATCH workspace), permission-authorizer, chat, account-service.
@@ -208,9 +216,9 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Owns:** `USER#` profile items, `USERNAME#` reservations, GSI2 (email index), and the default and allowed preference values.
 - **Main methods:**
   - `getProfile(userId, { consistent })`, `getUsername`, `getDisplayName`
-  - `toPreferenceUpdates(body)` and `updatePreferences`: unknown preference keys are ignored; known ones must use allowed values.
+  - `updatePreferences`: changes only the preferences that are sent.
   - `ensureEmailIndex`: back-fills GSI2 for profiles created before it existed. Runs on every app load, and does nothing for a user who hasn't signed up.
-  - `toSetupInput`, `assertUsernameAvailable` (409 `USERNAME_TAKEN`)
+  - `assertUsernameAvailable` (409 `USERNAME_TAKEN`)
   - `provisionUser`: **one transaction** that creates the profile, the user's first workspace, their owner membership and the username reservation. It reports `alreadyProvisioned` if a concurrent sign-up won.
   - `deleteSignIn`: removes the Cognito user, through user-directory.
   - `deleteProfile`: the profile and the username reservation in **one transaction**, so a username is never left taken.
@@ -225,7 +233,7 @@ This is the one service allowed to use other services. member-service, workspace
 - **Main methods:**
   - `getUserAndWorkspaces(userId)`: the profile and the workspace IDs, read in parallel. It answers GET `/me` and sign-up.
   - `getDeletionImpact(userId)`: the owned workspaces that have other members, and so need a "reassign or delete" decision before the account can go.
-  - `toResolutions(impact, body)`: checks those decisions. 400 `RESOLUTION_REQUIRED`, with the workspace IDs still missing one, or 400 for a bad `newOwnerId`.
+  - `toResolutions(impact, supplied)`: checks those decisions against the members there are. 400 `RESOLUTION_REQUIRED`, with the workspace IDs still missing one, or 400 for a bad `newOwnerId`.
   - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the notifications and the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
 - **Used by:** identity.
 
@@ -282,12 +290,12 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
-| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. `isIdentifier(value)` is the yes-or-no version for the permission authorizer. So far printer-service, print-service, connection-service, notification-service and the chat handler (`util/input.ts`: the request, and what the model asks its tools for) use it; the older services still check by hand (IRB-23). |
+| **input-validation** | Checks what a request sent; see [Input](#input). `inputReader(params, routes)` reads a request by a handler's table, `parseInput(schema, value)` checks one value, and `invalidInput(problems)` is the same 400 for a check that needed saved data. Also the shared fields (`text`, `identifier`, `moment`, `currency`, ...) and `LIMITS`, every limit in one place. The only importer of Zod. `isIdentifier(value)` is the yes-or-no version for the permission authorizer. The chat handler checks its request and its tools' input with it in `util/input.ts`. |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
 | **http-response** | Every HTTP response: `success`, `noContent`, `requestError` (the error envelope), `errorResponse` (whatever a route threw) and `statusSummary` (for "Request completed"). For web layers and orchestrators; services raise domain errors instead. |
-| **event-utils** | `getPathParam(event, name)`, `getUserId(event)` (the JWT `sub`), `parseJsonBody(body)` (a 400 unless it's a JSON object), and `correlationIdFor(event)` (API Gateway's request ID) for API Gateway and Function URL events. |
+| **event-utils** | `getUserId(event)` (the JWT `sub`), `parseJsonBody(body)` (a 400 unless it's a JSON object), and `correlationIdFor(event)` (API Gateway's request ID) for API Gateway and Function URL events. |
 | **workspace-auth** | Cognito **ID-token verification only**: `verifyBearerToken(header)` returns the user ID, or throws `UnauthorizedError`. Used by the two functions that check tokens themselves: the permission authorizer and the chat Function URL. Membership and permission rules are in member-service. |
 
 ---

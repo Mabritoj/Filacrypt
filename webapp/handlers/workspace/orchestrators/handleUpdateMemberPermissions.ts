@@ -1,6 +1,5 @@
-import { MemberService } from 'member-service';
+import { MemberService, type FilamentPermissions } from 'member-service';
 import { success, requestError } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';
@@ -12,9 +11,8 @@ export const handleUpdateMemberPermissions = traceAsync(logger, 'orchestrator', 
   correlationId: string,
   workspaceId: string,
   userId: string,
-  body: string | undefined,
+  updates: Partial<FilamentPermissions>,
 ): Promise<Response> => {
-  const updates = memberService.toPermissionUpdates(parseJsonBody(body));
   const member = await memberService.updateMemberPermissions(workspaceId, userId, updates);
   if (!member) return requestError(404, 'NOT_FOUND', 'Member not found', correlationId);
   return success(200, { member }, correlationId);

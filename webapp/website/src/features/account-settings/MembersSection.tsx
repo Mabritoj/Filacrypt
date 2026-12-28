@@ -9,6 +9,7 @@ import { Field } from '../../components/Field';
 import { Select } from '../../components/Select';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
+import { splitError } from '../../api/client';
 import {
   useMembers,
   useInviteMember,
@@ -17,6 +18,7 @@ import {
   useRemoveMember,
 } from '../../api/members';
 import type { FilamentPermissions, WorkspaceMember, WorkspaceRole } from '../../api/types';
+import { LIMITS } from '../../utils/limits';
 import styles from './MembersSection.module.css';
 
 export interface MembersSectionProps {
@@ -38,6 +40,8 @@ export function MembersSection({ workspaceId, callerRole }: MembersSectionProps)
   const updateRole = useUpdateMemberRole(workspaceId);
   const updatePermissions = useUpdateMemberPermissions(workspaceId);
   const removeMember = useRemoveMember(workspaceId);
+
+  const invite = splitError(inviteMember.error, ['email']);
 
   const canManage = callerRole === 'owner' || callerRole === 'admin';
   const canChangeRoles = callerRole === 'owner';
@@ -155,21 +159,27 @@ export function MembersSection({ workspaceId, callerRole }: MembersSectionProps)
 
       {canManage && (
         <form className={styles.inviteForm} onSubmit={handleInvite}>
-          <Field label="Invite by email" className={styles.inviteField}>
-            <TextInput
-              type="email"
-              value={draftEmail}
-              onChange={(event) => setDraftEmail(event.target.value)}
-              placeholder="someone@example.com"
-              autoComplete="off"
-            />
+          <Field label="Invite by email" error={invite.fields.email}>
+            <div className={styles.inviteRow}>
+              <TextInput
+                type="email"
+                value={draftEmail}
+                onChange={(event) => {
+                  setDraftEmail(event.target.value);
+                  if (inviteMember.error) inviteMember.reset();
+                }}
+                maxLength={LIMITS.email}
+                placeholder="someone@example.com"
+                autoComplete="off"
+              />
+              <Button type="submit" loading={inviteMember.isPending} disabled={!draftEmail.trim()}>
+                {inviteMember.isPending ? 'Inviting…' : 'Invite'}
+              </Button>
+            </div>
           </Field>
-          <Button type="submit" loading={inviteMember.isPending} disabled={!draftEmail.trim()}>
-            {inviteMember.isPending ? 'Inviting…' : 'Invite'}
-          </Button>
         </form>
       )}
-      {inviteMember.isError && <ErrorMessage message={inviteMember.error.message} />}
+      {invite.message && <ErrorMessage message={invite.message} />}
       {updateRole.isError && <ErrorMessage message={updateRole.error.message} />}
       {updatePermissions.isError && <ErrorMessage message={updatePermissions.error.message} />}
 

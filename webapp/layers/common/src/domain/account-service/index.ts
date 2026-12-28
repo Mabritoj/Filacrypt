@@ -1,4 +1,5 @@
 import { httpError } from 'domain-errors';
+import { identifier, invalidInput, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 import { MemberService } from 'member-service';
 import { NotificationService } from 'notification-service';
@@ -11,7 +12,13 @@ const logger = createLogger('account-service');
 /** Spools whose history is deleted at once, so a large workspace doesn't outlast the request. */
 const SPOOLS_AT_ONCE = 10;
 
-export type WorkspaceResolution = { action: 'reassign'; newOwnerId: string } | { action: 'delete' };
+const resolutionSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('reassign'), newOwnerId: identifier() }),
+  z.strictObject({ action: z.literal('delete') }),
+]);
+/** What deleting an account takes: what to do with each workspace that others are in too, by its ID. */
+export const deleteAccountSchema = z.strictObject({ workspaceResolutions: z.record(identifier(), resolutionSchema).optional() });
+export type WorkspaceResolution = z.output<typeof resolutionSchema>;
 
 /** A workspace the user owns with other members: deleting the account needs a decision for it. */
 export interface DeletionImpactWorkspace {
@@ -106,35 +113,25 @@ export class AccountService {
   }
 
   /**
-   * Checks a `DELETE /me` body's `workspaceResolutions` against the impact:
-   * every impacted workspace needs `delete`, or `reassign` to one of its
-   * other members. Throws 400 RESOLUTION_REQUIRED (listing every workspace
-   * still missing one), or 400 VALIDATION_ERROR for a bad newOwnerId.
+   * The decision for each workspace that needs one. Throws 400
+   * RESOLUTION_REQUIRED (listing every workspace still missing one), or 400
+   * VALIDATION_ERROR when the new owner isn't one of its other members.
+   * Decisions about any other workspace are left out.
    */
-  toResolutions(impact: DeletionImpactWorkspace[], body: Record<string, unknown>): Record<string, WorkspaceResolution> {
-    const supplied = (body.workspaceResolutions ?? {}) as Record<string, { action?: unknown; newOwnerId?: unknown } | undefined>;
+  toResolutions(impact: DeletionImpactWorkspace[], supplied: Record<string, WorkspaceResolution> = {}): Record<string, WorkspaceResolution> {
     const resolutions: Record<string, WorkspaceResolution> = {};
     const missing: string[] = [];
 
-    for (const workspace of impact) {
-      const raw = supplied[workspace.workspaceId];
-      if (!raw || (raw.action !== 'reassign' && raw.action !== 'delete')) {
-        missing.push(workspace.workspaceId);
+    for (const { workspaceId, members } of impact) {
+      const resolution = supplied[workspaceId];
+      if (!resolution) {
+        missing.push(workspaceId);
         continue;
       }
-      if (raw.action === 'delete') {
-        resolutions[workspace.workspaceId] = { action: 'delete' };
-        continue;
+      if (resolution.action === 'reassign' && !members.some(({ userId }) => userId === resolution.newOwnerId)) {
+        throw invalidInput([{ field: `workspaceResolutions.${workspaceId}.newOwnerId`, message: 'must be another member of that workspace' }]);
       }
-      const newOwnerId = typeof raw.newOwnerId === 'string' ? raw.newOwnerId : '';
-      if (!workspace.members.some((member) => member.userId === newOwnerId)) {
-        throw httpError(
-          400,
-          'VALIDATION_ERROR',
-          `newOwnerId for workspace ${workspace.workspaceId} must be an existing member`,
-        );
-      }
-      resolutions[workspace.workspaceId] = { action: 'reassign', newOwnerId };
+      resolutions[workspaceId] = resolution;
     }
 
     if (missing.length > 0) {

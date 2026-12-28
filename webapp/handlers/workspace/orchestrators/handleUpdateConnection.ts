@@ -1,8 +1,7 @@
-import { ConnectionService } from 'connection-service';
+import { ConnectionService, type ConnectionUpdate } from 'connection-service';
 import { PrinterService } from 'printer-service';
 import { PrintService } from 'print-service';
 import { success } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { unmatchedPrinterId } from '../util/callers.js';
@@ -24,9 +23,8 @@ export const handleUpdateConnection = traceAsync(logger, 'orchestrator', 'handle
   correlationId: string,
   workspaceId: string,
   connectionId: string,
-  body: string | undefined,
+  input: ConnectionUpdate,
 ): Promise<Response> => {
-  const input = connectionService.toConnectionUpdate(parseJsonBody(body));
   const printerIds = await printerService.listPrinterIds(workspaceId);
   const connection = await connectionService.updateConnection(workspaceId, connectionId, input, printerIds);
 

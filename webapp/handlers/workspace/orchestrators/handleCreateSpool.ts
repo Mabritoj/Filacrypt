@@ -1,7 +1,6 @@
-import { SpoolService } from 'spool-service';
+import { SpoolService, type SpoolInput } from 'spool-service';
 import { UsageService } from 'usage-service';
 import { success } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Caller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { announce } from '../util/announce.js';
@@ -21,9 +20,8 @@ export const handleCreateSpool = traceAsync(logger, 'orchestrator', 'handleCreat
   correlationId: string,
   caller: Caller,
   workspaceId: string,
-  body: string | undefined,
+  input: SpoolInput,
 ): Promise<Response> => {
-  const input = spoolService.toSpoolInput(parseJsonBody(body));
   const spool = await spoolService.createSpool(workspaceId, caller.userId, input);
 
   try {

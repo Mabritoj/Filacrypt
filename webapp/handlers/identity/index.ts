@@ -1,5 +1,6 @@
 import { correlationIdFor, getUserId } from 'event-utils';
 import { errorResponse, requestError, statusSummary } from 'http-response';
+import { inputsOf } from './util/inputs.js';
 import { signUpClaims } from './util/signUpClaims.js';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { logger } from './util/logger.js';
@@ -44,6 +45,7 @@ async function route(event: IdentityEvent, correlationId: string): Promise<Respo
   const method = event.requestContext.http.method;
   const path = event.rawPath;
   const userId = () => getUserId(event);
+  const read = inputsOf(event);
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.
@@ -59,11 +61,13 @@ async function route(event: IdentityEvent, correlationId: string): Promise<Respo
     if (path === ROUTE.notifications) {
       if (method === 'GET') {
         failure = 'Failed to fetch notifications';
-        return await handleListNotifications(correlationId, userId(), event.queryStringParameters?.workspaceId);
+        const { query } = read('GET /me/notifications');
+        return await handleListNotifications(correlationId, userId(), query.workspaceId);
       }
       if (method === 'PATCH') {
         failure = 'Failed to mark notifications as read';
-        return await handleReadNotifications(correlationId, userId(), event.body);
+        const { body } = read('PATCH /me/notifications');
+        return await handleReadNotifications(correlationId, userId(), body.readIds);
       }
       return methodNotAllowed(method, path, correlationId);
     }
@@ -75,7 +79,8 @@ async function route(event: IdentityEvent, correlationId: string): Promise<Respo
       }
       if (method === 'PATCH') {
         failure = 'Failed to update notification settings';
-        return await handleUpdateNotificationSettings(correlationId, userId(), event.body);
+        const { body } = read('PATCH /me/notification-settings');
+        return await handleUpdateNotificationSettings(correlationId, userId(), body);
       }
       return methodNotAllowed(method, path, correlationId);
     }
@@ -87,11 +92,13 @@ async function route(event: IdentityEvent, correlationId: string): Promise<Respo
       }
       if (method === 'PATCH') {
         failure = 'Failed to update user preferences';
-        return await handleUpdatePreferences(correlationId, userId(), event.body);
+        const { body } = read('PATCH /me');
+        return await handleUpdatePreferences(correlationId, userId(), body.preferences);
       }
       if (method === 'DELETE') {
         failure = 'Failed to delete account';
-        return await handleDeleteMe(correlationId, userId(), event.body);
+        const { body } = read('DELETE /me');
+        return await handleDeleteMe(correlationId, userId(), body.workspaceResolutions);
       }
       return methodNotAllowed(method, path, correlationId);
     }
@@ -100,7 +107,8 @@ async function route(event: IdentityEvent, correlationId: string): Promise<Respo
     if (path.startsWith(ROUTE.userPrefix)) {
       if (path === ROUTE.setup && method === 'POST') {
         failure = 'Failed to set up user';
-        return await handleSetupUser(correlationId, signUpClaims(event), event.body);
+        const { body } = read('POST /user/setup');
+        return await handleSetupUser(correlationId, signUpClaims(event), body);
       }
       return methodNotAllowed(method, path, correlationId);
     }

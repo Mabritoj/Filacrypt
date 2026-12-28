@@ -32,6 +32,13 @@ test("ignores a caller's x-correlation-id: the backend owns the ID", async () =>
   expect(result.headers!['X-Correlation-Id']).toBe(REQUEST_ID);
 });
 
+test('takes no input: a query string or a body changes nothing about the answer', async () => {
+  const plain = await handler(SAMPLE);
+  const sent = { ...SAMPLE, rawQueryString: 'a=1', queryStringParameters: { a: '1' }, body: '{not json' } as APIGatewayProxyEventV2;
+
+  expect(await handler(sent)).toEqual(plain);
+});
+
 test('generates an ID for an event with no request context', async () => {
   const result = await handler({} as APIGatewayProxyEventV2);
 

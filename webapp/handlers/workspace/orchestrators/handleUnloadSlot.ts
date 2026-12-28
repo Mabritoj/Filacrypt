@@ -21,10 +21,9 @@ export const handleUnloadSlot = traceAsync(logger, 'orchestrator', 'handleUnload
   caller: AnyCaller,
   workspaceId: string,
   printerId: string,
-  slot: string,
+  slot: number,
   expectedSpoolId: string | undefined,
 ): Promise<Response> => {
-  const slotNumber = printerService.toSlotNumber(slot);
   let target = printerId;
   if (isConnection(caller)) {
     const match = await connectionService.matchPrinter(workspaceId, caller.connectionId, printerId);
@@ -32,7 +31,7 @@ export const handleUnloadSlot = traceAsync(logger, 'orchestrator', 'handleUnload
     if (!printer) return noContent(correlationId);
     target = printer.id;
   }
-  const spoolIds = await printerService.unloadSlot(workspaceId, target, slotNumber, expectedSpoolId);
+  const spoolIds = await printerService.unloadSlot(workspaceId, target, slot, expectedSpoolId);
   if (spoolIds.length > 0) await announce(workspaceId, { type: 'printer.changed', spoolIds });
   return noContent(correlationId);
 });
