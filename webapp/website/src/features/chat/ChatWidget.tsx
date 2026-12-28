@@ -20,12 +20,13 @@ export function ChatWidget() {
   const [draft, setDraft] = useState('');
 
   const { messages, isStreaming, error, send } = useChatStream(workspaceId);
-  const spoolsQuery = useSpools(workspaceId);
+  const spoolsQuery = useSpools(workspaceId, { enabled: isOpen });
   const workspaceQuery = useWorkspace(workspaceId);
   const preferences = usePreferences();
 
   // The stream carries only spool ids -- the cards come out of the TanStack
-  // Query cache the inventory page already populated, so nothing extra is fetched.
+  // Query cache the inventory page already populated. This widget is on every
+  // page, so a closed one doesn't ask for them.
   const spoolsById = useMemo(
     () => new Map((spoolsQuery.data ?? []).map((spool) => [spool.id, spool])),
     [spoolsQuery.data],

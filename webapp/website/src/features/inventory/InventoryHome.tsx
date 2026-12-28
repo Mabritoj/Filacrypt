@@ -110,7 +110,7 @@ export function InventoryHome() {
     );
   }
 
-  if (spoolsQuery.isError || workspaceQuery.isError) {
+  if (spoolsQuery.isLoadingError || workspaceQuery.isError) {
     return (
       <PageShell centered header={<AppHeader />}>
         <ErrorMessage message="Something went wrong loading your inventory." />

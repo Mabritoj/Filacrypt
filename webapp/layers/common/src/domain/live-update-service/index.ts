@@ -15,8 +15,6 @@ export type Change =
   /** Prints took filament off `spoolIds`, or put it back. `waitingChanged`: so did the list of prints that need a spool. */
   | { type: 'print.changed'; spoolIds: string[]; waitingChanged: boolean };
 
-export const CHANGE_TYPES = ['spool.changed', 'printer.changed', 'print.changed'] as const satisfies readonly Change['type'][];
-
 interface LiveUpdateServiceDeps {
   channel?: Pick<typeof liveChannel, 'sendToUser'>;
 }

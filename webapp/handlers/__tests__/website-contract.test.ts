@@ -53,6 +53,12 @@ it('the assistant stream has the same events on both sides', () => {
   );
 });
 
+it('live updates say the same on both sides', () => {
+  const union = (source: string) => /export type Change =(.*?);\n\n/s.exec(source)![1];
+  const backend = fs.readFileSync(path.join(WEBAPP, 'layers', 'common', 'src', 'domain', 'live-update-service', 'index.ts'), 'utf8');
+  expect(union(website('api/types/liveUpdate.ts'))).toBe(union(backend));
+});
+
 describe("the website's spool", () => {
   const service = new SpoolService({ table: {} as never });
   const SERVER_OWNED = ['id', 'workspaceId', 'addedBy', 'createdAt', 'updatedAt', 'loadedInPrinterId', 'loadedInSlot'];

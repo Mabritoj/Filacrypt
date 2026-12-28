@@ -3,7 +3,11 @@ import { ApiError, apiFind, apiRequest } from './client';
 import { queryKeys, refetchOnReturn } from './queryKeys';
 import type { Spool } from './types';
 
-export function useSpools(workspaceId: string) {
+/**
+ * Every spool in the workspace. A part of a page that only sometimes shows them
+ * passes `enabled`, so the list isn't read while it doesn't.
+ */
+export function useSpools(workspaceId: string, { enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.spools(workspaceId),
     queryFn: async () => {
@@ -14,7 +18,7 @@ export function useSpools(workspaceId: string) {
       return spools;
     },
     ...refetchOnReturn,
-    enabled: !!workspaceId,
+    enabled: enabled && !!workspaceId,
   });
 }
 

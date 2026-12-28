@@ -1,5 +1,6 @@
 import { useId } from 'react';
 import { useLoadSpool } from '../../api/printers';
+import { useSpools } from '../../api/spools';
 import type { Printer, Spool } from '../../api/types';
 import { Card } from '../../components/Card';
 import { SidePanel } from '../../components/SidePanel';
@@ -12,13 +13,13 @@ export interface PlacePanelProps {
   workspaceId: string;
   spool: Spool;
   printers: Printer[];
-  spools: Spool[];
   onClose: () => void;
 }
 
 /** Chooses the printer and slot for a spool: one tap loads it there and closes the panel. */
-export function PlacePanel({ workspaceId, spool, printers, spools, onClose }: PlacePanelProps) {
+export function PlacePanel({ workspaceId, spool, printers, onClose }: PlacePanelProps) {
   const loadSpool = useLoadSpool(workspaceId);
+  const { data: spools = [] } = useSpools(workspaceId);
   const spoolsById = new Map(spools.map((item) => [item.id, item]));
 
   return (

@@ -1,4 +1,5 @@
 import { fetchAuthSession } from 'aws-amplify/auth';
+import { rememberOwnRequest } from './ownRequests';
 
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   const session = await fetchAuthSession();
@@ -12,10 +13,12 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  return fetch(`${import.meta.env.VITE_API_URL}${path}`, {
+  const response = await fetch(`${import.meta.env.VITE_API_URL}${path}`, {
     ...init,
     headers,
   });
+  rememberOwnRequest(response);
+  return response;
 }
 
 export const PERMISSION_DENIED_MESSAGE = "You don't have permission to do that.";

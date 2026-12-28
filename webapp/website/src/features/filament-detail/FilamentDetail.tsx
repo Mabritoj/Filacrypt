@@ -46,7 +46,7 @@ export function FilamentDetail() {
     );
   }
 
-  if (spoolQuery.isError || workspaceQuery.isError) {
+  if (spoolQuery.isLoadingError || workspaceQuery.isError) {
     return (
       <PageShell centered>
         <ErrorMessage message="Something went wrong loading this spool." />

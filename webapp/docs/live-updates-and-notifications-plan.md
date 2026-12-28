@@ -1,6 +1,6 @@
 # Live updates and notifications plan
 
-Status: draft for review · Jira: IRB-47 · Date: 2026-12-28 · Scope: `infrastructure/`, `handlers/`, `layers/common/`, `website/`. Nothing here is built yet. Goes with [printers-and-print-tracking-plan.md](printers-and-print-tracking-plan.md), which works without it.
+Status: live updates (phase 1) are built, not deployed yet; notifications are not built · Jira: IRB-47 · Date: 2026-12-28 · Scope: `infrastructure/`, `handlers/`, `layers/common/`, `website/`. Goes with [printers-and-print-tracking-plan.md](printers-and-print-tracking-plan.md), which works without it.
 
 ## 1. Summary
 
@@ -29,7 +29,7 @@ The WebSocket is only a doorbell. It says that something changed, and the websit
 5. Only those parts of the page change. Scroll position, search, filters and open panels stay as they are.
 
 ```json
-{ "type": "print.recorded", "workspaceId": "...", "spoolIds": ["7f3a..."], "needsSpool": false, "requestId": "..." }
+{ "type": "print.changed", "workspaceId": "...", "spoolIds": ["7f3a..."], "waitingChanged": false, "requestId": "..." }
 ```
 
 Messages carry IDs, never names or weights. So the API's permission checks stay the only way to read data, and a lost message can't leave a wrong number on screen for good.
@@ -55,14 +55,14 @@ No prompt asks you to refresh. A message appears only when an update clashes wit
 
 ## 3. The WebSocket
 
-**Recommended: AWS AppSync Events**, a managed service that holds the connections and passes messages on.
+**AWS AppSync Events**, a managed service that holds the connections and passes messages on.
 
 | | AppSync Events | API Gateway WebSockets |
 |---|---|---|
 | Who tracks connections | AWS | Us: a table, plus cleaning up dead ones |
 | Sign-in | Takes the Cognito sign-in | We write the check |
 | Known limits | Connection length not confirmed | 2 hours, or 10 minutes without traffic |
-| In the website | A client in the `aws-amplify` version already used | We write reconnecting ourselves |
+| In the website | One small file, `lib/liveChannel.ts` | The same |
 
 - **One private channel per person:** `/users/{userId}`. A small handler on the channel refuses anyone whose Cognito ID isn't the one in the path. AWS documents this pattern.
 - **The server picks who hears about a change,** from the workspace's current members. Someone removed from a workspace stops hearing about it with the next change, with nothing to disconnect.
@@ -73,7 +73,11 @@ No prompt asks you to refresh. A message appears only when an update clashes wit
 
 **What it adds to the stack:** a nested stack (`AWS::AppSync::Api`, `AWS::AppSync::ChannelNamespace`), permission for the workspace function to publish, and a `VITE_*` value for the website. A new nested stack also has to be listed in the pipeline's deploy role and two of the policies in `codepipeline/iam/`, and the boundary policies there are published by hand.
 
-**To check first:** the Amplify events client is marked experimental in its source, so its API may change. How long one connection may last wasn't confirmed either, but reconnecting covers any limit.
+**The website speaks the protocol itself.** `aws-amplify` has a client for it, but it is marked experimental, doesn't try again when the first connection fails, and adds about 17 KB. Ours signs in with the Cognito access token, connects again when the line drops or goes quiet (after 1 second, then longer each time, up to a minute) and catches up once it is back. A local stand-in for AppSync accepted Amplify's client and ours alike.
+
+**Sending is signed by hand.** AWS has no SDK client for publishing, so `live-channel` signs the request with the function's own credentials. A test compares it with AWS's signer.
+
+**To check after the first deploy:** the sign-in and the channel handler against the real service, how long one connection may last (reconnecting covers any limit), and which form of ARN the deploy role needs for AppSync (see `codepipeline/iam/README.md`).
 
 ## 4. Notifications
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
@@ -42,6 +42,22 @@ function ask(question: string) {
 }
 
 describe('ChatWidget', () => {
+  test('reads the spools only once it is open', async () => {
+    let reads = 0;
+    server.use(
+      http.get(`${API}/workspaces/ws-1/spools`, () => {
+        reads += 1;
+        return HttpResponse.json({ spools: mockSpools });
+      }),
+    );
+    renderWithProviders(<ChatWidget />);
+    await delay(50);
+    expect(reads).toBe(0);
+
+    fireEvent.click(badge());
+    await waitFor(() => expect(reads).toBe(1));
+  });
+
   test('opens and closes from its button, and closes from inside', () => {
     openChat();
     expect(badge()).toHaveAccessibleName('Close inventory assistant chat');
