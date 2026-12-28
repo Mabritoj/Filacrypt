@@ -6,14 +6,14 @@ export interface ChatEvent {
   requestContext?: { requestId?: string };
 }
 
-/** The request body the website sends. */
+/** The request body the website sends, once checked (util/input.ts). */
 export interface ChatRequestBody {
-  workspaceId?: string;
-  messages?: ChatMessage[];
+  workspaceId: string;
+  messages: ChatMessage[];
 }
 
 /** One prior turn of the conversation, as the website sends it. */
 export interface ChatMessage {
-  role: string;
-  content: unknown;
+  role: 'user' | 'assistant';
+  content: string;
 }

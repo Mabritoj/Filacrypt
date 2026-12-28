@@ -94,6 +94,12 @@ Resources:
     Type: AWS::Serverless::HttpApi
     Properties:
       Name: filacrypt-api
+      # For the whole API, not per caller: it caps what a flood of requests can
+      # cost. Without it only the account's own limit applies (thousands a
+      # second). Anything over it is a 429 that never reaches a Lambda.
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 100
+        ThrottlingBurstLimit: 200
       AccessLogSettings:
         DestinationArn: !GetAtt HttpApiAccessLogs.Arn
         Format: '{"correlationId":"$context.requestId","requestTime":"$context.requestTime","routeKey":"$context.routeKey","path":"$context.path","status":"$context.status","responseLatency":"$context.responseLatency","integrationLatency":"$context.integrationLatency","integrationStatus":"$context.integrationStatus","integrationError":"$context.integrationErrorMessage","authorizerError":"$context.authorizer.error","protocol":"$context.protocol","sourceIp":"$context.identity.sourceIp"}'
@@ -620,6 +626,7 @@ Resources:
           - event-utils
           - workspace-auth
           - member-service
+          - input-validation
 
   PermissionAuthorizerInvokePermission:
     Type: AWS::Lambda::Permission
@@ -709,6 +716,7 @@ Resources:
           - spool-service
           - workspace-service
           - assistant-service
+          - input-validation
         EntryPoints:
           - index.ts
 

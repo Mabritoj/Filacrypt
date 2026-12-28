@@ -107,6 +107,10 @@ describe('ChatWidget', () => {
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
   });
 
+  test("doesn't take a question longer than the server does", () => {
+    expect(openChat()).toHaveAttribute('maxlength', '2000');
+  });
+
   test('spins its icon only while an answer is coming', async () => {
     server.use(
       http.post(CHAT, async () => {

@@ -30,7 +30,7 @@ flowchart LR
 |---|---|
 | **CloudFront and S3** | Deliver the website's files to your browser |
 | **Cognito** | Signs you in with a code by email. There are no passwords |
-| **API Gateway** | The front door of the API. Everything except the health check needs a sign-in or a connection's key |
+| **API Gateway** | The front door of the API. Everything except the health check needs a sign-in or a connection's key. It turns away requests when too many come at once |
 | **Lambda** | Runs the code, only while there is something to do |
 | **DynamoDB** | Stores everything, in [one table](Database.md) |
 | **AppSync** | Holds a connection to each open page, for [live updates](Live-updates.md) |

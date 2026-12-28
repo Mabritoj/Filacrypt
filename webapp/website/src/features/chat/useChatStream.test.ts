@@ -144,6 +144,31 @@ describe('useChatStream', () => {
     });
   });
 
+  test('sends no more than the last 20 messages, and leaves out an answer that failed', async () => {
+    const sent = () => JSON.parse(vi.mocked(fetch).mock.lastCall![1]!.body as string).messages;
+    const answerWith = (event: object) =>
+      vi.stubGlobal('fetch', mockFetchStreaming([`${JSON.stringify(event)}\n{"type":"done"}\n`]));
+    const { result } = renderHook(() => useChatStream('ws-1'));
+
+    answerWith({ type: 'error', message: 'Something went wrong answering that.' });
+    await act(() => result.current.send('q0'));
+    answerWith({ type: 'text', delta: 'x'.repeat(20_001) });
+    await act(() => result.current.send('q1'));
+    expect(sent()).toEqual([
+      { role: 'user', content: 'q0' },
+      { role: 'user', content: 'q1' },
+    ]);
+
+    for (let i = 2; i <= 12; i += 1) {
+      answerWith({ type: 'text', delta: `a${i}` });
+      await act(() => result.current.send(`q${i}`));
+      // The long answer is cut to what the server takes.
+      if (i === 2) expect(sent()[2].content).toHaveLength(20_000);
+    }
+    expect(sent()).toHaveLength(20);
+    expect(sent().at(-1)).toEqual({ role: 'user', content: 'q12' });
+  });
+
   test.each([
     ['the server refuses', () => Promise.resolve({ ok: false, status: 502 }), /502/],
     ['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch')), /fetch/],
