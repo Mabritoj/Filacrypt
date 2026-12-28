@@ -8,6 +8,7 @@ import { DENY, type AuthorizerResult } from '../types.js';
 export type DenyReason =
   | 'INVALID_TOKEN' //                missing, malformed, expired or wrong-audience token
   | 'MISSING_WORKSPACE' //            no workspaceId path parameter
+  | 'MALFORMED_ID' //                 a workspaceId or userId in the path that can't be one of ours
   | 'UNKNOWN_ROUTE' //                routeKey not in ROUTE_REQUIREMENTS
   | 'NOT_A_MEMBER' //                 caller isn't a member of the workspace
   | 'ROLE_REQUIRED' //                route needs owner/admin (or owner only)

@@ -85,6 +85,9 @@ export const text = (max: number) => z.string().trim().min(1).max(max);
 /** An ID from a request. IDs become part of table keys, so `#`, spaces and the like are refused. */
 export const identifier = () => z.string().min(1).max(100).regex(/^[\w.:-]+$/);
 
+/** Whether `value` could be one of our IDs, for a caller that can't answer with a 400. */
+export const isIdentifier = (value: string): boolean => identifier().safeParse(value).success;
+
 const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
 const isPlausible = (value: string) => value >= '2000' && Date.parse(value) <= Date.now() + YEAR_MS;
 

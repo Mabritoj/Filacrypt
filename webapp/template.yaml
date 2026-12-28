@@ -626,6 +626,7 @@ Resources:
           - event-utils
           - workspace-auth
           - member-service
+          - input-validation
 
   PermissionAuthorizerInvokePermission:
     Type: AWS::Lambda::Permission

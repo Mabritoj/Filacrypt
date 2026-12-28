@@ -2,7 +2,7 @@
  * The authorizer, driven through `handler` against mocked DynamoDB: every
  * route's rule for every kind of caller, and the token / event / error paths.
  */
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { verifyBearerToken, UnauthorizedError } from 'workspace-auth';
@@ -208,6 +208,33 @@ describe('before any membership read', () => {
     expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
   });
 
+  const REMOVE = 'DELETE /workspaces/{workspaceId}/members/{userId}';
+
+  test.each([
+    ['workspaceId', { workspaceId: 'ws-1#x', userId: 'target' }],
+    ['workspaceId', { workspaceId: 'x'.repeat(101), userId: 'target' }],
+    ['userId', { workspaceId: 'ws-1', userId: 'someone else' }],
+    ['userId', { workspaceId: 'ws-1', userId: 'x'.repeat(101) }],
+  ])('a malformed %s is denied, and its log line leaves out what was sent', async (parameter, pathParameters) => {
+    const lines = captureLogs();
+
+    await expect(handler(event(REMOVE, pathParameters))).resolves.toEqual(DENY);
+
+    const denials = lines().filter(({ message }) => message === 'Request denied');
+    expect(denials).toEqual([expect.objectContaining({ reason: 'MALFORMED_ID', parameter, userId: 'caller' })]);
+    expect(JSON.stringify(denials)).not.toContain(pathParameters[parameter as 'userId']);
+    expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
+  });
+
+  test('the IDs in use, which are UUIDs, are not malformed', async () => {
+    const [workspaceId, userId] = [randomUUID(), randomUUID()];
+    const key = (id: string) => ({ Key: { PK: `WORKSPACE#${workspaceId}`, SK: `MEMBER#${id}` } });
+    ddbMock.on(GetCommand, key('caller')).resolves({ Item: { role: 'owner' } });
+    ddbMock.on(GetCommand, key(userId)).resolves({ Item: { role: 'member' } });
+
+    await expect(handler(event(REMOVE, { workspaceId, userId }))).resolves.toEqual(ALLOW('owner'));
+  });
+
   test('an unknown routeKey is denied', async () => {
     await expect(handler(event('GET /nonexistent/{id}', { workspaceId: 'ws-1' }))).resolves.toEqual(DENY);
     expect(ddbMock.commandCalls(GetCommand)).toHaveLength(0);
@@ -291,6 +318,7 @@ describe('a connection', () => {
     ['a route for people', 'PEOPLE_ONLY', () => call('GET /workspaces/{workspaceId}/spools')],
     ['an unknown route', 'UNKNOWN_ROUTE', () => call('GET /nope')],
     ['no workspace', 'MISSING_WORKSPACE', () => call(PRINTS, KEY, {})],
+    ['a malformed workspace', 'MALFORMED_ID', () => call(PRINTS, KEY, { workspaceId: 'ws 1' })],
   ])('is denied for %s (%s), without its key in the log', async (_what, reason, request) => {
     const lines = captureLogs();
 

@@ -282,7 +282,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
-| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. So far printer-service, print-service and connection-service use it; the older services still check by hand (IRB-23). |
+| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. `isIdentifier(value)` is the yes-or-no version for the permission authorizer. So far printer-service, print-service, connection-service and notification-service use it; the older services still check by hand (IRB-23). |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
@@ -304,7 +304,7 @@ One ID per API call, owned by the backend. The website neither creates nor sends
   - The browser can't read these headers without `Access-Control-Expose-Headers`. The API's CORS settings expose `X-Correlation-Id`: live updates carry the ID of the request that caused them, and the website skips those about its own requests.
 - **The authorizer logs every decision.** One line per call, under the same ID as the handler's lines:
   - `Request authorized` (info, with the role);
-  - `Request denied` (warning, with a `reason`): `INVALID_TOKEN`, `MISSING_WORKSPACE`, `UNKNOWN_ROUTE`, `NOT_A_MEMBER`, `ROLE_REQUIRED`, `FILAMENT_PERMISSION_MISSING`, `MISSING_TARGET_USER`, `CANNOT_REMOVE_OWNER`.
+  - `Request denied` (warning, with a `reason`): `INVALID_TOKEN`, `MISSING_WORKSPACE`, `MALFORMED_ID` (a `workspaceId` or `userId` that can't be one of ours, with the `parameter`'s name), `UNKNOWN_ROUTE`, `NOT_A_MEMBER`, `ROLE_REQUIRED`, `FILAMENT_PERMISSION_MISSING`, `MISSING_TARGET_USER`, `CANNOT_REMOVE_OWNER`.
 
   The client still gets a plain 403, and the token is never logged.
 - **API Gateway access logs** (`/aws/apigateway/<stack>-http-api-access`, 30 days): one JSON line per call, with `correlationId` set to the same request ID. They are the only record of calls that never reach a Lambda.
