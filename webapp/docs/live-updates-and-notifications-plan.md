@@ -118,3 +118,34 @@ Settled in review on 2026-12-28:
 1. **The first notifications** are the three above.
 2. **There is no "print finished" notification,** not even as a setting.
 3. **Notifications are on the website only.** No email or phone push.
+
+## 7. Alternative to weigh later: DynamoDB Streams
+
+Not decided and not planned. Today the workspace function saves a change and then sends the message itself. Instead, the table's stream could trigger a second function that only sends messages.
+
+**How it would decide what to send:** by the `type` of the row that changed.
+
+| Row that changed | Message |
+|---|---|
+| `SPOOL` | `spool.changed` with its ID |
+| `PRINTER`, `SLOT` | `printer.changed` with the spools that went in or out |
+| `USAGE_EVENT` | `print.changed` with the spool it belongs to |
+| `NEEDSPOOL` | `print.changed`, waiting list changed |
+| `NOTIFICATION` | `notification.changed`, to that person only |
+| Any other | Nothing. The trigger's filter drops it before the function runs |
+
+It would skip a row where only `updatedAt` differs, look up the workspace's members as today, and merge a batch into as few messages as possible.
+
+| | The function sends it (now) | Streams |
+|---|---|---|
+| Separation | Every orchestrator that changes something calls `announce` | One function does nothing else, and the only one allowed to publish |
+| New code that saves something | Has to remember to announce it | Covered already, unless it adds a new type of row |
+| If sending fails | Logged, and the message is lost | Tried again, for up to 24 hours |
+| Speed | Right after the save | Usually under a second, never guaranteed. Hidden by the 2 seconds the website waits |
+| One print | One message | Several rows, maybe in several batches. The website combines them |
+| Your own changes | Skipped, by request ID | Rows have no request ID: save one on each, or accept one extra fetch |
+| To run | Nothing extra | A function, a stream, a retry limit and a place for failures. Without a limit, one bad batch holds up those behind it |
+
+**Creating notifications would stay where it is.** "Running low" counts only when a print caused it, and the spool's row doesn't say what did. The stream would only announce them.
+
+**Worth switching when** other functions start changing the same data, sending slows requests down, a message must not get lost, or the separation alone is worth another function. Deploy the current version first, so sign-in and channels are proven before the sender is swapped. The website should need little or no change.
