@@ -187,7 +187,8 @@ describe('App', () => {
         HttpResponse.json({ spools: [{ ...mockSpools[1], materialName: 'Their Spool' }] }),
       ),
     );
-    fireEvent.click(screen.getAllByRole('link', { name: /sign in|log in/i })[0]);
+    // The address changes just before the page does.
+    fireEvent.click((await screen.findAllByRole('link', { name: /sign in|log in/i }))[0]);
     fireEvent.change(await screen.findByLabelText('Email'), {
       target: { value: 'two@example.com' },
     });
