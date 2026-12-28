@@ -34,6 +34,12 @@
   border-color: var(--color-border);
 }
 
+.empty {
+  background: none;
+  border-color: var(--color-border-strong);
+  border-style: dashed;
+}
+
 .accent {
   background: var(--color-accent-tint-bg);
   border-color: var(--color-accent-tint-border);
@@ -62,6 +68,10 @@
   color: inherit;
 }
 
-.interactive:hover {
+button.card:disabled {
+  cursor: not-allowed;
+}
+
+.interactive:hover:not(:disabled) {
   border-color: var(--color-border-strong);
 }

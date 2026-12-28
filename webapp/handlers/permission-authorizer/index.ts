@@ -2,6 +2,8 @@ import { correlationIdFor } from 'event-utils';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { verifyBearerToken, UnauthorizedError } from 'workspace-auth';
 import { handleAuthorize } from './orchestrators/handleAuthorize.js';
+import { handleAuthorizeConnection } from './orchestrators/handleAuthorizeConnection.js';
+import { isConnectionKey } from './util/connectionKey.js';
 import { deny } from './util/decision.js';
 import { logger } from './util/logger.js';
 import type { AuthorizerEvent, AuthorizerResult } from './types.js';
@@ -24,11 +26,17 @@ export const handler = (event: AuthorizerEvent): Promise<AuthorizerResult> => {
 
 async function authorize(event: AuthorizerEvent, correlationId: string): Promise<AuthorizerResult> {
   const workspaceId = event.pathParameters?.workspaceId;
+  const authorization = event.headers?.authorization ?? event.headers?.Authorization;
 
   try {
+    if (isConnectionKey(authorization)) {
+      if (!workspaceId) return deny({ routeKey: event.routeKey }, 'MISSING_WORKSPACE');
+      return await handleAuthorizeConnection(authorization, workspaceId, event.routeKey, event.pathParameters?.connectionId);
+    }
+
     let userId: string;
     try {
-      userId = await verifyBearerToken(event.headers?.authorization ?? event.headers?.Authorization);
+      userId = await verifyBearerToken(authorization);
     } catch (err) {
       // The verifier's message only (e.g. "Invalid token"), never the token.
       if (err instanceof UnauthorizedError) return deny({ routeKey: event.routeKey, workspaceId }, 'INVALID_TOKEN', { detail: err.message });

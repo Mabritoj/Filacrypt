@@ -41,6 +41,19 @@ export function formatDay(iso: string, now: Date = new Date()): string {
   });
 }
 
+/** The same with the time, for something recent: "Today, 5:02 PM". */
+export function formatDayTime(iso: string, now?: Date): string {
+  const time = new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return `${formatDay(iso, now)}, ${time}`;
+}
+
+/** How long something took: "24m", "3h 05m". It never breaks over two lines. */
+export function formatDuration(minutes: number): string {
+  const whole = Math.round(minutes);
+  if (whole < 60) return `${whole}m`;
+  return `${Math.floor(whole / 60)}h\u00a0${String(whole % 60).padStart(2, '0')}m`;
+}
+
 /** Minutes as hours: "4 h", "1.5 h". */
 export function formatHours(minutes: number): string {
   return `${Math.round((minutes / 60) * 10) / 10} h`;

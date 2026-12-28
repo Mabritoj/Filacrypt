@@ -3,7 +3,7 @@
 Backend API reference. For the formal machine-readable version (schemas, exact types, importable into Postman/Insomnia/codegen), see [`openapi.yaml`](../openapi.yaml).
 
 - **Base URL:** `https://api.filacrypt.com`
-- **Auth:** every route except `/health` requires `Authorization: Bearer <Cognito ID token>`
+- **Auth:** every route except `/health` requires `Authorization: Bearer <Cognito ID token>`. Five also accept a [connection's key](#connections)
 - **Content type:** `application/json` throughout
 - **Assistant:** the chat streams its answers from its own address, `https://filacrypt.com/chat`; see [Chat](#post-chat)
 
@@ -12,6 +12,26 @@ Backend API reference. For the formal machine-readable version (schemas, exact t
 There's no username/password on this API — sign-in is passwordless, via Cognito's native email-OTP `USER_AUTH` flow: the frontend calls `signIn()` with the user's email (AWS Amplify), Cognito emails an 8-digit code, and `confirmSignIn()` submits it. The resulting **ID token** (not the access token) is what gets sent as the bearer token; API Gateway's JWT authorizer validates it against the Cognito user pool before a request ever reaches a Lambda, and the token's `sub` claim identifies the caller to every handler — this validation is identical regardless of how the token was issued.
 
 A request without a token never reaches application code: API Gateway returns `401` itself. So does an invalid or expired token on `/me` and `/user/setup`. On `/workspaces/...` routes, where our own authorizer checks the token, an invalid or expired one is a `403`.
+
+### Connections
+
+A service that acts for a workspace without a person, such as a Prusa Connect plugin, can't sign in with an email code. An owner or admin adds a connection for it (`POST .../connections`) and gives it the key from the answer, which it sends as `Authorization: Bearer filacrypt_...`. A key is good for its own workspace, until the connection is deleted, on these routes only:
+
+- `PUT .../connections/{connectionId}/printers`: say which printers it sees
+- `GET .../printers`
+- `PUT` and `DELETE .../printers/{printerId}/slots/{slot}`
+- `POST .../prints`
+
+The website doesn't show the bare key but a **connection code** to paste: base64url of `{ "api": "https://api.filacrypt.com", "workspaceId": "...", "key": "filacrypt_..." }`.
+
+**A connection uses its own IDs for printers**, in the `printerId` of a print and in the path of a slot. People match each printer it reported to a Filacrypt printer once, or leave it out:
+
+| The printer is | A print | A slot |
+| --- | --- | --- |
+| never reported | `404`: report it, then try again | `404` |
+| `waiting` for someone to match it | recorded; slots without a known tag need a spool | nothing happens |
+| `matched` | recorded on that printer | changed on that printer |
+| `left_out`, or its Filacrypt printer was removed | `200` with `"print": null`: ignored, don't send it again | nothing happens |
 
 ## Response conventions
 
@@ -23,7 +43,7 @@ A request without a token never reaches application code: API Gateway returns `4
 { "error": { "code": "NOT_FOUND", "message": "Workspace not found" } }
 ```
 
-`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`.
+`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. On the printer, print and connection routes, `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, not just the first.
 
 A `401` or `403` is the exception: API Gateway sends those itself, as `{ "message": "Unauthorized" }` or `{ "message": "Forbidden" }`.
 
@@ -45,6 +65,15 @@ A member has one of three roles. `owner` and `admin` may do everything with fila
 | `POST .../spools` | owner, admin, or filament `create` |
 | `PATCH .../spools/{spoolId}` | owner, admin, or filament `update` |
 | `DELETE .../spools/{spoolId}` | owner, admin, or filament `delete` |
+| `GET .../printers` | owner, admin, filament `read`, or a connection |
+| `GET .../printers/{printerId}/slots/{slot}` | owner, admin, or filament `read` |
+| `PUT`, `DELETE .../printers/{printerId}/slots/{slot}` | owner, admin, filament `update`, or a connection |
+| `GET .../prints/needs-spool` | owner, admin, or filament `read` |
+| `POST .../prints` | owner, admin, filament `update`, or a connection |
+| `PUT .../prints/{printId}/slots/{slot}/spool` | owner, admin, or filament `update` |
+| `POST .../printers`, `PATCH`, `DELETE .../printers/{printerId}` | owner, admin |
+| `GET`, `POST .../connections`, `PATCH`, `DELETE .../connections/{connectionId}` | owner, admin |
+| `PUT .../connections/{connectionId}/printers` | that connection only |
 | `GET .../members` | any member |
 | `POST .../members`, `PATCH .../members/{userId}/permissions` | owner, admin |
 | `PATCH .../members/{userId}/role` | owner |
@@ -91,7 +120,7 @@ This is a **hard delete**: the Cognito user is removed too (`AdminDeleteUserComm
 
 Cascade behavior per workspace the user belongs to:
 
-- **Sole member** → the entire workspace is deleted: metadata, spools, and every spool's usage events.
+- **Sole member** → the entire workspace is deleted: metadata, spools, every spool's usage events, and what its members were notified of.
 - **Member, not owner** → only the user's own membership row is removed; the workspace and its data are untouched.
 - **Owner, with other members** → the caller decides, in the request body: hand the workspace to another member, or delete it for everyone.
 
@@ -118,6 +147,56 @@ Deletion runs as a sequence of batched, idempotent deletes rather than one trans
 List the workspaces the caller owns that have other members, which `DELETE /me` needs a decision for. Each comes with those members, to choose a new owner from.
 
 - **200** → `{ "workspaces": [{ "workspaceId": "...", "name": "...", "members": [{ "userId": "...", "name": "...", "role": "member" }] }] }` (an empty array if there are none)
+
+### `GET /me/notifications`
+
+The caller's notifications, newest first, at most 100. `?workspaceId=...` gives only those about that workspace. They are removed after 90 days, or when the caller leaves the workspace.
+
+- **200** → `{ "notifications": [...], "unreadCount": 1 }`
+
+```json
+{
+  "id": "2026-12-28T12:31:04.512Z-6f0c2b7de1a94c38", "kind": "check_print", "workspaceId": "...", "createdAt": "2026-12-28T12:31:04.512Z",
+  "printId": "mk39-1766923331", "printName": "Benchy.gcode", "printerName": "MK3.9",
+  "spoolId": "c41a...", "spoolName": "Galaxy Black", "reasons": ["other_material"], "read": false, "done": false
+}
+```
+
+| `kind` | When | Who gets it | Its own fields |
+| --- | --- | --- | --- |
+| `needs_spool` | A print is recorded and part of it has no spool | Members who can update filament | `printId`, `printName`, `printerName` |
+| `low_stock` | A print, or choosing a spool for one, takes a spool below the workspace's `lowStockThresholdG` | Members who can read filament | `spoolId`, `spoolName`, `remainingWeightG` |
+| `check_print` | A new print has the flag `spool_changed`, `other_material` or `restarted` | Members who can update filament | Those of both; `reasons` lists the flags, and the spool is the first one that has one |
+
+Names and weights are as they were at the time. `done` means it needs nobody any more: for `needs_spool`, once all of the print has a spool. What is done counts as read.
+
+### `PATCH /me/notifications`
+
+Mark some of the caller's own notifications as read, up to 100 at a time. An ID that isn't in the caller's list is skipped.
+
+```json
+{ "readIds": ["2026-12-28T12:31:04.512Z-6f0c2b7de1a94c38"] }
+```
+
+- **204** → done, no body
+- **400** → `readIds` is missing, empty or too long
+
+### `GET /me/notification-settings`
+
+Which kinds of notification the caller gets. All are on until they are turned off.
+
+- **200** → `{ "settings": { "needs_spool": true, "low_stock": true, "check_print": true } }`
+
+### `PATCH /me/notification-settings`
+
+Turn kinds on or off for the caller; send only those that change. It counts for notifications from then on.
+
+```json
+{ "low_stock": false }
+```
+
+- **200** → `{ "settings": {...} }`, all of them
+- **400** → a kind that doesn't exist, or a value other than `true` or `false`
 
 ### `POST /user/setup`
 
@@ -170,7 +249,7 @@ List every spool in the workspace.
 
 Add a spool. Required fields: `brand`, `materialType`, `materialName`, `status` (non-empty strings), `netWeightG`, `remainingWeightG`, `filamentDiameterMm` (numbers), `tags` (an array of strings). `status` is one of `in_use`, `stored`, `empty` or `archived`. Every other `Spool` field (see [`openapi.yaml`](../openapi.yaml) for the full ~40-field list — print temperatures, drying profile, OpenPrintTag identifiers, NFC tag status, purchase info, etc.) is optional.
 
-`id`, `workspaceId`, `addedBy`, `createdAt` and `updatedAt` are **always set by the server**. A value sent for one of them is discarded, like any other field that isn't part of a spool.
+`id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt`, `weighedAt`, `loadedInPrinterId` and `loadedInSlot` are **always set by the server**. A value sent for one of them is discarded, like any other field that isn't part of a spool.
 
 The starting weight opens the spool's history (see `GET .../usage`). If only that second write fails, the spool is still created and the miss is logged.
 
@@ -190,11 +269,15 @@ Get one spool.
 
 Update a spool. Partial — send only the fields you want to change.
 
-Every `Spool` field is updatable **except**: `id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt` (server-controlled), and the nested `tag` object (NFC tag hardware state, only set when the spool is created). Sending one of those, or a field that isn't part of a spool, is a `400`.
+Every `Spool` field is updatable **except**: `id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt`, `weighedAt` (server-controlled), `loadedInPrinterId` and `loadedInSlot` (set by loading and unloading a printer's slot), and the nested `tag` object (NFC tag hardware state, only set when the spool is created). Sending one of those, or a field that isn't part of a spool, is a `400`.
 
 Each present field is checked as on create: the right type, a known `status`, and only strings in `tags` and `certifications`.
 
 Send `null` to clear an optional field. Required ones (`brand`, `materialType`, `materialName`, `status`, `tags`, `netWeightG`, `remainingWeightG`, `filamentDiameterMm`) can change but not be cleared, so `null` there is a `400`.
+
+`expectedRemainingWeightG` is optional and isn't stored: what the caller believes the spool weighs now. If a print was recorded meanwhile, nothing changes and the answer is a `409`.
+
+Setting `remainingWeightG` counts as weighing the spool and sets `weighedAt`. A print that ended before then is added to its history but no longer subtracted.
 
 When `remainingWeightG` changes, the new weight is also added to the spool's history (see `GET .../usage`). If only that second write fails, the update still succeeds and the miss is logged.
 
@@ -202,24 +285,255 @@ When `remainingWeightG` changes, the new weight is also added to the spool's his
 - **400** → a field is unknown, or has a value it can't hold; `error.message` names which one
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
+- **409** `WEIGHT_CHANGED` → the spool no longer weighs `expectedRemainingWeightG`
 
 ### `DELETE /workspaces/{workspaceId}/spools/{spoolId}`
 
-Delete a spool and its weight history. Immediate and permanent, with no undo.
+Delete a spool and its usage history. Immediate and permanent, with no undo. A spool that is in a printer is unloaded first.
 
 - **204** → deleted, no body
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
+- **409** `SLOT_CHANGED` → the spool was loaded into a printer at the same moment; try again
 
 ### `GET /workspaces/{workspaceId}/spools/{spoolId}/usage`
 
-List a spool's weight history, oldest first: one event when it was added, then one per change to its weight. The API writes these itself when a spool is created or updated; spools from before that existed start with their next change.
+List a spool's usage history, oldest first: one event when it was added, one per print that used it, and one per weight set by hand. The API writes these itself; spools from before that existed start with their next change.
 
 - **200** → `{ "usageEvents": [...] }` (empty array, not a 404, if the spool has no logged usage yet)
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
 
+An event with a `printId` came from a print and also has `printJobName`, `outcome`, `slot`, `printerId`, `printerName`, `slotWord` (unless the printer has one slot), `durationMin` when the start is known, and `flags` when there is something to check (see `POST .../prints`), with `reportedMaterial` for `other_material`. `connectionName` says which connection reported it. Its `occurredAt` is when the print ended.
+
+`remainingWeightG` and `usedWeightG` are worked out from the whole history on every read, so a print that is reported late, or moved to another spool, corrects the events after it.
+
 **Why this endpoint checks the spool's workspace membership explicitly, not just the caller's:** usage events are stored keyed by spool ID alone, not nested under a workspace the way spools themselves are. Without an explicit "does this spool actually belong to `{workspaceId}`" check before querying, a member of workspace A could read workspace B's usage history just by guessing or observing a spool ID that belongs to B. This endpoint always does that check first — a spool that doesn't belong to the given workspace 404s before any usage data is ever queried.
+
+### `GET /workspaces/{workspaceId}/printers`
+
+List the workspace's printers, oldest first, each with what is loaded in it.
+
+- **200** → `{ "printers": [...] }`:
+
+```json
+{
+  "id": "8f1c...", "workspaceId": "5b7e...", "name": "MK3.9", "slotCount": 5, "slotWord": "slot",
+  "slots": [{ "slot": 2, "spoolId": "c41a...", "loadedAt": "2026-12-28T10:00:00.000Z", "loadedBy": "..." }],
+  "createdAt": "...", "updatedAt": "..."
+}
+```
+
+`slots` has only the slots with a spool in them. Slots are numbered from 1.
+
+- **403** → see [Authorization model](#authorization-model)
+
+### `POST /workspaces/{workspaceId}/printers`
+
+Add a printer. All three fields are required, and any other is a `400`:
+
+| Field | Rule |
+| --- | --- |
+| `name` | text, 1 to 80 characters without the outer spaces |
+| `slotCount` | whole number, 1 to 16: how many spools it holds at once |
+| `slotWord` | `slot` or `tool`: what this printer calls them |
+
+- **201** → `{ "printer": {...} }`
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+
+### `PATCH /workspaces/{workspaceId}/printers/{printerId}`
+
+Update a printer. Partial: send only the fields you want to change, with the same rules as above.
+
+- **200** → `{ "printer": {...} }`
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no printer with this ID in this workspace
+- **409** `SLOTS_IN_USE` → a lower `slotCount` would remove a slot that has a spool in it; `error.message` says which to unload. `SLOT_CHANGED` → a slot was changed at the same moment; try again
+
+### `DELETE /workspaces/{workspaceId}/printers/{printerId}`
+
+Remove a printer, for good: adding it again makes a new one. Its spools are unloaded, as below, and keep their weight and history.
+
+- **204** → removed, no body
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no printer with this ID in this workspace
+- **409** `SLOT_CHANGED` → a slot was changed at the same moment; try again
+
+### `GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}`
+
+What is in a slot, and what was in it before.
+
+- **200** → `{ "slot": { "loaded": {...} | null, "recentSpoolIds": ["..."] } }`. `recentSpoolIds` has up to 10 earlier spools, most recent first. Some may have been deleted since.
+- **400** → `slot` isn't a whole number from 1 to 16
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such printer, or it doesn't have this slot
+
+### `PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}`
+
+Load a spool into a slot.
+
+```json
+{ "spoolId": "c41a...", "expectedSpoolId": null }
+```
+
+The spool becomes `in_use`, leaves the slot it was in, if any, and the spool that was in this slot is unloaded. All of it happens or none of it. Loading the spool that is already there changes nothing.
+
+`expectedSpoolId` is optional: what the caller believes is in the slot, `null` for nothing. If it's something else by now, nothing changes and the answer is a `409`.
+
+**By tag:** `{ "tagInstanceUuid": "..." }` instead loads the one spool with that `instanceUuid`. If none has it, or several do, the slot is emptied (`"loaded": null`), so its next print asks for a spool. Sending the same tag again never takes out a spool someone put there since.
+
+- **200** → `{ "loaded": { "slot": 2, "spoolId": "c41a...", "loadedAt": "...", "loadedBy": "..." } }`
+- **400** → a bad slot number, or `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such printer or spool, or the printer doesn't have this slot
+- **409** `SLOT_CHANGED` → the slot holds something else, or was changed at the same moment
+
+### `DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}`
+
+Unload a slot. The spool becomes `stored`, or `empty` with nothing left, and keeps its `storageLocation`. A status someone gave it while it was loaded (such as `archived`) stays. A slot that is already empty is fine.
+
+`?expectedSpoolId=...` is optional: unload only if the slot still holds that spool.
+
+- **204** → unloaded, no body
+- **400**, **403**, **404**, **409** → as for `PUT`
+
+### `POST /workspaces/{workspaceId}/prints`
+
+Record what a print used, and take it off its spools.
+
+```json
+{
+  "printId": "mk39-1766923331", "printerId": "8f1c...", "name": "Benchy.gcode", "outcome": "finished",
+  "startedAt": "2026-12-28T10:00:00Z", "endedAt": "2026-12-28T12:30:00Z",
+  "used": [{ "slot": 2, "grams": 42 }, { "slot": 3, "lengthMm": 1200, "materialType": "PETG" }]
+}
+```
+
+- `printId` is the caller's own ID for the print. Sending the same one again changes nothing and answers with the print as it is, so it's always safe to retry.
+- `outcome` is `finished`, `failed`, `cancelled` or `unknown`. `used` is what was really used, also for a print that didn't finish.
+- Each slot has `grams` or `lengthMm`, not both. A length is weighed with the spool's own diameter and density, or the usual density of its material. Slots that used nothing are ignored.
+- Optional: `startedAt`; `restarted: true` when the printer restarted and may have lost count; and per slot `materialType` (what the printer says is in it), `spoolId` and `tagInstanceUuid`.
+
+**Which spool:** `spoolId` if given; else the one spool whose `instanceUuid` is `tagInstanceUuid`; else the spool that was in the slot when the print started, or the first one loaded before it ended if the slot was empty. Without any of these, or if that spool was deleted, the slot waits in `GET .../prints/needs-spool`.
+
+- **201** → recorded. **200** → it already was. Both: `{ "print": {...} }`. A connection's print from a printer that was left out is a **200** with `"print": null`
+
+```json
+{
+  "id": "mk39-1766923331", "workspaceId": "...", "printerId": "8f1c...", "printerName": "MK3.9", "slotWord": "slot",
+  "name": "Benchy.gcode", "outcome": "finished", "startedAt": "...", "endedAt": "...", "recordedBy": "...", "recordedAt": "...",
+  "parts": [{ "slot": 2, "charges": [{ "spoolId": "c41a...", "usedWeightG": 42, "subtractedWeightG": 42, "flags": [] }] }]
+}
+```
+
+`connectionName` is there when a connection reported it, whose ID is then in `recordedBy` as `connection:...`. A charge without a spool yet has `spoolId: null`. `flags` say what to know or check:
+
+| Flag | Meaning |
+| --- | --- |
+| `already_weighed` | The spool was weighed after the print ended, so nothing was subtracted |
+| `weighed_during_print` | It was weighed while the print ran, so part of the print may count twice |
+| `spool_changed` | The slot had another spool too during the print; the first one was charged |
+| `other_material` | The printer reported another material than the spool's |
+| `ran_out` | The print used more than the spool had left; it now has 0 g |
+| `restarted` | The printer restarted, so some of what it used may be missing |
+
+- **400** → a field is missing, unknown or has a value it can't hold; `error.fields` lists them all
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such printer, or no spool with a given `spoolId`
+
+### `GET /workspaces/{workspaceId}/prints/needs-spool`
+
+List the parts of prints that nobody knows the spool of, latest first.
+
+- **200** → `{ "waiting": [{ "printId", "slot", "printerId", "printerName", "slotWord", "name", "outcome", "usedWeightG", "materialType", "endedAt" }] }`. `slotWord` and `materialType` may be absent. For a length, `usedWeightG` is an estimate until the spool is known.
+- **403** → see [Authorization model](#authorization-model)
+
+### `PUT /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool`
+
+Say which spool a slot's filament came from.
+
+```json
+{ "spoolId": "c41a...", "fromSpoolId": "9d02...", "keepWeightG": 30 }
+```
+
+Without `fromSpoolId` it's for a slot that needs a spool. With it, the filament moves from that spool: it gets its grams back and the other one loses them, or neither happens. A spool that was weighed since the print keeps its weight. `keepWeightG` leaves that many grams where they were, for a spool that was changed halfway. Asking twice changes nothing the second time.
+
+- **200** → `{ "print": {...} }`, as for `POST .../prints`
+- **400** → a field is missing, unknown or has a value it can't hold, or both spools are the same
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such print, slot in it, or spool
+- **409** `PRINT_CHANGED` → someone else chose or moved it first
+
+### `GET /workspaces/{workspaceId}/connections`
+
+List the workspace's connections, oldest first. Never their keys.
+
+- **200** →
+
+```json
+{
+  "connections": [{
+    "id": "3f1c...", "workspaceId": "...", "name": "Prusa Connect", "createdBy": "...", "createdAt": "...", "lastUsedAt": "...",
+    "printers": [
+      { "id": "a81f...", "name": "MK3.9", "slotCount": 5, "slotWord": "slot", "status": "matched", "printerId": "8f1c..." },
+      { "id": "b02c...", "name": "CORE One", "slotCount": 1, "slotWord": "slot", "status": "waiting" }
+    ]
+  }]
+}
+```
+
+`printers` are the ones it reported last. `id` is the connection's own ID, `printerId` the Filacrypt printer it is matched to.
+
+- **403** → see [Authorization model](#authorization-model)
+
+### `POST /workspaces/{workspaceId}/connections`
+
+Add a connection.
+
+```json
+{ "name": "Prusa Connect" }
+```
+
+- **201** → `{ "connection": {...}, "key": "filacrypt_..." }`. This is the only time the key is shown: only a hash of it is stored.
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+
+### `PATCH /workspaces/{workspaceId}/connections/{connectionId}`
+
+Rename a connection, or say which printers its printers are. `null` leaves one out. Printers that aren't mentioned stay as they are.
+
+```json
+{ "printers": [{ "id": "b02c...", "printerId": "77d0..." }, { "id": "c9e1...", "printerId": null }] }
+```
+
+Leaving a printer out also clears its prints from before it was matched that still need a spool.
+
+- **200** → `{ "connection": {...} }`
+- **400** → `error.fields` lists every wrong field, or two of its printers are matched to the same one
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such connection or printer, or the connection never reported a printer with this `id`
+
+### `DELETE /workspaces/{workspaceId}/connections/{connectionId}`
+
+Disconnect. The key stops working on the next request. Prints it reported stay.
+
+- **204** → disconnected, no body
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such connection
+
+### `PUT /workspaces/{workspaceId}/connections/{connectionId}/printers`
+
+Say which printers a connection sees now. Only that connection may, with its key. The list replaces the one from before; matches are kept, also for a printer that is left out of one report.
+
+```json
+{ "printers": [{ "id": "a81f...", "name": "MK3.9", "slotCount": 5, "slotWord": "slot" }] }
+```
+
+- **200** → `{ "printers": [...] }`, each with its `status`, as in `GET .../connections`
+- **400** → `error.fields` lists every wrong field; at most 50 printers
+- **403** → see [Authorization model](#authorization-model)
 
 ### `GET /workspaces/{workspaceId}/members`
 
@@ -301,8 +615,7 @@ The answer is always a `200` with one JSON object per line (`application/x-ndjso
 
 ## What's not here yet
 
-- **No print-job logging.** The weight history records how a spool's weight changed and when, not which print used it. `UsageEvent` has fields for a job name, duration and printer, but nothing writes them yet.
-- **No `Printer` resource.** `Spool.loadedInPrinterId` and `Workspace.defaultPrinterId` are plain string fields with no corresponding CRUD API or referential validation.
+- **No use for `Workspace.defaultPrinterId`.** It is a plain string that nothing reads, and nothing checks that the printer exists.
 - **No multi-workspace switching UI.** Someone added to another workspace belongs to more than one, and the API supports that (`workspaceIds: string[]`, explicit `{workspaceId}` in every URL), but the website only ever shows the first.
 - **No server-side pagination on `GET /workspaces/{workspaceId}/spools`.** The endpoint returns every spool in the workspace, and the frontend paginates, searches, and filters client-side. The underlying DynamoDB query pages correctly (no silent truncation), so this is a payload concern rather than a correctness one — the whole workspace crosses the wire on every inventory load. It becomes a real problem somewhere in the low thousands of spools, at which point the fix is cursor pagination (`?limit=&cursor=`, opaque cursor, `hasMore`) *plus* moving search, filtering, and the stat-tile aggregates server-side, since all three currently depend on the client holding the full list.
 

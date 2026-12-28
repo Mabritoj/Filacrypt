@@ -4,6 +4,9 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { MATCH_STATUSES } from 'connection-service';
+import { CHECK_REASONS, NOTIFICATION_KINDS } from 'notification-service';
+import { PRINT_FLAGS, PRINT_OUTCOMES } from 'print-service';
 import { SPOOL_STATUSES, SpoolService } from 'spool-service';
 import { UserService } from 'user-service';
 import { MATERIAL_TAGS, MATERIAL_TYPES } from '../chat/util/vocabularies.js';
@@ -35,6 +38,17 @@ describe('what the assistant can filter by', () => {
   });
 });
 
+it.each([
+  ['PrintOutcome', 'print', PRINT_OUTCOMES],
+  ['PrintFlag', 'print', PRINT_FLAGS],
+  ['MatchStatus', 'connection', MATCH_STATUSES],
+  ['NotificationKind', 'notification', NOTIFICATION_KINDS],
+  ['CheckReason', 'notification', CHECK_REASONS],
+])('%s has the same values on both sides', (name, file, backend) => {
+  const union = new RegExp(`export type ${name} =(.*?);`, 's').exec(website(`api/types/${file}.ts`))![1];
+  expect(strings(union).sort()).toEqual([...backend].sort());
+});
+
 it('the assistant stream has the same events on both sides', () => {
   const union = (source: string) => /export type ChatEvent =(.*?);\n\n/s.exec(source)![1].replace(/\s+/g, ' ');
   expect(union(website('features/chat/useChatStream.ts'))).toBe(
@@ -42,9 +56,15 @@ it('the assistant stream has the same events on both sides', () => {
   );
 });
 
+it('live updates say the same on both sides', () => {
+  const union = (source: string) => /export type Change =(.*?);\n\n/s.exec(source)![1];
+  const backend = fs.readFileSync(path.join(WEBAPP, 'layers', 'common', 'src', 'domain', 'live-update-service', 'index.ts'), 'utf8');
+  expect(union(website('api/types/liveUpdate.ts'))).toBe(union(backend));
+});
+
 describe("the website's spool", () => {
   const service = new SpoolService({ table: {} as never });
-  const SERVER_OWNED = ['id', 'workspaceId', 'addedBy', 'createdAt', 'updatedAt'];
+  const SERVER_OWNED = ['id', 'workspaceId', 'addedBy', 'createdAt', 'updatedAt', 'loadedInPrinterId', 'loadedInSlot'];
   const fields = fieldsOf(spoolTypes, 'Spool').filter(({ field }) => !SERVER_OWNED.includes(field));
   const example = (type: string): unknown => {
     if (type === 'number') return 1;

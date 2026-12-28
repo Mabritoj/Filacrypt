@@ -6,6 +6,7 @@ import { renderWithProviders } from '../../test/helpers';
 import { InventoryHome } from './InventoryHome';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
+import { mockPrinters } from '../../api/mock/printers';
 import { mockSpools } from '../../api/mock/spools';
 import type { Spool } from '../../api/types';
 
@@ -71,7 +72,19 @@ describe('InventoryHome', () => {
       http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools`, () =>
         HttpResponse.json({ spools: mockSpools }),
       ),
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/printers`, () =>
+        HttpResponse.json({ printers: mockPrinters }),
+      ),
     );
+  });
+
+  it('labels the spools that are in a printer', async () => {
+    renderWithProviders(<InventoryHome />);
+
+    expect(await screen.findByRole('link', { name: /in MK3.9$/ })).toHaveTextContent(
+      'Galaxy Black',
+    );
+    expect(screen.getAllByText('MK3.9')).toHaveLength(1);
   });
 
   it('renders the loaded inventory with a summary and all mock spools', async () => {

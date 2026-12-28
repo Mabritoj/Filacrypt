@@ -54,7 +54,12 @@ export interface Table {
   delete(params: WithoutTable<DeleteCommandInput>): Promise<void>;
   /** Runs the query to exhaustion: every page, never a silently truncated first 1MB. */
   query(params: WithoutTable<QueryCommandInput>): Promise<Item[]>;
-  /** All-or-nothing write of up to 100 operations. */
+  /** At most the first `Limit` items of the query, for reading the newest few of many. Don't filter: it counts before. */
+  queryFirst(params: WithoutTable<QueryCommandInput> & { Limit: number }): Promise<Item[]>;
+  /**
+   * All-or-nothing write of up to 100 operations. Cancelled only because
+   * another write was under way on one of the items, it is tried again.
+   */
   transactWrite(operations: TransactOperation[]): Promise<void>;
   /**
    * Deletes every key, 25 per BatchWriteItem call, retrying the items DynamoDB
@@ -83,6 +88,7 @@ export interface BatchGetOptions {
 const BATCH_WRITE_LIMIT = 25;
 const BATCH_GET_LIMIT = 100;
 const MAX_UNPROCESSED_RETRIES = 5;
+const MAX_CONFLICT_ATTEMPTS = 4;
 const RETRY_BASE_DELAY_MS = 50;
 
 /**
@@ -138,13 +144,27 @@ function createTable(tableName: string): Table {
     query(params) {
       return queryAll({ ...params, TableName: tableName });
     },
+    async queryFirst(params) {
+      const result = await getClient().send(new QueryCommand({ ...params, TableName: tableName }));
+      return result.Items ?? [];
+    },
     async transactWrite(operations) {
       const TransactItems = operations.map((operation) =>
         Object.fromEntries(
           Object.entries(operation).map(([kind, params]) => [kind, { ...params, TableName: tableName }]),
         ),
       ) as TransactItem[];
-      await getClient().send(new TransactWriteCommand({ TransactItems }));
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await getClient().send(new TransactWriteCommand({ TransactItems }));
+          return;
+        } catch (err) {
+          const reasons = transactionCancellationCodes(err).filter((code) => code && code !== 'None');
+          const onlyConflicts = reasons.length > 0 && reasons.every((code) => code === 'TransactionConflict');
+          if (!onlyConflicts || attempt >= MAX_CONFLICT_ATTEMPTS) throw err;
+          await sleep(retryDelayMs(attempt));
+        }
+      }
     },
     async batchGet(keys, options = {}) {
       const unique = [...new Map(keys.map((key) => [JSON.stringify([key.PK, key.SK]), { PK: key.PK, SK: key.SK }])).values()];
@@ -199,6 +219,7 @@ function traceTable(table: Table): Table {
     update: trace('update'),
     delete: trace('delete'),
     query: trace('query'),
+    queryFirst: trace('queryFirst'),
     transactWrite: trace('transactWrite'),
     batchGet: trace('batchGet'),
     batchDelete: trace('batchDelete'),
@@ -220,6 +241,14 @@ export function getMainTable(): Table {
 export function transactionCancellationCodes(err: unknown): (string | undefined)[] {
   const reasons = (err as { CancellationReasons?: { Code?: string }[] } | null)?.CancellationReasons;
   return reasons?.map((reason) => reason.Code) ?? [];
+}
+
+/**
+ * True when a transaction was cancelled because what it was based on has
+ * changed: a condition no longer held, or another write got to an item first.
+ */
+export function isTransactionOutdated(err: unknown): boolean {
+  return transactionCancellationCodes(err).some((code) => code === 'ConditionalCheckFailed' || code === 'TransactionConflict');
 }
 
 /** True when a write's `ConditionExpression` rejected it. */

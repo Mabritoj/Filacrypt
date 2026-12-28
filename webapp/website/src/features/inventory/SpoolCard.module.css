@@ -61,3 +61,14 @@
   margin-left: auto;
   white-space: nowrap;
 }
+
+/* A printer can have a longer name than the card has room for. */
+.printer {
+  max-width: 100%;
+  margin-top: 4px;
+}
+
+.printerName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

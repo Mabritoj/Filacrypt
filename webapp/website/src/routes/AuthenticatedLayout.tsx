@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
+import { LiveUpdates } from '../components/LiveUpdates';
+import { NotificationAnnouncer } from '../components/NotificationAnnouncer';
 import { RequireProfile } from '../components/RequireProfile';
 import { ChatWidget } from '../features/chat/ChatWidget';
 import { preloadInventoryPages } from './pages';
@@ -17,6 +19,8 @@ export function AuthenticatedLayout() {
 
   return (
     <RequireProfile>
+      <LiveUpdates />
+      <NotificationAnnouncer />
       <Outlet />
       <ChatWidget />
     </RequireProfile>

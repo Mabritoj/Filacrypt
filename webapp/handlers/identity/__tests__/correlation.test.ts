@@ -73,7 +73,7 @@ test("the authorizer and the workspace handler log one request under API Gateway
   expect(expectAllTagged('req-shared')).toEqual(['data-layer', 'member-service', 'permission-authorizer', 'workspace-handler', 'workspace-service']);
 });
 
-test('deleting a spool: the orchestrator and both services it calls log under the request ID', async () => {
+test('deleting a spool: the orchestrator and every service it calls log under the request ID', async () => {
   ddbMock.on(DeleteCommand).resolves({});
   ddbMock.on(QueryCommand).resolves({ Items: [{ PK: 'SPOOL#s-1', SK: 'EVENT#1' }] });
   ddbMock.on(BatchWriteCommand).resolves({});
@@ -84,7 +84,15 @@ test('deleting a spool: the orchestrator and both services it calls log under th
 
   expect(response.statusCode).toBe(204);
   expect(response.headers?.['X-Correlation-Id']).toBe('req-del');
-  expect(expectAllTagged('req-del')).toEqual(['data-layer', 'spool-service', 'usage-service', 'workspace-handler']);
+  expect(expectAllTagged('req-del')).toEqual([
+    'data-layer',
+    'live-channel',
+    'live-update-service',
+    'member-service',
+    'spool-service',
+    'usage-service',
+    'workspace-handler',
+  ]);
 });
 
 test('deleting an account: the facade and every service it coordinates log under the request ID', async () => {
@@ -92,6 +100,7 @@ test('deleting an account: the facade and every service it coordinates log under
   ddbMock.on(GetCommand, { Key: { PK: 'USER#user-1', SK: 'PROFILE' } }).resolves({ Item: profileItem() });
   ddbMock.on(QueryCommand, MEMBERSHIPS_BY_USER).resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] });
   ddbMock.on(QueryCommand, MEMBERS_OF_WORKSPACE).resolves({ Items: [{ SK: 'MEMBER#user-1', role: 'owner' }] });
+  ddbMock.on(QueryCommand, { ExpressionAttributeValues: { ':pk': 'USER#user-1' } }).resolves({ Items: [] });
   ddbMock.on(QueryCommand, { KeyConditionExpression: 'PK = :pk', ExpressionAttributeValues: { ':pk': 'WORKSPACE#ws-1' } }).resolves({
     Items: [
       { PK: 'WORKSPACE#ws-1', SK: 'METADATA' },
@@ -115,6 +124,7 @@ test('deleting an account: the facade and every service it coordinates log under
     'data-layer',
     'identity-handler',
     'member-service',
+    'notification-service',
     'usage-service',
     'user-directory',
     'user-service',
@@ -164,6 +174,15 @@ test('one call traced end to end: entry and finish lines from every layer, neste
     '> data dynamodb.batchDelete',
     '< data dynamodb.batchDelete',
     '< service UsageService.deleteForSpool',
+    // Then the members hear about it.
+    '> service MemberService.listMemberRecords',
+    '> data dynamodb.query',
+    '< data dynamodb.query',
+    '< service MemberService.listMemberRecords',
+    '> service LiveUpdateService.tell',
+    '> data appsync.publish',
+    '< data appsync.publish',
+    '< service LiveUpdateService.tell',
     '< orchestrator handleDeleteSpool',
     '< web request',
   ]);

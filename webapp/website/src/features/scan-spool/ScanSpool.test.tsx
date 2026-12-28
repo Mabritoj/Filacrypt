@@ -211,12 +211,6 @@ describe('ScanSpool', () => {
       expect(screen.getByLabelText('Empty spool')).toHaveValue(240);
     });
 
-    it('renders "Add spool" in the breadcrumb', async () => {
-      renderScanSpoolRaw('nfc');
-      await screen.findByText('Manual entry');
-      expect(screen.getByText('Add spool')).toBeInTheDocument();
-    });
-
     it('shows the header while workspace data is still loading', async () => {
       server.use(
         http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, async () => {
@@ -227,7 +221,6 @@ describe('ScanSpool', () => {
       renderScanSpoolRaw('nfc');
 
       expect(await screen.findByText('Filacrypt')).toBeInTheDocument();
-      expect(screen.getByText('Add spool')).toBeInTheDocument();
       expect(screen.getByText('Loading…')).toBeInTheDocument();
     });
   });

@@ -61,7 +61,7 @@ export const userJson = (userId = 'user-1') => ({
 
 /** Query matchers, by the index / key condition each read uses. */
 export const MEMBERSHIPS_BY_USER = { IndexName: 'GSI1' };
-export const MEMBERS_OF_WORKSPACE = { KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)' };
+export const MEMBERS_OF_WORKSPACE = { ExpressionAttributeValues: { ':skPrefix': 'MEMBER#' } };
 
 /**
  * Records when mocked DynamoDB calls start and finish, to prove which ones

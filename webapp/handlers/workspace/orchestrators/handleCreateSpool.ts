@@ -4,6 +4,7 @@ import { success } from 'http-response';
 import { parseJsonBody } from 'event-utils';
 import type { Caller, Response } from '../types.js';
 import { traceAsync } from 'logger';
+import { announce } from '../util/announce.js';
 import { logger } from '../util/logger.js';
 
 const spoolService = new SpoolService();
@@ -40,5 +41,6 @@ export const handleCreateSpool = traceAsync(logger, 'orchestrator', 'handleCreat
     });
   }
 
+  await announce(workspaceId, { type: 'spool.changed', spoolIds: [spool.id] });
   return success(201, { spool }, correlationId);
 });

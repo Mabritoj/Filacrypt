@@ -5,7 +5,6 @@ import { useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import type { Spool, Workspace } from '../../api/types';
 import { AppHeader } from '../../components/AppHeader';
-import { Breadcrumb } from '../../components/Breadcrumb';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ErrorMessage } from '../../components/ErrorMessage';
@@ -191,14 +190,7 @@ export function ScanSpool() {
     );
   }
 
-  const header = (
-    <AppHeader
-      showAddSpool={false}
-      breadcrumb={
-        <Breadcrumb items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Add spool' }]} />
-      }
-    />
-  );
+  const header = <AppHeader showAddSpool={false} />;
 
   if (workspaceQuery.isPending) {
     return (

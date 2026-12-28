@@ -1,14 +1,20 @@
 import type { APIGatewayProxyEventV2WithLambdaAuthorizer } from 'aws-lambda';
 
-/** What PermissionAuthorizer puts in `requestContext.authorizer.lambda`. */
-export interface WorkspaceAuthorizerContext {
+/** A person, as PermissionAuthorizer resolved them for this workspace. */
+export interface Caller {
   userId: string;
   role: string;
 }
 
-export type WorkspaceEvent = APIGatewayProxyEventV2WithLambdaAuthorizer<WorkspaceAuthorizerContext>;
+/** A connection of this workspace, such as a Prusa Connect plugin. Only a few routes accept one. */
+export interface ConnectionCaller {
+  connectionId: string;
+  connectionName: string;
+}
+
+/** What PermissionAuthorizer puts in `requestContext.authorizer.lambda`. */
+export type AnyCaller = Caller | ConnectionCaller;
+
+export type WorkspaceEvent = APIGatewayProxyEventV2WithLambdaAuthorizer<AnyCaller>;
 
 export type { Response } from 'http-response';
-
-/** The authenticated caller, as the authorizer resolved them for this workspace. */
-export type Caller = WorkspaceAuthorizerContext;

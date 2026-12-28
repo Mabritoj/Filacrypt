@@ -6,6 +6,10 @@ import { logger } from './util/logger.js';
 import type { IdentityEvent, Response } from './types.js';
 
 import { handleGetDeletionImpact } from './orchestrators/handleGetDeletionImpact.js';
+import { handleGetNotificationSettings } from './orchestrators/handleGetNotificationSettings.js';
+import { handleListNotifications } from './orchestrators/handleListNotifications.js';
+import { handleReadNotifications } from './orchestrators/handleReadNotifications.js';
+import { handleUpdateNotificationSettings } from './orchestrators/handleUpdateNotificationSettings.js';
 import { handleGetMe } from './orchestrators/handleGetMe.js';
 import { handleUpdatePreferences } from './orchestrators/handleUpdatePreferences.js';
 import { handleDeleteMe } from './orchestrators/handleDeleteMe.js';
@@ -15,6 +19,8 @@ import { handleSetupUser } from './orchestrators/handleSetupUser.js';
 // the Cognito JWT authorizer, so the caller is always a signed-in user.
 const ROUTE = {
   deletionImpact: '/me/deletion-impact',
+  notifications: '/me/notifications',
+  notificationSettings: '/me/notification-settings',
   me: '/me',
   setup: '/user/setup',
   userPrefix: '/user',
@@ -48,6 +54,30 @@ async function route(event: IdentityEvent, correlationId: string): Promise<Respo
     if (path === ROUTE.deletionImpact) {
       failure = 'Failed to compute deletion impact';
       return await handleGetDeletionImpact(correlationId, userId());
+    }
+
+    if (path === ROUTE.notifications) {
+      if (method === 'GET') {
+        failure = 'Failed to fetch notifications';
+        return await handleListNotifications(correlationId, userId(), event.queryStringParameters?.workspaceId);
+      }
+      if (method === 'PATCH') {
+        failure = 'Failed to mark notifications as read';
+        return await handleReadNotifications(correlationId, userId(), event.body);
+      }
+      return methodNotAllowed(method, path, correlationId);
+    }
+
+    if (path === ROUTE.notificationSettings) {
+      if (method === 'GET') {
+        failure = 'Failed to fetch notification settings';
+        return await handleGetNotificationSettings(correlationId, userId());
+      }
+      if (method === 'PATCH') {
+        failure = 'Failed to update notification settings';
+        return await handleUpdateNotificationSettings(correlationId, userId(), event.body);
+      }
+      return methodNotAllowed(method, path, correlationId);
     }
 
     if (path === ROUTE.me) {

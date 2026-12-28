@@ -33,6 +33,9 @@ export const handleAuthorize = traceAsync(logger, 'orchestrator', 'handleAuthori
   if (!member) return deny(request, 'NOT_A_MEMBER');
 
   switch (requirement.kind) {
+    case 'connectionItself':
+      return deny(request, 'CONNECTION_ONLY');
+
     case 'member':
       return allow(request, member.role);
 

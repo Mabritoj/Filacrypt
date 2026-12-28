@@ -1,0 +1,59 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Filacrypt live updates (AppSync Events) -- the WebSocket open pages listen on
+
+Parameters:
+  UserPoolId:
+    Type: String
+    Description: Cognito user pool people sign in with
+  UserPoolClientId:
+    Type: String
+    Description: The website's app client in that pool
+
+Resources:
+  # People connect and listen with their Cognito sign-in. Only IAM may publish,
+  # which is what WorkspaceFunction's role has, so a browser can never send.
+  EventsApi:
+    Type: AWS::AppSync::Api
+    Properties:
+      Name: filacrypt-live-updates
+      EventConfig:
+        AuthProviders:
+          - AuthType: AMAZON_COGNITO_USER_POOLS
+            CognitoConfig:
+              AwsRegion: !Ref AWS::Region
+              UserPoolId: !Ref UserPoolId
+              AppIdClientRegex: !Sub '^${UserPoolClientId}$'
+          - AuthType: AWS_IAM
+        ConnectionAuthModes:
+          - AuthType: AMAZON_COGNITO_USER_POOLS
+        DefaultSubscribeAuthModes:
+          - AuthType: AMAZON_COGNITO_USER_POOLS
+        DefaultPublishAuthModes:
+          - AuthType: AWS_IAM
+
+  # One channel per person: /users/{their Cognito ID}. The handler refuses any
+  # other, wildcards included.
+  UsersNamespace:
+    Type: AWS::AppSync::ChannelNamespace
+    Properties:
+      ApiId: !GetAtt EventsApi.ApiId
+      Name: users
+      SubscribeAuthModes:
+        - AuthType: AMAZON_COGNITO_USER_POOLS
+      PublishAuthModes:
+        - AuthType: AWS_IAM
+      CodeHandlers: |
+        import { util } from '@aws-appsync/utils';
+
+        export function onSubscribe(ctx) {
+          if (ctx.info.channel.path !== `/users/${ctx.identity.sub}`) {
+            util.unauthorized();
+          }
+        }
+
+Outputs:
+  EventsUrl:
+    Description: Where messages are published. The website works out its WebSocket address from it.
+    Value: !Sub 'https://${EventsApi.Dns.Http}/event'
+  UsersNamespaceArn:
+    Value: !Sub 'arn:${AWS::Partition}:appsync:${AWS::Region}:${AWS::AccountId}:apis/${EventsApi.ApiId}/channelNamespace/users'

@@ -1,6 +1,7 @@
 import { httpError } from 'domain-errors';
 import { createLogger, traceMethods } from 'logger';
 import { MemberService } from 'member-service';
+import { NotificationService } from 'notification-service';
 import { WorkspaceService } from 'workspace-service';
 import { UsageService } from 'usage-service';
 import { UserService, type UserProfile } from 'user-service';
@@ -29,6 +30,7 @@ export interface AccountServiceDeps {
   workspaceService?: WorkspaceService;
   usageService?: UsageService;
   userService?: UserService;
+  notificationService?: NotificationService;
 }
 
 /**
@@ -42,12 +44,14 @@ export class AccountService {
   private readonly workspaces: WorkspaceService;
   private readonly usage: UsageService;
   private readonly users: UserService;
+  private readonly notifications: NotificationService;
 
-  constructor({ memberService, workspaceService, usageService, userService }: AccountServiceDeps = {}) {
+  constructor({ memberService, workspaceService, usageService, userService, notificationService }: AccountServiceDeps = {}) {
     this.members = memberService ?? new MemberService();
     this.workspaces = workspaceService ?? new WorkspaceService();
     this.usage = usageService ?? new UsageService();
     this.users = userService ?? new UserService();
+    this.notifications = notificationService ?? new NotificationService();
   }
 
   /**
@@ -164,6 +168,7 @@ export class AccountService {
       await this.leaveWorkspace(userId, workspaceId, resolutions[workspaceId]);
     }
 
+    await this.notifications.deleteForUser(userId);
     await this.users.deleteProfile(userId, username);
     logger.info('Account data deleted', { userId, workspaces: workspaceIds.length });
     return true;
@@ -183,7 +188,7 @@ export class AccountService {
     const members = await this.members.listMemberRecords(workspaceId);
 
     if (members.length <= 1) {
-      await this.deleteWorkspace(workspaceId);
+      await this.deleteWorkspace(workspaceId, members);
       return;
     }
 
@@ -196,7 +201,7 @@ export class AccountService {
         throw new Error(`No resolution supplied for owned workspace ${workspaceId}`);
       }
       if (resolution.action === 'delete') {
-        await this.deleteWorkspace(workspaceId);
+        await this.deleteWorkspace(workspaceId, members);
         return;
       }
       await this.workspaces.transferOwnership(workspaceId, resolution.newOwnerId);
@@ -205,12 +210,13 @@ export class AccountService {
     await this.members.removeMembership(workspaceId, userId);
   }
 
-  /** Usage events first (they live outside the workspace partition), then the partition itself. */
-  private async deleteWorkspace(workspaceId: string): Promise<void> {
+  /** What lives outside the workspace partition first (usage events, what members were told), then the partition itself. */
+  private async deleteWorkspace(workspaceId: string, members: { userId: string }[]): Promise<void> {
     const partition = await this.workspaces.loadPartition(workspaceId);
     for (let i = 0; i < partition.spoolIds.length; i += SPOOLS_AT_ONCE) {
       await Promise.all(partition.spoolIds.slice(i, i + SPOOLS_AT_ONCE).map((spoolId) => this.usage.deleteForSpool(spoolId)));
     }
+    await Promise.all(members.map(({ userId }) => this.notifications.deleteFromWorkspace(userId, workspaceId)));
     await this.workspaces.deletePartition(partition);
   }
 }

@@ -1,9 +1,13 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { apiFind, apiRequest } from './client';
-import { queryKeys } from './queryKeys';
+import { ApiError, apiFind, apiRequest } from './client';
+import { queryKeys, refetchOnReturn } from './queryKeys';
 import type { Spool } from './types';
 
-export function useSpools(workspaceId: string) {
+/**
+ * Every spool in the workspace. A part of a page that only sometimes shows them
+ * passes `enabled`, so the list isn't read while it doesn't.
+ */
+export function useSpools(workspaceId: string, { enabled = true } = {}) {
   return useQuery({
     queryKey: queryKeys.spools(workspaceId),
     queryFn: async () => {
@@ -13,8 +17,8 @@ export function useSpools(workspaceId: string) {
       );
       return spools;
     },
-    staleTime: Infinity,
-    enabled: !!workspaceId,
+    ...refetchOnReturn,
+    enabled: enabled && !!workspaceId,
   });
 }
 
@@ -35,7 +39,7 @@ export function useSpool(workspaceId: string, id: string) {
       queryClient
         .getQueryData<Spool[]>(queryKeys.spools(workspaceId))
         ?.find((spool) => spool.id === id),
-    staleTime: Infinity,
+    ...refetchOnReturn,
     enabled: !!workspaceId && !!id,
   });
 }
@@ -55,22 +59,36 @@ async function updateSpoolList(
     await queryClient.invalidateQueries({ queryKey, exact: true });
     return;
   }
+  const reading = queryClient.isFetching({ queryKey, exact: true }) > 0;
+  if (reading) await queryClient.cancelQueries({ queryKey, exact: true });
   queryClient.setQueryData<Spool[]>(queryKey, (spools) => spools && change(spools));
+  // A read that was under way may have started before the change, so start it over.
+  if (reading) void queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
-export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
+export type NewSpool = Omit<
+  Spool,
+  'id' | 'createdAt' | 'updatedAt' | 'loadedInPrinterId' | 'loadedInSlot'
+>;
 
 /** The fields to change. `null` clears an optional one. */
 export type SpoolUpdates = { [Key in keyof Spool]?: Spool[Key] | null };
 
+export interface SpoolChange {
+  id: string;
+  updates: SpoolUpdates;
+  /** What it weighs as far as the person knows. If a print changed that, it's a `WEIGHT_CHANGED`. */
+  expectedRemainingWeightG?: number;
+}
+
 export function useUpdateSpool(workspaceId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, updates }: { id: string; updates: SpoolUpdates }) => {
+    mutationFn: async ({ id, updates, expectedRemainingWeightG }: SpoolChange) => {
       const { spool } = await apiRequest<{ spool: Spool }>(
         `/workspaces/${workspaceId}/spools/${id}`,
         'update spool',
-        { method: 'PATCH', body: updates },
+        { method: 'PATCH', body: { ...updates, expectedRemainingWeightG } },
       );
       return spool;
     },
@@ -89,6 +107,13 @@ export function useUpdateSpool(workspaceId: string) {
         spools.map((existing) => (existing.id === spool.id ? spool : existing)),
       );
     },
+    onError: async (error, { id }) => {
+      if (!(error instanceof ApiError) || error.code !== 'WEIGHT_CHANGED') return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.spools(workspaceId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.usageEvents(workspaceId, id) }),
+      ]);
+    },
   });
 }
 
@@ -99,6 +124,8 @@ export function useDeleteSpool(workspaceId: string) {
       apiRequest(`/workspaces/${workspaceId}/spools/${id}`, 'delete spool', { method: 'DELETE' }),
     onSuccess: async (_data, id) => {
       queryClient.removeQueries({ queryKey: queryKeys.spool(workspaceId, id) });
+      // It may have been in a printer.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.printers(workspaceId) });
       await updateSpoolList(queryClient, workspaceId, (spools) =>
         spools.filter((spool) => spool.id !== id),
       );

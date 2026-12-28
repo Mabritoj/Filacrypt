@@ -146,7 +146,7 @@ describe('useUpdateSpool', () => {
     expect(queryClient.getQueryData(['spools', 'ws-1'])).toEqual([updated, other]);
   });
 
-  it('reads the weight history again after a new weight, and only then', async () => {
+  it('reads the usage history again after a new weight, and only then', async () => {
     serveUpdate();
     const { queryClient, wrapper } = loadedCache();
     const { result } = renderHook(() => useUpdateSpool('ws-1'), { wrapper });

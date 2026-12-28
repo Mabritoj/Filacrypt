@@ -1,0 +1,13 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  text-align: left;
+}
+
+/* Belongs to the number above it. */
+.quick {
+  display: flex;
+  gap: 8px;
+  margin-top: -8px;
+}
