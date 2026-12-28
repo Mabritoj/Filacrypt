@@ -41,6 +41,9 @@ export function MembersSection({ workspaceId, callerRole }: MembersSectionProps)
 
   const canManage = callerRole === 'owner' || callerRole === 'admin';
   const canChangeRoles = callerRole === 'owner';
+  /** Removing an admin is the owner's decision, like making one. */
+  const canRemove = (member: WorkspaceMember) =>
+    member.role === 'admin' ? canChangeRoles : member.role === 'member' && canManage;
 
   const members = membersQuery.data
     ? [...membersQuery.data].sort((a, b) => {
@@ -135,7 +138,7 @@ export function MembersSection({ workspaceId, callerRole }: MembersSectionProps)
                 </Text>
               )}
 
-              {canManage && member.role !== 'owner' && (
+              {canRemove(member) && (
                 <Button
                   variant="ghost"
                   size="sm"

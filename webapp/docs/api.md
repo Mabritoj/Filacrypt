@@ -77,7 +77,7 @@ A member has one of three roles. `owner` and `admin` may do everything with fila
 | `GET .../members` | any member |
 | `POST .../members`, `PATCH .../members/{userId}/permissions` | owner, admin |
 | `PATCH .../members/{userId}/role` | owner |
-| `DELETE .../members/{userId}` | owner, admin; never for the owner themselves |
+| `DELETE .../members/{userId}` | owner, admin; an admin only for a `member`, and nobody for the owner |
 
 The rules live in `handlers/permission-authorizer/util/routeRequirements.ts`.
 
@@ -563,7 +563,7 @@ Request body:
 Remove someone from the workspace. They lose access immediately; the spools they added stay.
 
 - **204** → removed, no body
-- **403** → see [Authorization model](#authorization-model). Also when the target is the owner.
+- **403** → see [Authorization model](#authorization-model). Also when the target is the owner, or an admin and the caller isn't the owner.
 - **404** → they aren't a member
 
 ### `PATCH /workspaces/{workspaceId}/members/{userId}/role`

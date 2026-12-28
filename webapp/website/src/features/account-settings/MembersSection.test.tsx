@@ -115,6 +115,19 @@ test("the workspace owner's own row has no remove button", async () => {
   expect(screen.queryByRole('button', { name: /remove ada lovelace/i })).not.toBeInTheDocument();
 });
 
+test.each([
+  ['owner', ['Remove Grace Hopper', 'Remove Hedy Lamarr']],
+  ['admin', ['Remove Hedy Lamarr']],
+  ['member', []],
+] as const)('who the %s can remove: only the owner an admin', async (callerRole, expected) => {
+  stubMembers();
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole={callerRole} />);
+
+  await screen.findByText('Grace Hopper');
+  const buttons = screen.queryAllByRole('button', { name: /^remove/i });
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(expected);
+});
+
 /** Accepts a change to Hedy, returning what was sent. */
 function acceptChange(what: 'role' | 'permissions', change: object, status = 200) {
   const sent: unknown[] = [];

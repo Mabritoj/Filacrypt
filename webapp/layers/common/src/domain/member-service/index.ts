@@ -65,9 +65,14 @@ export function hasFilamentPermission(member: Member, action: keyof FilamentPerm
   return isOwnerOrAdmin(member) || member.filamentPermissions?.[action] === true;
 }
 
-/** Anyone but the owner can be removed from a workspace (by an owner or admin). */
-export function isRemovable(target: Member | null): boolean {
-  return target?.role !== 'owner';
+/**
+ * Who can remove whom from a workspace: the owner anyone but themselves, an
+ * admin only plain members. Like making someone an admin, removing one is the
+ * owner's decision.
+ */
+export function canRemoveMember(caller: Member, target: Member): boolean {
+  if (target.role === 'owner') return false;
+  return caller.role === 'owner' || (caller.role === 'admin' && target.role === 'member');
 }
 
 const memberKey = (workspaceId: string, userId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: `MEMBER#${userId}` });
@@ -98,8 +103,9 @@ export class MemberService {
     this.table = table ?? getMainTable();
   }
 
+  /** Read as last saved: access depends on it, so a removal or a change counts from the next request. */
   async getMember(userId: string, workspaceId: string): Promise<Member | null> {
-    const item = await this.table.get({ Key: memberKey(workspaceId, userId) });
+    const item = await this.table.get({ Key: memberKey(workspaceId, userId), ConsistentRead: true });
     if (!item) return null;
     return { role: item.role as Role, filamentPermissions: item.filamentPermissions as FilamentPermissions | undefined };
   }
@@ -323,18 +329,27 @@ export class MemberService {
     }
   }
 
-  /** False when the target isn't a member. */
+  /**
+   * False when the target isn't a member. 403 for the owner: the authorizer
+   * already refuses that, but they may have become the owner since it looked,
+   * and a workspace must never lose its owner.
+   */
   async removeMember(workspaceId: string, userId: string): Promise<boolean> {
     try {
       await this.table.delete({
         Key: memberKey(workspaceId, userId),
-        ConditionExpression: 'attribute_exists(PK)',
+        ConditionExpression: 'attribute_exists(PK) AND #role <> :owner',
+        ExpressionAttributeNames: { '#role': 'role' },
+        ExpressionAttributeValues: { ':owner': 'owner' },
       });
       logger.info('Member removed', { workspaceId, userId });
       return true;
     } catch (err) {
-      if (isConditionalCheckFailed(err)) return false;
-      throw err;
+      if (!isConditionalCheckFailed(err)) throw err;
+      if ((await this.getMember(userId, workspaceId))?.role === 'owner') {
+        throw httpError(403, 'FORBIDDEN', "The workspace's owner can't be removed");
+      }
+      return false;
     }
   }
 

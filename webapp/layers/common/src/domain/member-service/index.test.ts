@@ -1,7 +1,7 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, BatchGetCommand, GetCommand, PutCommand, QueryCommand, DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
-import { MemberService, hasFilamentPermission, isOwnerOrAdmin, isRemovable, type Member } from './index.js';
+import { MemberService, canRemoveMember, hasFilamentPermission, isOwnerOrAdmin, type Member } from './index.js';
 
 const service = new MemberService();
 
@@ -233,14 +233,24 @@ describe('removeMember', () => {
     const call = ddbMock.commandCalls(DeleteCommand)[0];
     expect(call.args[0].input).toMatchObject({
       Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-2' },
-      ConditionExpression: 'attribute_exists(PK)',
+      ConditionExpression: 'attribute_exists(PK) AND #role <> :owner',
+      ExpressionAttributeNames: { '#role': 'role' },
+      ExpressionAttributeValues: { ':owner': 'owner' },
     });
   });
 
   test('returns false when the target is not a member', async () => {
     ddbMock.on(DeleteCommand).rejects(Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' }));
+    ddbMock.on(GetCommand).resolves({});
 
     await expect(service.removeMember('ws-1', 'user-2')).resolves.toBe(false);
+  });
+
+  test('refuses someone who has become the owner since the authorizer looked', async () => {
+    ddbMock.on(DeleteCommand).rejects(Object.assign(new Error('x'), { name: 'ConditionalCheckFailedException' }));
+    ddbMock.on(GetCommand).resolves({ Item: { role: 'owner' } });
+
+    await expect(service.removeMember('ws-1', 'user-2')).rejects.toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
   });
 });
 
@@ -326,6 +336,8 @@ describe('assertFilamentPermission', () => {
     expect(ddbMock.commandCalls(GetCommand)[0].args[0].input).toEqual({
       TableName: config.tableName,
       Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' },
+      // Someone just removed must not get in on an older copy.
+      ConsistentRead: true,
     });
   });
 
@@ -386,8 +398,12 @@ describe('access rules', () => {
     expect(hasFilamentPermission(member({ read: true }), 'delete')).toBe(false);
   });
 
-  test('isRemovable: everyone but the owner, including a non-member', () => {
-    expect([owner, admin, member(), null].map(isRemovable)).toEqual([false, true, true, true]);
+  test.each([
+    ['the owner', owner, [false, true, true]],
+    ['an admin', admin, [false, false, true]],
+    ['a member', member(), [false, false, false]],
+  ])('canRemoveMember: whether %s can remove an owner, an admin, a member', (_who, caller, expected) => {
+    expect([owner, admin, member()].map((target) => canRemoveMember(caller, target))).toEqual(expected);
   });
 });
 
