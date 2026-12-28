@@ -46,7 +46,11 @@ export interface Spool {
   vendor?: string;
   storageLocation?: string;
   status: (typeof SPOOL_STATUSES)[number];
+  /** Where it is loaded. printer-service writes both, together with the slot itself. */
   loadedInPrinterId?: string;
+  loadedInSlot?: number;
+  /** When its weight was last set by hand. A print from before then doesn't count against it. */
+  weighedAt?: string;
   openedAt?: string;
   brandUuid?: string;
   materialUuid?: string;
@@ -75,10 +79,16 @@ export interface Spool {
 export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
 
 /** A create request's fields: everything except what the server derives. */
-export type SpoolInput = Omit<NewSpool, 'workspaceId' | 'addedBy'>;
+export type SpoolInput = Omit<NewSpool, 'workspaceId' | 'addedBy' | 'loadedInPrinterId' | 'loadedInSlot' | 'weighedAt'>;
 
 /** A PATCH's changes. `null` clears an optional field. */
 export type SpoolUpdate = { [Key in keyof Spool]?: Spool[Key] | null };
+
+/** A PATCH, and what the spool must still weigh for it to go through. */
+export interface SpoolChange {
+  updates: SpoolUpdate;
+  expectedRemainingWeightG?: number;
+}
 
 /** A saved update, with the spool as it was just before. */
 export interface UpdatedSpool {
@@ -122,7 +132,6 @@ const STRING_UPDATE_KEYS: (keyof Spool)[] = [
   'vendor',
   'storageLocation',
   'status',
-  'loadedInPrinterId',
   'openedAt',
   'brandUuid',
   'materialUuid',
@@ -288,6 +297,21 @@ export class SpoolService {
   }
 
   /**
+   * The spool each OpenPrintTag instance UUID belongs to. One that no spool
+   * has, or more than one, is left out: a copied tag doesn't say which it is.
+   */
+  async findByTags(workspaceId: string, instanceUuids: string[]): Promise<Map<string, Spool>> {
+    if (instanceUuids.length === 0) return new Map();
+    const spools = await this.listSpools(workspaceId);
+    return new Map(
+      instanceUuids.flatMap((uuid) => {
+        const found = spools.filter(({ instanceUuid }) => instanceUuid?.toLowerCase() === uuid.toLowerCase());
+        return found.length === 1 ? [[uuid, found[0]] as const] : [];
+      }),
+    );
+  }
+
+  /**
    * Validates a create request body, type-checks every field it sets and keeps
    * only known spool fields.
    * Everything else is dropped: the server-derived `workspaceId`, `addedBy`,
@@ -318,7 +342,9 @@ export class SpoolService {
     const id = randomUUID();
     const now = new Date().toISOString();
 
-    const spool: Spool = { ...input, id, workspaceId, addedBy, createdAt: now, updatedAt: now };
+    // Less than a full spool means someone weighed it, or worked it out, just now.
+    const weighedAt = input.remainingWeightG < input.netWeightG ? { weighedAt: now } : {};
+    const spool: Spool = { ...input, ...weighedAt, id, workspaceId, addedBy, createdAt: now, updatedAt: now };
 
     // Keys last: nothing in the spool can override where the item is written.
     await this.table.put({
@@ -355,14 +381,25 @@ export class SpoolService {
   }
 
   /**
-   * Null when the spool doesn't exist. With nothing to change, it's a plain
+   * A PATCH body. `expectedRemainingWeightG` is what the person saw when they
+   * set a new weight: a print may have been recorded since.
+   */
+  toSpoolChange({ expectedRemainingWeightG, ...body }: Record<string, unknown>): SpoolChange {
+    if (expectedRemainingWeightG === undefined) return { updates: this.toSpoolUpdate(body) };
+    if (!isStorableNumber(expectedRemainingWeightG)) throw validationError('expectedRemainingWeightG must be a number');
+    return { updates: this.toSpoolUpdate(body), expectedRemainingWeightG };
+  }
+
+  /**
+   * Null when the spool doesn't exist, and a 409 WEIGHT_CHANGED when it no
+   * longer weighs `expectedRemainingWeightG`. With nothing to change, it's a plain
    * read. The write itself returns the previous values, so `previous` is right
    * even when two people save at once.
    */
   async updateSpool(
     workspaceId: string,
     spoolId: string,
-    updates: SpoolUpdate,
+    { updates, expectedRemainingWeightG }: SpoolChange,
   ): Promise<UpdatedSpool | null> {
     const requestedKeys = Object.keys(updates) as (keyof Spool)[];
     if (requestedKeys.length === 0) {
@@ -372,9 +409,11 @@ export class SpoolService {
 
     // updatedAt is server-controlled -- always bumped on a real update,
     // regardless of what the caller asked to change.
+    const now = new Date().toISOString();
     const values = {
       ...Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== null)),
-      updatedAt: new Date().toISOString(),
+      ...(updates.remainingWeightG === undefined ? {} : { weighedAt: now }),
+      updatedAt: now,
     } as Partial<Spool>;
     const keys = Object.keys(values) as (keyof Spool)[];
     const cleared = requestedKeys.filter((key) => updates[key] === null);
@@ -390,9 +429,13 @@ export class SpoolService {
           ...keys.map((key, i) => [`#k${i}`, key]),
           ...cleared.map((key, i) => [`#r${i}`, key]),
         ]),
-        ExpressionAttributeValues: Object.fromEntries(keys.map((key, i) => [`:v${i}`, values[key]])),
-        ConditionExpression: 'attribute_exists(PK)',
+        ExpressionAttributeValues: {
+          ...Object.fromEntries(keys.map((key, i) => [`:v${i}`, values[key]])),
+          ...(expectedRemainingWeightG === undefined ? {} : { ':expected': expectedRemainingWeightG }),
+        },
+        ConditionExpression: expectedRemainingWeightG === undefined ? 'attribute_exists(PK)' : 'remainingWeightG = :expected',
         ReturnValues: 'ALL_OLD',
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       });
       logger.info('Spool updated', { workspaceId, spoolId, keys: requestedKeys });
       const previous = omitDynamoKeys<Spool>(attributes!);
@@ -400,22 +443,29 @@ export class SpoolService {
       for (const key of cleared) delete spool[key];
       return { spool, previous };
     } catch (err) {
-      if (isConditionalCheckFailed(err)) return null;
-      throw err;
+      if (!isConditionalCheckFailed(err)) throw err;
+      // The refusal carries the item, if there is one.
+      if (!(err as { Item?: unknown }).Item) return null;
+      throw httpError(409, 'WEIGHT_CHANGED', "This spool's weight just changed. Check it and try again.");
     }
   }
 
-  /** False when the spool doesn't exist. */
-  async deleteSpool(workspaceId: string, spoolId: string): Promise<boolean> {
+  /**
+   * A spool that is in a printer isn't deleted: unload it first
+   * (printer-service), so no slot is left holding a spool that is gone.
+   */
+  async deleteSpool(workspaceId: string, spoolId: string): Promise<'deleted' | 'missing' | 'loaded'> {
     try {
       await this.table.delete({
         Key: spoolKey(workspaceId, spoolId),
-        ConditionExpression: 'attribute_exists(PK)',
+        ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(loadedInPrinterId)',
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       });
       logger.info('Spool deleted', { workspaceId, spoolId });
-      return true;
+      return 'deleted';
     } catch (err) {
-      if (isConditionalCheckFailed(err)) return false;
+      // The refusal carries the item, if there is one.
+      if (isConditionalCheckFailed(err)) return (err as { Item?: unknown }).Item ? 'loaded' : 'missing';
       throw err;
     }
   }

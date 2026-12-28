@@ -40,9 +40,20 @@ All DynamoDB data is in one table (`TABLE_NAME`). The services below each own pa
 | Workspace settings | `WORKSPACE#{workspaceId}` | `METADATA` | workspace-service |
 | Membership | `WORKSPACE#{workspaceId}` | `MEMBER#{userId}` | member-service |
 | Spool | `WORKSPACE#{workspaceId}` | `SPOOL#{spoolId}` | spool-service |
-| Usage event | `SPOOL#{spoolId}` | `EVENT#...` | usage-service |
+| Printer | `WORKSPACE#{workspaceId}` | `PRINTER#{printerId}` | printer-service |
+| What is in a slot now | `WORKSPACE#{workspaceId}` | `SLOT#{printerId}#{slot}` | printer-service |
+| What was in a slot, and when | `WORKSPACE#{workspaceId}` | `LOAD#{printerId}#{slot}#{loadedAt}` | printer-service |
+| Print | `WORKSPACE#{workspaceId}` | `PRINT#{printId}` | print-service |
+| Part of a print that needs a spool | `WORKSPACE#{workspaceId}` | `NEEDSPOOL#{printId}#{slot}` | print-service |
+| The tag last read in a slot | `WORKSPACE#{workspaceId}` | `SLOTTAG#{printerId}#{slot}` | printer-service |
+| Connection | `WORKSPACE#{workspaceId}` | `CONNECTION#{connectionId}` | connection-service |
+| Usage event | `SPOOL#{spoolId}` | `EVENT#{occurredAt}#{id}` | usage-service; print-service writes the ones for prints |
 | User profile | `USER#{userId}` | `PROFILE` | user-service |
+| Notification | `USER#{userId}` | `NOTIFICATION#{createdAt}-{hash}` | notification-service |
+| Notification settings | `USER#{userId}` | `NOTIFICATIONSETTINGS` | notification-service |
 | Username reservation | `USERNAME#{lowercased username}` | `RESERVATION` | user-service |
+
+Slots are numbered from 1 and zero-padded in keys (`01` to `16`), so they sort in order.
 
 Indexes:
 - **GSI1** maps a user to their workspaces (`GSI1PK = USER#{userId}`, `GSI1SK = WORKSPACE#{workspaceId}`). It is written on every membership.
@@ -76,14 +87,84 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `listSpools`, `getSpool`: scoped to a workspace, so a spool from another workspace reads as not found.
   - `toSpoolInput(body)`: validates a create body and keeps **only known spool fields**. Table keys and server-owned fields can never be set by the client.
   - `createSpool`
-  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before.
-  - `deleteSpool`
+  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before. A new weight also sets `weighedAt`, so a print from before it isn't subtracted.
+  - `toSpoolChange(body)`: a PATCH body, with the weight the caller expects the spool to have. If a print changed it meanwhile, `updateSpool` is a 409 `WEIGHT_CHANGED`.
+  - `findByTags`: the one spool with each OpenPrintTag instance UUID.
+  - `deleteSpool`: refuses a spool that is in a printer, so no slot is left holding a spool that is gone. The orchestrator unloads it first.
   - `searchSpools(workspaceId, filters, lowStockThresholdG?)`:
     - material type, status and tag are filtered in DynamoDB;
     - colour, brand, name, location and diameter are filtered in code;
     - low stock means strictly below the threshold.
   - `summarizeSpools(workspaceId, lowStockThresholdG)`: spool count, grams remaining, brand count, low-stock count, and a count per material.
 - **Used by:** workspace (spool routes), chat (the `search_spools`, `get_spool_details` and `get_workspace_summary` tools).
+
+### printer-service
+
+**Printers, and which spool is in which slot.**
+
+- **Owns:** `PRINTER#`, `SLOT#`, `LOAD#` and `SLOTTAG#` items, and a spool's `loadedInPrinterId` and `loadedInSlot`.
+- **Loading is one transaction.** What is in a slot is written down in the slot, on the spool (with its status) and in a dated load record. Loading may also move the spool out of another slot and unload the spool that was there. Every write is conditional on what was read, so two people changing one slot can't leave a spool in two places: the second gets a 409 `SLOT_CHANGED`. That is why this service writes to `SPOOL#` items, which are otherwise spool-service's.
+- **Load records** say what was in a slot at any time in the past. They answer "used in this slot before", and which spool a print that is reported late was using.
+- **Main methods:**
+  - `toPrinterInput`, `toPrinterUpdate`, `toLoadInput`, `toSlotNumber`: check input. A 400 lists every wrong field.
+  - `listPrinters` (with their loaded slots), `listPrinterIds`, `getPrinter`, `createPrinter`
+  - `updatePrinter`: 409 `SLOTS_IN_USE` if a slot that would go has a spool.
+  - `deletePrinter`: unloads its spools in the same transaction, then deletes its load records.
+  - `getSlot`: what is in a slot, and the last 10 spools before it.
+  - `loadSpool`, `unloadSlot`: take the spool the caller expects to find there, so an outdated page can't undo someone else's change.
+  - `loadByTag`: the spool whose tag a printer read, or an empty slot when it isn't clear which that is. It remembers the tag, so reading it again never takes out what someone put there since.
+  - `unloadSpool(spoolId)`: from whichever slot it is in.
+  - `spoolsInSlot(printerId, slot, from, to)`: the spools that were there between two moments, from the load records.
+- **Used by:** workspace (printer and connection routes; DELETE spool; POST print).
+
+### print-service
+
+**What prints used, and of which spool.**
+
+- **Owns:** `PRINT#` and `NEEDSPOOL#` items, and the rows prints add to a spool's history.
+- **A print is one transaction:** the print itself, the new weight of every spool it used, a row in each one's history, and the slots that need a spool. It only goes through if no print with that ID exists and every weight is still what was read; if a weight moved, it reads again and starts over. So a print never counts twice, and a weight someone just set is never overwritten. That is why this service writes to `SPOOL#` and `EVENT#` items, which are otherwise spool-service's and usage-service's.
+- **Weighing wins.** A print that ended before the spool's `weighedAt` gets a row but isn't subtracted: the scale already saw it.
+- **Lengths** are weighed with the spool's diameter and density, or the usual density of its material (`filament.ts`).
+- **Main methods:**
+  - `toPrintInput`, `toAssignmentInput`: check input. A 400 lists every wrong field.
+  - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy, connectionName?)`: returns the print, whether it is new, and what it did to each spool's weight. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
+  - `assignSpool`: chooses a spool for a slot that needs one, or moves all or part of a slot to another spool. 409 `PRINT_CHANGED` when someone else was first.
+  - `getPrint`, `listWaiting`
+  - `stopWaiting(printerIds)`: forgets what these printers still have waiting, when they are left out.
+- **Used by:** workspace (print routes; PATCH connection).
+
+### connection-service
+
+**Services that act for a workspace with a key instead of a person.**
+
+- **Owns:** `CONNECTION#` items.
+- **The key** is `filacrypt_{connectionId}_{256-bit secret}`. It is returned once by `createConnection`; only the secret's SHA-256 hash is stored. The path names the workspace and the key names the connection, so checking one is a single read. Nothing is cached, so a deleted connection stops at once. The key is never logged.
+- **Which routes accept one** is in the authorizer's `ROUTE_REQUIREMENTS` (`connections: true`, or `connectionItself`). The default is no. The workspace handler then gets `connectionId` and `connectionName` instead of `userId` and `role`.
+- **Matching:** a connection uses its own IDs for printers, and `matchPrinter` says what one stands for: `waiting`, `matched` to a Filacrypt printer, or `left_out`. What it reports (`seen`) and what people choose (`matches`) are separate attributes, so neither overwrites the other. Removing a printer needs no change here: a match with a printer that is gone counts as left out.
+- **Main methods:** `verifyKey`; `createConnection`, `listConnections`, `updateConnection`, `deleteConnection`; `reportPrinters`, `matchPrinter`, `markUsed`, which also write down when it was last used.
+- **Used by:** permission-authorizer (`verifyKey`), workspace (connection routes; GET printers, PUT and DELETE slot, POST print).
+
+### live-update-service
+
+**Tells people's open pages that something changed**, so they can read it again.
+
+- **Owns:** no items. It sends through live-channel.
+- **Only a doorbell.** A message says what kind of change it was and the IDs it touched, never a name or a weight. The page reads the change through the API, which checks who may see it.
+- **`tell(userIds, workspaceId, change)`** sends one message to each person's own channel, with the request's ID so the page that made the change can skip it. It never throws: the change is already saved, so what couldn't be sent is logged.
+- **Who hears it** is up to the caller. The workspace handler's `announce(workspaceId, change)` (`util/announce.ts`) reads the members each time, so someone who was removed hears nothing more. Every orchestrator that changes a spool, printer, slot or print calls it once, after saving.
+- **Changes:** `spool.changed`, `printer.changed` (also what is in its slots) and `print.changed`, which says in `waitingChanged` whether the list of prints that need a spool changed too. `notification.changed` goes only to the people whose own list changed.
+- **Used by:** workspace.
+
+### notification-service
+
+**What people are told about, each in their own list.**
+
+- **Owns:** `NOTIFICATION#` items and the settings, and the rules for what is worth telling (`notificationsForPrint`, `notificationsForLowStock`, `AUDIENCE`).
+- **Everyone has their own copy**, so what one person has read says nothing about the others. An ID is made from the kind, the moment and the print or spool, so it is the same in every list: `finish` finds them all without a lookup, and making one twice changes nothing.
+- **DynamoDB removes them after 90 days** (`expiresAt`, the table's time to live). That can take it a few days, so `list` leaves out what has expired.
+- **Main methods:** `create(notification, userIds)` skips who turned that kind off; `finish(id, ...)` marks one as dealt with for everyone; `list`, `markRead`, `getSettings`, `updateSettings`; `deleteForUser`, `deleteFromWorkspace`.
+- **Who gets one** is decided in the workspace handler's `util/notify.ts`, from the members and what each may do. It runs after a print is saved, tells the pages of who got one through live-update-service, and never fails the request.
+- **Used by:** workspace (POST print, PUT print spool, PATCH connection, DELETE member), identity (`/me/notifications`, `/me/notification-settings`), account-service.
 
 ### member-service
 
@@ -109,12 +190,12 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 ### usage-service
 
-**Weight history per spool.**
+**Usage history per spool: prints, and weights set by hand.**
 
-- **Owns:** `SPOOL#{spoolId}` / `EVENT#...` items.
+- **Owns:** `SPOOL#{spoolId}` / `EVENT#...` items. print-service adds the rows for prints, in the transaction that saves the print.
 - **Main methods:**
   - `recordWeight({ workspaceId, spoolId, remainingWeightG, previousWeightG?, loggedBy })`: adds one event, after the caller has saved the weight to the spool.
-  - `listUsageEvents(spoolId)`: oldest first.
+  - `listUsageEvents(spoolId)`: oldest first. What was left after each event is worked out on every read, so a print that arrives late or moves to another spool corrects the ones after it.
   - `deleteForSpool(spoolId)`
 
   Callers must confirm the spool belongs to the workspace first (see the key layout above).
@@ -139,13 +220,13 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 **Everything that spans a whole account: the user plus all their workspaces.**
 
-This is the one service allowed to use other services. member-service, workspace-service, usage-service and user-service are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
+This is the one service allowed to use other services. member-service, workspace-service, usage-service, user-service and notification-service are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
 
 - **Main methods:**
   - `getUserAndWorkspaces(userId)`: the profile and the workspace IDs, read in parallel. It answers GET `/me` and sign-up.
   - `getDeletionImpact(userId)`: the owned workspaces that have other members, and so need a "reassign or delete" decision before the account can go.
   - `toResolutions(impact, body)`: checks those decisions. 400 `RESOLUTION_REQUIRED`, with the workspace IDs still missing one, or 400 for a bad `newOwnerId`.
-  - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
+  - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the notifications and the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
 - **Used by:** identity.
 
 ### assistant-service
@@ -168,7 +249,8 @@ This is the one service allowed to use other services. member-service, workspace
 
 - `get`, `put`, `update` (returns the `Attributes` the update produced), `delete`.
 - `query`: follows `LastEvaluatedKey` to the end, so results are never silently cut off at 1 MB.
-- `transactWrite(operations)`: an all-or-nothing write of up to 100 operations.
+- `queryFirst` with a `Limit`: at most the first so many items, for reading the newest few of many.
+- `transactWrite(operations)`: an all-or-nothing write of up to 100 operations. Cancelled only because another write was under way on one of its items, it is tried again.
 - `batchGet(keys, options)`:
   - reads 100 keys per call, each key once (DynamoDB rejects duplicates);
   - retries unprocessed keys with backoff;
@@ -177,10 +259,15 @@ This is the one service allowed to use other services. member-service, workspace
 - Helpers:
   - `isConditionalCheckFailed(err)`
   - `transactionCancellationCodes(err)`: which operation of a cancelled transaction failed.
+  - `isTransactionOutdated(err)`: a transaction was cancelled because what it was based on has changed.
 
 ### user-directory
 
 **The only Cognito client.** `deleteUser(userId)` removes a user from the user pool. `USER_POOL_ID` is read on first use, so functions that import it without deleting anyone don't need it set.
+
+### live-channel
+
+**The only sender of live updates.** `sendToUser(userId, message)` publishes one message to the channel `/users/{userId}` of AppSync Events (`infrastructure/live-updates.yaml`) over HTTPS. AWS has no SDK client for that call, so it's signed here with the function role's credentials (`signedHeaders`, Signature Version 4, tested against AWS's own signer). It gives up after 2 seconds. `EVENTS_URL` is read on first use.
 
 ### assistant-model
 
@@ -195,6 +282,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
+| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. So far printer-service, print-service and connection-service use it; the older services still check by hand (IRB-23). |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
@@ -213,7 +301,7 @@ One ID per API call, owned by the backend. The website neither creates nor sends
 - **Where callers see it.**
   - Lambda responses: `X-Correlation-Id` (success, errors, and chat's stream headers).
   - API Gateway: returns the same value as `apigw-requestid` on every response, including the 401s and 403s no Lambda produced.
-  - The browser can't read either header without `Access-Control-Expose-Headers`. It's not exposed, since the website doesn't use the ID.
+  - The browser can't read these headers without `Access-Control-Expose-Headers`. The API's CORS settings expose `X-Correlation-Id`: live updates carry the ID of the request that caused them, and the website skips those about its own requests.
 - **The authorizer logs every decision.** One line per call, under the same ID as the handler's lines:
   - `Request authorized` (info, with the role);
   - `Request denied` (warning, with a `reason`): `INVALID_TOKEN`, `MISSING_WORKSPACE`, `UNKNOWN_ROUTE`, `NOT_A_MEMBER`, `ROLE_REQUIRED`, `FILAMENT_PERMISSION_MISSING`, `MISSING_TARGET_USER`, `CANNOT_REMOVE_OWNER`.
@@ -228,7 +316,7 @@ One ID per API call, owned by the backend. The website neither creates nor sends
 | web | `Request started` (method, path / routeKey / triggerSource) and `Request completed` (status, `durationMs`) | `traceRequest` in each `index.ts` |
 | orchestrator | `handleX started` / `handleX finished` | `traceAsync` wrapping each exported `handleX` |
 | service | `SpoolService.getSpool started` / `... finished`, for every method (reads included) | `traceMethods(Class, logger, 'Class')` after each service class |
-| data | `dynamodb.get started` / `... finished` (every table operation), `cognito.adminDeleteUser`, `bedrock.streamTurn` | `traceAsync` in data-layer, user-directory, assistant-model |
+| data | `dynamodb.get started` / `... finished` (every table operation), `cognito.adminDeleteUser`, `appsync.publish`, `bedrock.streamTurn` | `traceAsync` in data-layer, user-directory, live-channel, assistant-model |
 
 - **Fields on every trace line:** `layer`, `step` and `phase` (`start` or `end`).
 - **Fields on finish lines:** `outcome` (`ok` or `error`) and `durationMs`, plus `errorName` and `errorMessage` on errors.
@@ -254,10 +342,10 @@ fields @timestamp, @log, service, level, message, reason, status
 
 | Handler | Entry point | Orchestrators | Services | Data tier (through services) |
 |---|---|---|---|---|
-| **workspace** | 13 API routes behind the permission authorizer | 13 | workspace, spool, member, usage | data-layer |
-| **identity** | `/me`, `/me/deletion-impact`, `/user/setup` (Cognito JWT authorizer) | 5 | account (facade), user | data-layer, user-directory |
+| **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage, live-update, notification | data-layer, live-channel |
+| **identity** | `/me`, `/me/deletion-impact`, `/me/notifications`, `/me/notification-settings`, `/user/setup` (Cognito JWT authorizer) | 9 | account (facade), user, notification | data-layer, user-directory |
 | **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
-| **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 1 (`handleAuthorize`) | member | data-layer |
+| **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 2 (`handleAuthorize` for people, `handleAuthorizeConnection` for a connection's key) | member, connection | data-layer |
 | **cognito-triggers** | Cognito `CustomMessage` trigger | 1 (`handleSignInCodeMessage`) | none | none |
 | **health** | `GET /health` (public) | 1 (`handleHealthCheck`) | none | none |
 

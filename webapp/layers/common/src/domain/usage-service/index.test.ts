@@ -103,3 +103,43 @@ describe('deleteForSpool', () => {
     expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
   });
 });
+
+describe('what was left after each event', () => {
+  const added = { id: 'added', remainingWeightG: 1000 };
+  const weighed = (remainingWeightG: number, usedWeightG: number) => ({ id: 'weighed', remainingWeightG, usedWeightG });
+  const print = (usedWeightG: number, remainingWeightG: number, flags?: string[]) => ({ id: `print ${usedWeightG}`, printId: 'p', usedWeightG, remainingWeightG, ...(flags ? { flags } : {}) });
+  /** Each event as [what it used, what was left]. */
+  const listed = async (...events: object[]) => {
+    ddbMock.on(QueryCommand).resolves({ Items: events as Record<string, unknown>[] });
+    return (await service.listUsageEvents('spool-1')).map(({ usedWeightG, remainingWeightG }) => [usedWeightG, remainingWeightG]);
+  };
+
+  test('is as stored when everything arrived in order', async () => {
+    expect(await listed(added, print(40, 960), weighed(950, 10), print(50, 900))).toEqual([[undefined, 1000], [40, 960], [10, 950], [50, 900]]);
+  });
+
+  test('counts a print that was reported after a later one', async () => {
+    expect(await listed(added, print(30, 930), print(40, 960))).toEqual([[undefined, 1000], [30, 970], [40, 930]]);
+  });
+
+  test('a weigh-in used less than it seemed once a print from before it turns up', async () => {
+    expect(await listed(added, print(42, 950, ['already_weighed']), weighed(950, 50))).toEqual([[undefined, 1000], [42, 958], [8, 950]]);
+  });
+
+  test('counts a print from before the spool was added, after that day', async () => {
+    expect(await listed(print(42, 958), added, print(8, 950))).toEqual([[undefined, 1000], [42, 958], [8, 950]]);
+  });
+
+  test('leaves one the first weight already counted before it', async () => {
+    const early = { ...print(42, 1000, ['already_weighed']) };
+    expect(await listed(early, added)).toEqual([[42, 1000], [undefined, 1000]]);
+  });
+
+  test('never goes below nothing', async () => {
+    expect(await listed({ ...added, remainingWeightG: 30 }, print(50, 0, ['ran_out']))).toEqual([[undefined, 30], [50, 0]]);
+  });
+
+  test('is left alone where an old event has no weight', async () => {
+    expect(await listed({ id: 'old', usedWeightG: 5 }, weighed(700, 20))).toEqual([[5, undefined], [20, 700]]);
+  });
+});

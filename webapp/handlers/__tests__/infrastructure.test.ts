@@ -75,6 +75,37 @@ describe('the assistant model', () => {
   });
 });
 
+describe('live updates', () => {
+  const stack = read(WEBAPP, 'infrastructure', 'live-updates.yaml');
+
+  // Runs the handler as it's deployed: AppSync's own runtime can't be had here.
+  const subscribe = (path: string, sub: string) => {
+    const [, code] = /CodeHandlers: \|\n((?: {8}.*\n|\n)+)/.exec(stack)!;
+    const body = code.replace(/^\s*import .*$/m, '').replace('export function', 'function');
+    const util = { unauthorized: () => { throw new Error('Unauthorized'); } };
+    // eslint-disable-next-line @typescript-eslint/no-implied-eval -- our own file
+    new Function('util', 'ctx', `${body}; onSubscribe(ctx);`)(util, { info: { channel: { path } }, identity: { sub } });
+  };
+
+  it('lets people listen to their own channel only', () => {
+    expect(() => subscribe('/users/user-1', 'user-1')).not.toThrow();
+    for (const path of ['/users/user-2', '/users/*', '/users', '/users/user-1/*', '/users/user-1/more']) {
+      expect(() => subscribe(path, 'user-1')).toThrow('Unauthorized');
+    }
+  });
+
+  it('lets only the backend send', () => {
+    const publishers = [...stack.matchAll(/PublishAuthModes:\n\s+- AuthType: (\w+)\n(\s+- AuthType)?/g)].map(([, mode, another]) => [mode, another]);
+    expect(publishers).toEqual([['AWS_IAM', undefined], ['AWS_IAM', undefined]]);
+    expect(template.match(/Action: appsync:EventPublish/g)).toHaveLength(1);
+    expect(read(PIPELINE, 'iam', 'webapp-boundary-policy.json')).toContain('"appsync:EventPublish"');
+  });
+
+  it('lets the website read which request a response belongs to', () => {
+    expect(template).toMatch(/ExposeHeaders:\n\s+- X-Correlation-Id/);
+  });
+});
+
 describe('the pipeline', () => {
   const pipeline = read(PIPELINE, 'template.yaml');
   const deploy = read(PIPELINE, 'infrastructure', 'buildspec', 'deploy.yml');
@@ -97,6 +128,12 @@ describe('the pipeline', () => {
     expect(parameters.filter((name) => !deploy.includes(`"${name}=$`))).toEqual([]);
     expect(parameters.filter((name) => !pipeline.includes(`!Ref ${name}`))).toEqual([]);
     expect(parameters.filter((name) => example.split(`"${name}=`).length !== 3)).toEqual([]); // dev and prd
+  });
+
+  it('builds the website with every setting it has', () => {
+    const settings = [...read(WEBAPP, 'website', '.env.example').matchAll(/^(VITE_\w+)=/gm)].map((match) => match[1]);
+    expect(settings.length).toBeGreaterThan(0);
+    expect(settings.filter((name) => !deploy.includes(`${name}=`))).toEqual([]);
   });
 
   it('reads only outputs that template.yaml has', () => {

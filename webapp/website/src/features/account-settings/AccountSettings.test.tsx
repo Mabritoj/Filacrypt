@@ -7,6 +7,7 @@ import { server } from '../../test/msw/server';
 import { AccountSettings } from './AccountSettings';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
+import { mockNotificationSettings } from '../../api/mock/notifications';
 import { mockMembers } from '../../api/mock/members';
 import { mockDeletionImpact } from '../../api/mock/deletionImpact';
 import type { DeletionImpactWorkspace } from '../../api/user';
@@ -15,7 +16,10 @@ import { signOut } from 'aws-amplify/auth';
 
 const mockSignOut = vi.mocked(signOut);
 
-function renderAccountSettings(deletionImpactWorkspaces: DeletionImpactWorkspace[] = []) {
+function renderAccountSettings(
+  deletionImpactWorkspaces: DeletionImpactWorkspace[] = [],
+  path = '/account',
+) {
   server.use(
     http.get(`${import.meta.env.VITE_API_URL}/me`, () =>
       HttpResponse.json({ user: mockUser, workspaceIds: ['ws-1'] }),
@@ -45,7 +49,7 @@ function renderAccountSettings(deletionImpactWorkspaces: DeletionImpactWorkspace
     queryClient,
     ...render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>
           <AccountSettings />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -159,6 +163,22 @@ describe('AccountSettings', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'General' }));
 
     expect(screen.getByRole('radio', { name: 'Kilograms' })).toBeChecked();
+  });
+
+  it('opens on the tab its address names, and on General for one it does not have', async () => {
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/me/notification-settings`, () =>
+        HttpResponse.json({ settings: mockNotificationSettings }),
+      ),
+    );
+    const { unmount } = renderAccountSettings([], '/account?tab=notifications');
+    expect(await screen.findByRole('switch', { name: 'Spool running low' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(await screen.findByRole('heading', { name: 'Profile' })).toBeInTheDocument();
+    unmount();
+
+    renderAccountSettings([], '/account?tab=nope');
+    expect(await screen.findByRole('tab', { name: 'General', selected: true })).toBeInTheDocument();
   });
 
   it('shows an error message if account deletion fails', async () => {
@@ -335,6 +355,32 @@ describe('AccountSettings', () => {
       expect(screen.queryByText(mockUser.username)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Delete account' })).not.toBeInTheDocument();
     });
+  });
+
+  it('has connections for owners and admins only', async () => {
+    renderAccountSettings();
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/connections`, () =>
+        HttpResponse.json({ connections: [] }),
+      ),
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/printers`, () =>
+        HttpResponse.json({ printers: [] }),
+      ),
+    );
+    fireEvent.click(await screen.findByRole('tab', { name: 'Connections' }));
+    expect(screen.getByRole('button', { name: 'Add connection' })).toBeInTheDocument();
+  });
+
+  it('has no connections tab for a member', async () => {
+    renderAccountSettings();
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () =>
+        HttpResponse.json({ workspace: { ...mockWorkspace, callerRole: 'member' } }),
+      ),
+    );
+
+    expect(await screen.findByRole('tab', { name: 'Members' })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Connections' })).not.toBeInTheDocument();
   });
 
   it('shows the header while account data is still loading', async () => {

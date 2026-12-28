@@ -6,9 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../../test/msw/server';
 import { FilamentDetail } from './FilamentDetail';
-import type { Spool } from '../../api/types';
+import type { Printer, Spool } from '../../api/types';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
+import { mockPrinters } from '../../api/mock/printers';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUsageEvents } from '../../api/mock/usageEvents';
 
@@ -35,6 +36,7 @@ beforeEach(() => {
         usageEvents: mockUsageEvents.filter((event) => event.spoolId === params.id),
       }),
     ),
+    http.get(`${API}/printers`, () => HttpResponse.json({ printers: mockPrinters })),
     http.get(`${API}/spools`, () => HttpResponse.json({ spools: mockSpools })),
     http.patch(`${API}/spools/:id`, async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>;
@@ -74,7 +76,7 @@ function renderAtSpool(id: string) {
 async function openSpool(id = 'spool-galaxy-black') {
   renderAtSpool(id);
   await screen.findByRole('heading', { level: 1 });
-  await screen.findByRole('heading', { name: 'Weight history' });
+  await screen.findByRole('heading', { name: 'Usage history' });
 }
 
 function mockSpool(changes: Partial<Spool>) {
@@ -205,7 +207,7 @@ describe('FilamentDetail', () => {
 
       const button = await screen.findByRole('button', { name: 'Update weight' });
       expect(button).toHaveFocus();
-      expect(patchBodies).toEqual([{ remainingWeightG: 500 }]);
+      expect(patchBodies).toEqual([{ remainingWeightG: 500, expectedRemainingWeightG: 720 }]);
       expect(screen.getByText('left of 1000 g (50%)')).toBeInTheDocument();
     });
 
@@ -248,6 +250,44 @@ describe('FilamentDetail', () => {
       expect(patchBodies).toEqual([]);
     });
 
+    it('says when a print changed the weight meanwhile, and goes by the new one', async () => {
+      await openSpool();
+      click('Update weight');
+      slideTo(500);
+      server.use(
+        http.patch(
+          `${API}/spools/:id`,
+          () =>
+            HttpResponse.json(
+              { error: { code: 'WEIGHT_CHANGED', message: 'Refused' } },
+              { status: 409 },
+            ),
+          { once: true },
+        ),
+      );
+      mockSpool({ remainingWeightG: 678 });
+      click('Save weight');
+
+      expect(await screen.findByText(/weight just changed. It has 678 g now/)).toBeInTheDocument();
+      expect(screen.queryByText('Refused')).not.toBeInTheDocument();
+      expect(slider()).toHaveValue('500');
+      expect(screen.getByText('178 g used')).toBeInTheDocument();
+
+      click('Save weight');
+      await screen.findByRole('button', { name: 'Update weight' });
+      expect(patchBodies).toEqual([{ remainingWeightG: 500, expectedRemainingWeightG: 678 }]);
+    });
+
+    it('says so too when the page finds out by itself', async () => {
+      await openSpool();
+      click('Update weight');
+      mockSpool({ remainingWeightG: 678 });
+
+      fireEvent(document, new Event('visibilitychange', { bubbles: true }));
+
+      expect(await screen.findByText(/It has 678 g now/)).toBeInTheDocument();
+    });
+
     it('keeps the slider where it was when saving fails', async () => {
       await openSpool();
       server.use(http.patch(`${API}/spools/:id`, failWith('Could not save the weight')));
@@ -260,33 +300,10 @@ describe('FilamentDetail', () => {
     });
   });
 
-  describe('weight history', () => {
-    it('lists every weight, newest first', async () => {
-      await openSpool();
-      await screen.findByText('Added');
-
-      const entries = screen.getAllByRole('listitem').map((item) => item.textContent);
-      expect(entries).toEqual([
-        expect.stringMatching(/Jul 4.*Used 42 g720 g/),
-        expect.stringMatching(/Jul 2.*Added back 62 g762 g/),
-        expect.stringMatching(/Jun 28.*Used 300 g700 g/),
-        expect.stringMatching(/Nov 20, 2025Added1000 g/),
-      ]);
-      expect(screen.getByText('280 g used')).toBeInTheDocument();
-    });
-
-    it('starts with the day it was added for a spool from before there was a history', async () => {
-      await openSpool('spool-signal-orange');
-
-      const entry = await screen.findByRole('listitem');
-      expect(entry).toHaveTextContent('Added');
-      expect(entry).not.toHaveTextContent(/\d g/);
-      expect(screen.getByText(/each time you update the weight/i)).toBeInTheDocument();
-    });
-
+  describe('usage history', () => {
     it('is loaded again after the weight changes', async () => {
       await openSpool();
-      await screen.findByText('Used 42 g');
+      await screen.findByText('42 g');
       server.use(
         http.get(`${API}/spools/:id/usage`, () =>
           HttpResponse.json({
@@ -307,7 +324,7 @@ describe('FilamentDetail', () => {
       slideTo(709);
       click('Save weight');
 
-      const line = (await screen.findByText('Used 11 g')).closest('li');
+      const line = (await screen.findByText('11 g')).closest('li');
       expect(line).toHaveTextContent('Today');
     });
 
@@ -317,6 +334,119 @@ describe('FilamentDetail', () => {
 
       expect(await screen.findByText(/history didn't load/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Update weight' })).toBeInTheDocument();
+    });
+  });
+
+  describe('where it is loaded', () => {
+    const place = async () => within(await screen.findByRole('region', { name: 'Loaded in' }));
+    let printers: Printer[];
+    let sent: unknown[];
+
+    beforeEach(() => {
+      printers = mockPrinters;
+      sent = [];
+      server.use(
+        http.get(`${API}/printers`, () => HttpResponse.json({ printers })),
+        http.put(`${API}/printers/:id/slots/:slot`, async ({ params, request }) => {
+          const { spoolId, expectedSpoolId } = (await request.json()) as Record<string, string>;
+          sent.push([params.id, params.slot, spoolId, expectedSpoolId]);
+          const loaded = { ...mockPrinters[0].slots[0], slot: Number(params.slot), spoolId };
+          printers = mockPrinters.map((printer) => ({
+            ...printer,
+            slots: printer.id === params.id ? [loaded] : [],
+          }));
+          return HttpResponse.json({ loaded });
+        }),
+        http.delete(`${API}/printers/:id/slots/:slot`, ({ params }) => {
+          sent.push([params.id, params.slot]);
+          printers = mockPrinters.map((printer) => ({ ...printer, slots: [] }));
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+    });
+
+    it('moves it to another slot', async () => {
+      await openSpool();
+      expect((await place()).getByText('MK3.9, slot 2')).toBeInTheDocument();
+
+      click('Move');
+      const panel = within(screen.getByRole('dialog', { name: 'Load Galaxy Black' }));
+      expect(panel.getByRole('button', { name: 'Slot 2 Here now' })).toBeDisabled();
+      fireEvent.click(
+        within(panel.getByRole('region', { name: 'CORE One' })).getByRole('button', {
+          name: 'Slot 1 Empty',
+        }),
+      );
+
+      expect(await (await place()).findByText('CORE One')).toBeInTheDocument();
+      expect(sent).toEqual([['printer-core', '1', 'spool-galaxy-black', null]]);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('unloads it', async () => {
+      await openSpool();
+      await place();
+
+      click('Unload');
+
+      expect(await screen.findByText('Not in a printer')).toBeInTheDocument();
+      expect(sent).toEqual([['printer-mmu', '2']]);
+    });
+
+    it('loads one that is not in a printer, in place of what is there', async () => {
+      await openSpool('spool-sakura-pink');
+      expect((await place()).getByText('Not in a printer')).toBeInTheDocument();
+
+      click('Load');
+      fireEvent.click(await screen.findByRole('button', { name: 'Slot 2 Galaxy Black' }));
+
+      expect(await screen.findByText('MK3.9, slot 2')).toBeInTheDocument();
+      expect(sent).toEqual([['printer-mmu', '2', 'spool-sakura-pink', 'spool-galaxy-black']]);
+    });
+
+    it('says what went wrong', async () => {
+      server.use(
+        http.delete(`${API}/printers/:id/slots/:slot`, failWith('Failed to unload spool')),
+        http.put(`${API}/printers/:id/slots/:slot`, failWith('Failed to load spool')),
+      );
+      await openSpool();
+      await place();
+
+      click('Unload');
+      expect(await screen.findByText('Failed to unload spool')).toBeInTheDocument();
+
+      click('Move');
+      click('Slot 3 Empty');
+      expect(await screen.findByText('Failed to load spool')).toBeInTheDocument();
+    });
+
+    it('shows where it is without buttons to someone who may not update it', async () => {
+      mockPermissions({ update: false, delete: false });
+      await openSpool();
+
+      expect((await place()).getByText('MK3.9, slot 2')).toBeInTheDocument();
+      expect((await place()).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('does not offer to load an empty spool', async () => {
+      printers = [mockPrinters[1]];
+      mockSpool({ status: 'empty' });
+      await openSpool();
+
+      expect((await place()).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('is left out of a workspace without printers', async () => {
+      printers = [];
+      await openSpool();
+      await waitFor(() => expect(screen.queryByText('Loaded in')).not.toBeInTheDocument());
+    });
+
+    it('says so when the printers cannot be loaded', async () => {
+      server.use(http.get(`${API}/printers`, failWith('nope')));
+      await openSpool();
+
+      expect(await screen.findByText(/checking which printer/)).toBeInTheDocument();
     });
   });
 

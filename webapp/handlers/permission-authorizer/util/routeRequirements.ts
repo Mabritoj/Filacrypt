@@ -1,6 +1,14 @@
 import type { FilamentPermissions } from 'member-service';
 
 export type RouteRequirement =
+  | (PeopleRequirement & {
+      /** Whether a connection's key is good for it too. Not unless a route says so. */
+      connections?: true;
+    })
+  /** The connection in the path, and nobody else. */
+  | { kind: 'connectionItself' };
+
+type PeopleRequirement =
   | { kind: 'member' }
   | { kind: 'ownerOrAdmin' }
   | { kind: 'ownerOnly' }
@@ -27,4 +35,19 @@ export const ROUTE_REQUIREMENTS: Record<string, RouteRequirement> = {
   'PATCH /workspaces/{workspaceId}/members/{userId}/role': { kind: 'ownerOnly' },
   'PATCH /workspaces/{workspaceId}/members/{userId}/permissions': { kind: 'ownerOrAdmin' },
   'DELETE /workspaces/{workspaceId}/members/{userId}': { kind: 'removeMember' },
+  'GET /workspaces/{workspaceId}/printers': { kind: 'filament', action: 'read', connections: true },
+  'POST /workspaces/{workspaceId}/printers': { kind: 'ownerOrAdmin' },
+  'PATCH /workspaces/{workspaceId}/printers/{printerId}': { kind: 'ownerOrAdmin' },
+  'DELETE /workspaces/{workspaceId}/printers/{printerId}': { kind: 'ownerOrAdmin' },
+  'GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'read' },
+  'PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'update', connections: true },
+  'DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'update', connections: true },
+  'POST /workspaces/{workspaceId}/prints': { kind: 'filament', action: 'update', connections: true },
+  'GET /workspaces/{workspaceId}/prints/needs-spool': { kind: 'filament', action: 'read' },
+  'PUT /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool': { kind: 'filament', action: 'update' },
+  'GET /workspaces/{workspaceId}/connections': { kind: 'ownerOrAdmin' },
+  'POST /workspaces/{workspaceId}/connections': { kind: 'ownerOrAdmin' },
+  'PATCH /workspaces/{workspaceId}/connections/{connectionId}': { kind: 'ownerOrAdmin' },
+  'DELETE /workspaces/{workspaceId}/connections/{connectionId}': { kind: 'ownerOrAdmin' },
+  'PUT /workspaces/{workspaceId}/connections/{connectionId}/printers': { kind: 'connectionItself' },
 };

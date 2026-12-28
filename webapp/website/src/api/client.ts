@@ -1,4 +1,5 @@
 import { fetchAuthSession } from 'aws-amplify/auth';
+import { rememberOwnRequest } from './ownRequests';
 
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
   const session = await fetchAuthSession();
@@ -12,28 +13,43 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  return fetch(`${import.meta.env.VITE_API_URL}${path}`, {
+  const response = await fetch(`${import.meta.env.VITE_API_URL}${path}`, {
     ...init,
     headers,
   });
+  rememberOwnRequest(response);
+  return response;
 }
 
 export const PERMISSION_DENIED_MESSAGE = "You don't have permission to do that.";
 
-export async function parseApiError(response: Response, fallback: string): Promise<Error> {
+/** A failure the API answered with. `code` says which one, e.g. `SLOT_CHANGED`. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export async function parseApiError(response: Response, fallback: string): Promise<ApiError> {
   if (response.status === 403) {
-    return new Error(PERMISSION_DENIED_MESSAGE);
+    return new ApiError(PERMISSION_DENIED_MESSAGE, response.status);
   }
   try {
     const body = await response.json();
-    return new Error(body.error?.message ?? fallback);
+    return new ApiError(body.error?.message ?? fallback, response.status, body.error?.code);
   } catch {
-    return new Error(fallback);
+    return new ApiError(fallback, response.status);
   }
 }
 
 interface ApiRequest {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   /** Sent as JSON. */
   body?: unknown;
 }

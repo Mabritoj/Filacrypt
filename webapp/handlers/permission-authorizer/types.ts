@@ -8,10 +8,7 @@ export interface AuthorizerEvent {
 }
 
 /** Passed to the workspace function as `requestContext.authorizer.lambda`. */
-export interface AuthorizerContext {
-  userId: string;
-  role: string;
-}
+export type AuthorizerContext = { userId: string; role: string } | { connectionId: string; connectionName: string };
 
 /** A simple response (EnableSimpleResponses: true). */
 export type AuthorizerResult = { isAuthorized: true; context: AuthorizerContext } | { isAuthorized: false };

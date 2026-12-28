@@ -1,5 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
-import { DynamoDBDocumentClient, BatchGetCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, BatchGetCommand, BatchWriteCommand, DeleteCommand, GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { handler } from '../index.js';
 import { workspaceEvent, jsonBody, conditionalCheckFailed } from './helpers.js';
 
@@ -213,13 +213,21 @@ describe('PATCH /workspaces/{workspaceId}/members/{userId}/permissions', () => {
 });
 
 describe('DELETE /workspaces/{workspaceId}/members/{userId}', () => {
-  test('removes the member and returns 204', async () => {
+  beforeEach(() => {
+    ddbMock.on(QueryCommand).resolves({ Items: [{ PK: 'USER#user-2', SK: 'NOTIFICATION#n-1', workspaceId: 'ws-1' }, { PK: 'USER#user-2', SK: 'NOTIFICATION#n-2', workspaceId: 'ws-2' }] });
+    ddbMock.on(BatchWriteCommand).resolves({});
+  });
+
+  test('removes the member, and what they were told about this workspace, and returns 204', async () => {
     ddbMock.on(DeleteCommand).resolves({});
 
     const result = await handler(workspaceEvent('DELETE', '/workspaces/ws-1/members/user-2', target));
 
     expect(result.statusCode).toBe(204);
     expect(ddbMock.commandCalls(DeleteCommand)[0].args[0].input.Key).toEqual(MEMBER_KEY);
+    expect(ddbMock.commandCalls(BatchWriteCommand)[0].args[0].input.RequestItems).toEqual({
+      'test-table': [{ DeleteRequest: { Key: { PK: 'USER#user-2', SK: 'NOTIFICATION#n-1' } } }],
+    });
   });
 
   test('returns 404 when the target is not a member', async () => {

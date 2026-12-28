@@ -1,0 +1,35 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px 0;
+}
+
+.current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 12px 10px 14px;
+}
+
+.spool {
+  flex: none;
+  max-width: 40px;
+}
+
+.currentText {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.currentName {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.currentActions {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}

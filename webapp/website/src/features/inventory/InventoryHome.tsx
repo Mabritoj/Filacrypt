@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { MaterialType } from '../../api/types';
+import { usePrinters } from '../../api/printers';
 import { useSpools } from '../../api/spools';
 import { usePreferences, useUpdateUserPreferences } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
@@ -33,6 +34,8 @@ export function InventoryHome() {
   const preferences = usePreferences();
   const spoolsQuery = useSpools(workspaceId ?? '');
   const workspaceQuery = useWorkspace(workspaceId ?? '');
+  // Only a label on the cards, so the page doesn't wait for it.
+  const { data: printers } = usePrinters(workspaceId ?? '');
   const isPhone = useIsPhone();
   const [search, setSearch] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -43,6 +46,10 @@ export function InventoryHome() {
 
   const spoolsData = spoolsQuery.data;
   const spools = useMemo(() => spoolsData ?? [], [spoolsData]);
+  const printerNames = useMemo(
+    () => new Map((printers ?? []).map(({ id, name }) => [id, name])),
+    [printers],
+  );
   const lowStockThresholdG = workspaceQuery.data?.lowStockThresholdG ?? 0;
 
   const {
@@ -103,7 +110,7 @@ export function InventoryHome() {
     );
   }
 
-  if (spoolsQuery.isError || workspaceQuery.isError) {
+  if (spoolsQuery.isLoadingError || workspaceQuery.isError) {
     return (
       <PageShell centered header={<AppHeader />}>
         <ErrorMessage message="Something went wrong loading your inventory." />
@@ -217,6 +224,7 @@ export function InventoryHome() {
       ) : (
         <SpoolSections
           sections={pageSections}
+          printerNames={printerNames}
           lowStockThresholdG={lowStockThresholdG}
           weightUnit={preferences.weightUnit}
           temperatureUnit={preferences.temperatureUnit}

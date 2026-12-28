@@ -48,6 +48,10 @@ const send = (method: string, url: string, opts: Parameters<typeof identityEvent
 /** [method, path, expectedOrchestrator] */
 const ROUTES: [string, string, string][] = [
   ['GET', '/me/deletion-impact', 'handleGetDeletionImpact'],
+  ['GET', '/me/notifications', 'handleListNotifications'],
+  ['PATCH', '/me/notifications', 'handleReadNotifications'],
+  ['GET', '/me/notification-settings', 'handleGetNotificationSettings'],
+  ['PATCH', '/me/notification-settings', 'handleUpdateNotificationSettings'],
   ['GET', '/me', 'handleGetMe'],
   ['PATCH', '/me', 'handleUpdatePreferences'],
   ['DELETE', '/me', 'handleDeleteMe'],
@@ -81,6 +85,8 @@ describe('route dispatch', () => {
 describe('web layer concerns', () => {
   it.each([
     ['PUT', '/me'],
+    ['DELETE', '/me/notifications'],
+    ['POST', '/me/notification-settings'],
     ['POST', '/me'],
     ['GET', '/user/setup'],
     ['POST', '/user'],
@@ -115,6 +121,10 @@ describe('web layer concerns', () => {
 
   it.each([
     ['GET', '/me/deletion-impact', 'Failed to compute deletion impact'],
+    ['GET', '/me/notifications', 'Failed to fetch notifications'],
+    ['PATCH', '/me/notifications', 'Failed to mark notifications as read'],
+    ['GET', '/me/notification-settings', 'Failed to fetch notification settings'],
+    ['PATCH', '/me/notification-settings', 'Failed to update notification settings'],
     ['GET', '/me', 'Failed to fetch current user'],
     ['PATCH', '/me', 'Failed to update user preferences'],
     ['DELETE', '/me', 'Failed to delete account'],

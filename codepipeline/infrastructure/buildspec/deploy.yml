@@ -50,6 +50,7 @@ phases:
         API_URL="$(output ApiUrl)"
         USER_POOL_ID="$(output UserPoolId)"
         USER_POOL_CLIENT_ID="$(output UserPoolClientId)"
+        EVENTS_URL="$(output EventsUrl)"
         WEBSITE_BUCKET="$(output WebsiteBucketName)"
         DISTRIBUTION_ID="$(output CloudFrontDistributionId)"
 
@@ -60,6 +61,7 @@ phases:
         VITE_COGNITO_USER_POOL_ID=$USER_POOL_ID
         VITE_COGNITO_CLIENT_ID=$USER_POOL_CLIENT_ID
         VITE_CHAT_URL=/chat
+        VITE_EVENTS_URL=$EVENTS_URL
         EOF
         cat .env.production.local
 

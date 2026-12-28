@@ -7,7 +7,14 @@ import { ComingSoon } from './routes/ComingSoon';
 import { RequireAuth } from './components/RequireAuth';
 import { AuthenticatedLayout } from './routes/AuthenticatedLayout';
 import { lazyPage } from './routes/lazyPage';
-import { AccountSettings, FilamentDetail, InventoryHome, ScanSpool, Setup } from './routes/pages';
+import {
+  AccountSettings,
+  FilamentDetail,
+  InventoryHome,
+  PrintersPage,
+  ScanSpool,
+  Setup,
+} from './routes/pages';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PageShell } from './components/PageShell';
 import { LoadingSpool } from './components/LoadingSpool';
@@ -59,6 +66,7 @@ export function App() {
               <Route element={<AuthenticatedLayout />}>
                 <Route path="/inventory" element={<InventoryHome />} />
                 <Route path="/inventory/:id" element={<FilamentDetail />} />
+                <Route path="/printers" element={<PrintersPage />} />
                 <Route path="/scan" element={<ScanSpool />} />
                 <Route path="/account" element={<AccountSettings />} />
               </Route>

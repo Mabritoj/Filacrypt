@@ -1,0 +1,46 @@
+.printers {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 18px 0;
+}
+
+.printerName {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 12px;
+}
+
+.spool {
+  flex: none;
+  max-width: 38px;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font: 600 var(--text-md) / 1.3 var(--font-sans);
+  color: var(--color-text);
+}

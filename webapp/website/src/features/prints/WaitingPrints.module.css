@@ -1,0 +1,42 @@
+.card {
+  margin-bottom: 16px;
+  padding: 16px 18px 6px;
+}
+
+.error {
+  margin-bottom: 16px;
+}
+
+.why {
+  margin-top: 2px;
+}
+
+.list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.part {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.part > :last-child {
+  flex: none;
+}
+
+.text,
+.part > .text {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}

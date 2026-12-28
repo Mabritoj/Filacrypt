@@ -10,6 +10,10 @@ export const FilamentDetail = lazyPage(
   'FilamentDetail',
 );
 export const ScanSpool = lazyPage(() => import('../features/scan-spool/ScanSpool'), 'ScanSpool');
+export const PrintersPage = lazyPage(
+  () => import('../features/printers/PrintersPage'),
+  'PrintersPage',
+);
 export const AccountSettings = lazyPage(
   () => import('../features/account-settings/AccountSettings'),
   'AccountSettings',

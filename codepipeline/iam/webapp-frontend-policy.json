@@ -62,13 +62,15 @@
       "Action": "iam:CreateServiceLinkedRole",
       "Resource": [
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/aws-service-role/ops.apigateway.amazonaws.com/*",
-        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/aws-service-role/email.cognito-idp.amazonaws.com/*"
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/aws-service-role/email.cognito-idp.amazonaws.com/*",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/aws-service-role/appsync.amazonaws.com/*"
       ],
       "Condition": {
         "StringEquals": {
           "iam:AWSServiceName": [
             "ops.apigateway.amazonaws.com",
-            "email.cognito-idp.amazonaws.com"
+            "email.cognito-idp.amazonaws.com",
+            "appsync.amazonaws.com"
           ]
         }
       }

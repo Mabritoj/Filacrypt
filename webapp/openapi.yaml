@@ -43,8 +43,14 @@ tags:
     description: Who may use a workspace, and what they may do there
   - name: Spools
     description: Filament spool inventory, scoped to a workspace
+  - name: Printers
+    description: Printers, and which spool is in which of their slots
+  - name: Prints
+    description: What prints used, and of which spool
+  - name: Connections
+    description: Services that act for a workspace with a key of their own
   - name: Usage Events
-    description: A spool's weight history
+    description: A spool's history of prints and weights
 
 paths:
   /health:
@@ -217,6 +223,137 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /me/notifications:
+    get:
+      tags: [Identity]
+      summary: List your notifications
+      operationId: listNotifications
+      description: >
+        The caller's own, newest first, at most 100. They are removed after 90
+        days, or when the caller leaves the workspace they are about.
+      parameters:
+        - name: workspaceId
+          in: query
+          description: Only those about this workspace
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notifications, unreadCount]
+                properties:
+                  notifications:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  unreadCount:
+                    type: integer
+                    description: How many of these are unread
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Identity]
+      summary: Mark notifications as read
+      operationId: readNotifications
+      description: An ID that isn't in the caller's own list is skipped.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [readIds]
+              properties:
+                readIds:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: string
+      responses:
+        '204':
+          description: Marked as read
+        '400':
+          description: '`readIds` is missing, empty or too long'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /me/notification-settings:
+    get:
+      tags: [Identity]
+      summary: Get which kinds of notification you get
+      operationId: getNotificationSettings
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/NotificationSettings'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Identity]
+      summary: Turn kinds of notification on or off
+      operationId: updateNotificationSettings
+      description: >
+        Send only the kinds that change. It counts for the caller alone, and for
+        notifications from then on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                needs_spool:
+                  type: boolean
+                low_stock:
+                  type: boolean
+                check_print:
+                  type: boolean
+      responses:
+        '200':
+          description: All the settings, as they are now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [settings]
+                properties:
+                  settings:
+                    $ref: '#/components/schemas/NotificationSettings'
+        '400':
+          description: A kind that doesn't exist, or a value that isn't true or false
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /user/setup:
     post:
       tags: [Identity]
@@ -379,7 +516,7 @@ paths:
         `id`, `workspaceId`, `addedBy`, `createdAt` and `updatedAt` are always
         set by the server. A value sent for one of them is ignored, like any
         other field that isn't in `NewSpool`. The starting weight opens the
-        spool's weight history. Needs filament `create`.
+        spool's usage history. Needs filament `create`.
       requestBody:
         required: true
         content:
@@ -480,6 +617,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: "`WEIGHT_CHANGED`: the spool no longer weighs `expectedRemainingWeightG`"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -488,7 +631,7 @@ paths:
       tags: [Spools]
       summary: Delete a spool
       operationId: deleteSpool
-      description: Immediate and permanent, with the spool's weight history. There is no undo. Needs filament `delete`.
+      description: Immediate and permanent, with the spool's usage history. There is no undo. A spool in a printer is unloaded first. Needs filament `delete`.
       responses:
         '204':
           description: Deleted
@@ -496,6 +639,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           description: No spool with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`SLOT_CHANGED`: the spool was loaded into a printer at the same moment"
           content:
             application/json:
               schema:
@@ -511,13 +660,15 @@ paths:
       - $ref: '#/components/parameters/SpoolId'
     get:
       tags: [Usage Events]
-      summary: List a spool's weight history
+      summary: List a spool's usage history
       operationId: listUsageEvents
       description: >
-        Oldest first: one event when the spool was added, then one for every
-        change to its `remainingWeightG`. The API records these itself, on
-        create and on update; there is no endpoint to add one. Spools added
-        before this existed start with their next weight change.
+        Oldest first: one event when the spool was added, one for every print
+        that used it and one for every weight set by hand. The API records
+        these itself; there is no endpoint to add one. Spools added before this
+        existed start with their next weight change. What was left after each
+        event is worked out on every read, so a print that is reported late or
+        moved to another spool corrects the events after it.
 
         Returns `200` with an empty array if the spool exists but has no
         usage events — a `404` here specifically means the spool itself
@@ -550,6 +701,660 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/printers:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Printers]
+      summary: List printers, with what is loaded in each slot
+      operationId: listPrinters
+      security:
+        - CognitoAuth: []
+        - ConnectionKey: []
+      description: Oldest first. Needs filament `read`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [printers]
+                properties:
+                  printers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Printer'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Printers]
+      summary: Add a printer
+      operationId: createPrinter
+      description: Owner or admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPrinter'
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [printer]
+                properties:
+                  printer:
+                    $ref: '#/components/schemas/Printer'
+        '400':
+          description: A field is missing, unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/printers/{printerId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/PrinterId'
+    patch:
+      tags: [Printers]
+      summary: Update a printer
+      operationId: updatePrinter
+      description: >
+        Partial update: send only the fields you want to change. A slot can only
+        go when it is empty. Owner or admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdatePrinterInput'
+      responses:
+        '200':
+          description: Updated printer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [printer]
+                properties:
+                  printer:
+                    $ref: '#/components/schemas/Printer'
+        '400':
+          description: A field is unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No printer with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`SLOTS_IN_USE`: a slot that would go still has a spool. `SLOT_CHANGED`: a slot was changed at the same moment."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Printers]
+      summary: Remove a printer
+      operationId: deletePrinter
+      description: >
+        Final: adding it again makes a new printer. Its spools are unloaded and
+        keep their weight and history. Owner or admin.
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No printer with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`SLOT_CHANGED`: a slot was changed at the same moment"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/PrinterId'
+      - $ref: '#/components/parameters/Slot'
+    get:
+      tags: [Printers]
+      summary: Get what is in a slot, and what was in it before
+      operationId: getSlot
+      description: Needs filament `read`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [slot]
+                properties:
+                  slot:
+                    $ref: '#/components/schemas/SlotDetails'
+        '400':
+          description: The slot isn't a whole number from 1 to 16
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No printer with this ID in this workspace, or it doesn't have this slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Printers]
+      summary: Load a spool into a slot
+      operationId: loadSlot
+      security:
+        - CognitoAuth: []
+        - ConnectionKey: []
+      description: >
+        The spool becomes `in_use`. It leaves the slot it was in, if any, and the
+        spool that was in this slot is unloaded. Loading the spool that is
+        already there changes nothing. With a tag it is the one spool that has
+        it; if none or several have, the slot is emptied. The same tag again
+        never takes out what someone put there since. Needs filament `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoadSlotInput'
+      responses:
+        '200':
+          description: Loaded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [loaded]
+                properties:
+                  loaded:
+                    type: object
+                    nullable: true
+                    description: "`null` when the slot was emptied, or its printer isn't matched"
+                    allOf:
+                      - $ref: '#/components/schemas/LoadedSlot'
+        '400':
+          description: The slot or a field has a value it can't hold, or a field is unknown. `error.fields` lists the fields.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No printer or spool with this ID in this workspace, or the printer doesn't have this slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`SLOT_CHANGED`: the slot doesn't hold `expectedSpoolId`, or was changed at the same moment"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Printers]
+      summary: Unload a slot
+      operationId: unloadSlot
+      security:
+        - CognitoAuth: []
+        - ConnectionKey: []
+      description: >
+        The spool becomes `stored`, or `empty` with nothing left, and keeps its
+        `storageLocation`. A slot that is empty already stays empty. Needs
+        filament `update`.
+      parameters:
+        - name: expectedSpoolId
+          in: query
+          description: Unload only if the slot still holds this spool
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Unloaded
+        '400':
+          description: The slot isn't a whole number from 1 to 16
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No printer with this ID in this workspace, or it doesn't have this slot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`SLOT_CHANGED`: the slot holds a spool other than `expectedSpoolId`, or was changed at the same moment"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/prints:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      tags: [Prints]
+      summary: Record what a print used
+      operationId: recordPrint
+      security:
+        - CognitoAuth: []
+        - ConnectionKey: []
+      description: >
+        Takes what each slot used off its spool and adds the print to that
+        spool's history. The spool is the one given; else the one with the tag
+        the printer read; else what was in the slot when the print started. A
+        slot without a spool waits in `needs-spool`. Sending the same `printId`
+        again changes nothing. Needs filament `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPrint'
+      responses:
+        '200':
+          description: This print was recorded before, or its printer was left out (`print` is `null`)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [print]
+                properties:
+                  print:
+                    type: object
+                    nullable: true
+                    allOf:
+                      - $ref: '#/components/schemas/Print'
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [print]
+                properties:
+                  print:
+                    $ref: '#/components/schemas/Print'
+        '400':
+          description: "A field is missing, unknown or has a value it can't hold. `error.fields` lists them."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "No printer, or no given spool, with this ID in this workspace"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/prints/needs-spool:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Prints]
+      summary: List parts of prints that need a spool
+      operationId: listWaitingPrints
+      description: Latest first. Needs filament `read`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [waiting]
+                properties:
+                  waiting:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WaitingPart'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: printId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Slot'
+    put:
+      tags: [Prints]
+      summary: Say which spool a slot's filament came from
+      operationId: assignSpool
+      description: >
+        For a slot that needs a spool, or, with `fromSpoolId`, to move it from
+        the spool it was charged to. That one gets its grams back and the other
+        loses them, together. Asking twice changes nothing. Needs filament
+        `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignSpoolInput'
+      responses:
+        '200':
+          description: The print as it is now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [print]
+                properties:
+                  print:
+                    $ref: '#/components/schemas/Print'
+        '400':
+          description: "A field is missing, unknown or has a value it can't hold, or both spools are the same"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "No such print, slot in it, or spool"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`PRINT_CHANGED`: someone else chose or moved it first"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/connections:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Connections]
+      summary: List connections
+      operationId: listConnections
+      description: Oldest first, without their keys. Owner or admin.
+      responses:
+        '200':
+          description: The connections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connections]
+                properties:
+                  connections:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Connection'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Connections]
+      summary: Add a connection
+      operationId: createConnection
+      description: The answer is the only place its key is ever shown. Owner or admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  maxLength: 80
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection, key]
+                properties:
+                  connection:
+                    $ref: '#/components/schemas/Connection'
+                  key:
+                    type: string
+                    description: What the connection sends as its bearer token
+        '400':
+          description: "A field is missing, unknown or has a value it can't hold. `error.fields` lists them."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/connections/{connectionId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ConnectionId'
+    patch:
+      tags: [Connections]
+      summary: Rename a connection or match its printers
+      operationId: updateConnection
+      description: >
+        Printers that aren't mentioned stay as they are. Leaving one out also
+        clears its prints that were waiting for a spool. Owner or admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                  maxLength: 80
+                printers:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [id, printerId]
+                    properties:
+                      id:
+                        type: string
+                        description: The connection's own ID for the printer
+                      printerId:
+                        type: string
+                        nullable: true
+                        description: "The printer it is, or `null` to leave it out"
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [connection]
+                properties:
+                  connection:
+                    $ref: '#/components/schemas/Connection'
+        '400':
+          description: "`error.fields` lists every wrong field, or two of its printers are matched to the same one"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "No such connection or printer, or the connection never reported a printer with this ID"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Connections]
+      summary: Disconnect
+      operationId: deleteConnection
+      description: The key stops working on the next request. Prints it reported stay. Owner or admin.
+      responses:
+        '204':
+          description: Disconnected
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "No connection with this ID in this workspace"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/connections/{connectionId}/printers:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ConnectionId'
+    put:
+      tags: [Connections]
+      summary: Say which printers a connection sees
+      operationId: reportPrinters
+      security:
+        - ConnectionKey: []
+      description: >
+        Replaces the list from before. Matches are kept, also for a printer that
+        is left out of one report. Only the connection itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [printers]
+              properties:
+                printers:
+                  type: array
+                  maxItems: 50
+                  items:
+                    $ref: '#/components/schemas/SeenPrinter'
+      responses:
+        '200':
+          description: What each printer is matched to
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [printers]
+                properties:
+                  printers:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ConnectionPrinter'
+        '400':
+          description: "A field is missing, unknown or has a value it can't hold. `error.fields` lists them."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "The connection was just deleted"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           $ref: '#/components/responses/InternalError'
 
@@ -765,7 +1570,22 @@ components:
         authorizer against the Cognito user pool's issuer/audience; the
         `sub` claim identifies the caller for every route below.
 
+    ConnectionKey:
+      type: http
+      scheme: bearer
+      description: >
+        A connection's key (`filacrypt_...`), from the answer to `POST
+        .../connections`. Good for its own workspace, on the routes that list
+        it. In them a connection uses its own IDs for printers.
+
   parameters:
+    ConnectionId:
+      name: connectionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     WorkspaceId:
       name: workspaceId
       in: path
@@ -784,6 +1604,22 @@ components:
       schema:
         type: string
         format: uuid
+    PrinterId:
+      name: printerId
+      in: path
+      required: true
+      description: A connection uses its own ID for the printer
+      schema:
+        type: string
+    Slot:
+      name: slot
+      in: path
+      required: true
+      description: Slots are numbered from 1
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 16
     UserId:
       name: userId
       in: path
@@ -831,7 +1667,8 @@ components:
               example: NOT_FOUND
               description: >
                 Machine-readable: `VALIDATION_ERROR`, `RESOLUTION_REQUIRED`,
-                `NOT_FOUND`, `USERNAME_TAKEN`, `ALREADY_MEMBER`,
+                `NOT_FOUND`, `USERNAME_TAKEN`, `ALREADY_MEMBER`, `SLOT_CHANGED`,
+                `SLOTS_IN_USE`, `WEIGHT_CHANGED`, `PRINT_CHANGED`,
                 `METHOD_NOT_ALLOWED`, or `INTERNAL_ERROR`.
             message:
               type: string
@@ -842,6 +1679,21 @@ components:
               items:
                 type: string
                 format: uuid
+            fields:
+              type: array
+              description: >
+                With `VALIDATION_ERROR` on the printer routes: every field that is
+                wrong. The other routes name only the first, in `message`.
+              items:
+                type: object
+                required: [field, message]
+                properties:
+                  field:
+                    type: string
+                    example: slotCount
+                  message:
+                    type: string
+                    example: can be at most 16
 
     GatewayError:
       type: object
@@ -967,6 +1819,61 @@ components:
           description: >
             Every workspace this user belongs to: their own, created at setup,
             and any they were added to since.
+
+    NotificationSettings:
+      type: object
+      description: Whether the caller gets each kind. All are on until they are turned off.
+      required: [needs_spool, low_stock, check_print]
+      properties:
+        needs_spool:
+          type: boolean
+        low_stock:
+          type: boolean
+        check_print:
+          type: boolean
+
+    Notification:
+      type: object
+      description: >
+        Something that needs attention. Names and weights are as they were at
+        the time. `needs_spool` has the print, `low_stock` the spool and its
+        weight, `check_print` both the print and the spool, with the reasons.
+      required: [id, kind, workspaceId, createdAt, read, done]
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+          enum: [needs_spool, low_stock, check_print]
+        workspaceId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+        read:
+          type: boolean
+          description: The caller has read it, or it is done
+        done:
+          type: boolean
+          description: It needs nobody any more, such as once the print has a spool
+        printId:
+          type: string
+        printName:
+          type: string
+        printerName:
+          type: string
+        spoolId:
+          type: string
+        spoolName:
+          type: string
+        remainingWeightG:
+          type: number
+        reasons:
+          type: array
+          items:
+            type: string
+            enum: [spool_changed, other_material, restarted]
 
     DeletionImpactWorkspace:
       type: object
@@ -1115,7 +2022,7 @@ components:
           description: Default 215
         defaultPrinterId:
           type: string
-          description: Not yet a real foreign key — no Printer resource exists in this API yet
+          description: Stored as sent. Nothing uses it yet or checks that the printer exists.
         createdAt:
           type: string
           format: date-time
@@ -1245,9 +2152,6 @@ components:
         status:
           type: string
           enum: [in_use, stored, empty, archived]
-        loadedInPrinterId:
-          type: string
-          description: Not yet a real foreign key — no Printer resource exists in this API yet
         openedAt:
           type: string
           format: date-time
@@ -1285,6 +2189,16 @@ components:
               format: uuid
             tag:
               $ref: '#/components/schemas/SpoolNfcTagStatus'
+            loadedInPrinterId:
+              type: string
+              description: The printer it is loaded in, if any. Set by loading and unloading a slot.
+            loadedInSlot:
+              type: integer
+              description: The slot it is loaded in, if any
+            weighedAt:
+              type: string
+              format: date-time
+              description: When its weight was last set by hand. A print that ended before then isn't subtracted. Set by the server.
             addedBy:
               type: string
               description: The `User.id` who added it
@@ -1309,10 +2223,364 @@ components:
         Every field is optional. Send `null` to clear one, except those every
         spool has: `brand`, `materialType`, `materialName`, `status`, `tags`,
         `netWeightG`, `remainingWeightG` and `filamentDiameterMm`. The NFC `tag`
-        can't be changed here: it is only set when the spool is created. A change
-        to `remainingWeightG` is also added to the spool's weight history.
+        can't be changed here: it is only set when the spool is created. Where it is
+        loaded isn't either: load or unload a printer's slot. A change
+        to `remainingWeightG` is also added to the spool's history.
       allOf:
         - $ref: '#/components/schemas/SpoolFields'
+        - type: object
+          properties:
+            expectedRemainingWeightG:
+              type: number
+              description: What the spool should weigh now. If it doesn't, nothing changes and the answer is a `409`. Not stored.
+
+    PrinterFields:
+      type: object
+      description: The facts about a printer that a request can set
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+          description: Outer spaces are removed
+          example: MK3.9
+        slotCount:
+          type: integer
+          minimum: 1
+          maximum: 16
+          description: How many spools it holds at once
+        slotWord:
+          type: string
+          enum: [slot, tool]
+          description: What the printer calls them
+
+    NewPrinter:
+      allOf:
+        - $ref: '#/components/schemas/PrinterFields'
+        - type: object
+          required: [name, slotCount, slotWord]
+
+    UpdatePrinterInput:
+      description: Every field optional. Send only what you want to change.
+      allOf:
+        - $ref: '#/components/schemas/PrinterFields'
+
+    Printer:
+      allOf:
+        - $ref: '#/components/schemas/PrinterFields'
+        - type: object
+          required: [id, workspaceId, name, slotCount, slotWord, slots, createdAt, updatedAt]
+          properties:
+            id:
+              type: string
+              format: uuid
+            workspaceId:
+              type: string
+              format: uuid
+            slots:
+              type: array
+              description: Only the slots that have a spool, in order
+              items:
+                $ref: '#/components/schemas/LoadedSlot'
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+
+    LoadedSlot:
+      type: object
+      required: [slot, spoolId, loadedAt, loadedBy]
+      properties:
+        slot:
+          type: integer
+          description: Numbered from 1
+        spoolId:
+          type: string
+          format: uuid
+        loadedAt:
+          type: string
+          format: date-time
+        loadedBy:
+          type: string
+          description: The `User.id` who loaded it
+
+    SlotDetails:
+      type: object
+      required: [loaded, recentSpoolIds]
+      properties:
+        loaded:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/LoadedSlot'
+        recentSpoolIds:
+          type: array
+          description: Up to 10 spools that were in this slot before, most recent first. Some may be deleted by now.
+          items:
+            type: string
+
+    LoadSlotInput:
+      type: object
+      description: Either `spoolId` or `tagInstanceUuid`
+      properties:
+        spoolId:
+          type: string
+          maxLength: 100
+        tagInstanceUuid:
+          type: string
+          maxLength: 100
+          description: The tag a printer read on the spool in this slot
+        expectedSpoolId:
+          type: string
+          nullable: true
+          maxLength: 100
+          description: >
+            What the slot should hold now, `null` for nothing. If it holds
+            something else, nothing changes and the answer is a `409`. Leave it
+            out to load whatever is there.
+
+    PrintOutcome:
+      type: string
+      enum: [finished, failed, cancelled, unknown]
+
+    PrintFlag:
+      type: string
+      description: >
+        What to know or check. `already_weighed`: weighed after the print, so
+        nothing was subtracted. `weighed_during_print`: part may count twice.
+        `spool_changed`: the slot had another spool too. `other_material`: the
+        printer reported another material. `ran_out`: it used more than was
+        left. `restarted`: the printer restarted, so some may be missing.
+      enum: [already_weighed, weighed_during_print, spool_changed, other_material, ran_out, restarted]
+
+    NewPrint:
+      type: object
+      required: [printId, printerId, name, outcome, endedAt, used]
+      properties:
+        printId:
+          type: string
+          maxLength: 100
+          description: The caller's own ID for the print. Sending it again changes nothing.
+        printerId:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 300
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        restarted:
+          type: boolean
+          description: The printer restarted during the print and may have lost count
+        used:
+          type: array
+          maxItems: 16
+          description: What each slot really used, each slot once
+          items:
+            type: object
+            required: [slot]
+            description: With either `grams` or `lengthMm`
+            properties:
+              slot:
+                type: integer
+                minimum: 1
+                maximum: 16
+              grams:
+                type: number
+                minimum: 0
+                maximum: 25000
+              lengthMm:
+                type: number
+                minimum: 0
+                maximum: 15000000
+              materialType:
+                type: string
+                maxLength: 40
+                description: What the printer says is in the slot
+              spoolId:
+                type: string
+                description: The spool it used, when the caller knows
+              tagInstanceUuid:
+                type: string
+                description: The instance UUID the printer read from the spool's OpenPrintTag
+
+    Print:
+      type: object
+      required: [id, workspaceId, printerId, printerName, name, outcome, endedAt, recordedBy, recordedAt, parts]
+      properties:
+        id:
+          type: string
+        workspaceId:
+          type: string
+        printerId:
+          type: string
+        printerName:
+          type: string
+          description: As the printer was called then
+        slotWord:
+          type: string
+          enum: [slot, tool]
+          description: Absent for a printer with one slot
+        name:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+        connectionName:
+          type: string
+          description: The connection that reported the print. Absent for one logged by hand.
+        recordedAt:
+          type: string
+          format: date-time
+        parts:
+          type: array
+          items:
+            type: object
+            required: [slot, charges]
+            properties:
+              slot:
+                type: integer
+              materialType:
+                type: string
+              charges:
+                type: array
+                description: One, unless the slot's filament was split over two spools
+                items:
+                  type: object
+                  required: [spoolId, usedWeightG, subtractedWeightG, flags]
+                  properties:
+                    spoolId:
+                      type: string
+                      nullable: true
+                      description: "`null` while it needs a spool"
+                    usedWeightG:
+                      type: number
+                    subtractedWeightG:
+                      type: number
+                      description: What came off the spool's weight
+                    lengthMm:
+                      type: number
+                    flags:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/PrintFlag'
+
+    SeenPrinter:
+      type: object
+      required: [id, name, slotCount, slotWord]
+      properties:
+        id:
+          type: string
+          maxLength: 100
+          description: The connection's own ID for it
+        name:
+          type: string
+          maxLength: 80
+        slotCount:
+          type: integer
+          minimum: 1
+          maximum: 16
+        slotWord:
+          type: string
+          enum: [slot, tool]
+
+    ConnectionPrinter:
+      allOf:
+        - $ref: '#/components/schemas/SeenPrinter'
+        - type: object
+          required: [status]
+          properties:
+            status:
+              type: string
+              enum: [waiting, matched, left_out]
+              description: "`waiting` until someone matches it or leaves it out"
+            printerId:
+              type: string
+              description: Only when `matched`, the printer it is
+
+    Connection:
+      type: object
+      required: [id, workspaceId, name, createdBy, createdAt, printers]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+        name:
+          type: string
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+        printers:
+          type: array
+          description: The ones it reported last
+          items:
+            $ref: '#/components/schemas/ConnectionPrinter'
+
+    WaitingPart:
+      type: object
+      required: [printId, slot, printerId, printerName, name, outcome, usedWeightG, endedAt]
+      properties:
+        printId:
+          type: string
+        slot:
+          type: integer
+        printerId:
+          type: string
+        printerName:
+          type: string
+        slotWord:
+          type: string
+          enum: [slot, tool]
+        name:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        usedWeightG:
+          type: number
+          description: An estimate when the printer reported a length
+        materialType:
+          type: string
+          description: What the printer says was in the slot
+        endedAt:
+          type: string
+          format: date-time
+
+    AssignSpoolInput:
+      type: object
+      required: [spoolId]
+      properties:
+        spoolId:
+          type: string
+        fromSpoolId:
+          type: string
+          description: The spool it is on now. Leave it out for a slot that needs a spool.
+        keepWeightG:
+          type: number
+          minimum: 0
+          maximum: 25000
+          description: Grams that stay on the first spool, when it was changed halfway
 
     UsageEvent:
       type: object
@@ -1341,7 +2609,30 @@ components:
           type: number
         printerId:
           type: string
-          description: Not yet a real foreign key — no Printer resource exists in this API yet
+        printerName:
+          type: string
+          description: As the printer was called then
+        slotWord:
+          type: string
+          enum: [slot, tool]
+          description: Absent for a printer with one slot
+        slot:
+          type: integer
+        printId:
+          type: string
+          description: The print it came from. Absent when the weight was set by hand.
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        flags:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrintFlag'
+        connectionName:
+          type: string
+          description: The connection that reported the print. Absent for one logged by hand.
+        reportedMaterial:
+          type: string
+          description: What the printer said the material was, when that isn't the spool's
         loggedBy:
           type: string
           description: The `User.id` who changed the weight

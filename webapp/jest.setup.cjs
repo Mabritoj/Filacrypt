@@ -15,3 +15,6 @@ globalThis.awslambda = {
   streamifyResponse: (fn) => fn,
   HttpResponseStream: { from: (stream) => stream },
 };
+process.env.EVENTS_URL = 'https://events.test/event';
+// No test reaches the network: a live update that is sent just succeeds.
+globalThis.fetch = async () => new Response('{"successful":[{"index":0}],"failed":[]}');

@@ -1,0 +1,72 @@
+.header,
+.connection,
+.printer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.header,
+.printer {
+  flex-wrap: wrap;
+}
+
+.connection {
+  align-items: flex-start;
+}
+
+.header .intro {
+  flex: 1 1 260px;
+}
+
+.intro {
+  min-width: 0;
+}
+
+.name,
+.printerName {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.list,
+.printers {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list {
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.hint {
+  margin-top: 12px;
+}
+
+.printers {
+  margin-top: 4px;
+}
+
+.printer {
+  padding: 8px 0;
+}
+
+.printer:last-child {
+  padding-bottom: 0;
+}
+
+.printerName {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.select {
+  flex: 0 1 220px;
+  width: auto;
+  min-width: 0;
+}

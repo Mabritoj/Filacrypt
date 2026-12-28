@@ -1,0 +1,138 @@
+/* The card is sometimes beside another one, so rows go by its width, not the page's. */
+.card {
+  container-type: inline-size;
+  padding: 20px 0 6px;
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 24px;
+}
+
+.list {
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 16px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--color-border);
+}
+
+/* The same column on every row, so the weights line up. */
+.withAction > .row {
+  grid-template-columns: 92px minmax(0, 1fr) auto 32px;
+}
+
+.title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.amounts {
+  display: grid;
+  grid-template-columns: 76px 104px;
+  gap: 12px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.amounts > :last-child {
+  grid-column: 2;
+}
+
+.amounts .used {
+  grid-column: 1;
+  font-weight: 600;
+}
+
+/* Below the name, with the rest of the row to itself. */
+.notes {
+  grid-column: 2 / -1;
+}
+
+.chevron svg {
+  transition: transform var(--duration-fast);
+}
+
+.open svg {
+  transform: rotate(180deg);
+}
+
+.folded .list {
+  margin: 0;
+  background: var(--color-surface-alt);
+}
+
+.hint {
+  padding: 12px 24px 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.error {
+  padding: 12px 24px 14px;
+}
+
+@container (max-width: 560px) {
+  .header {
+    padding: 0 18px;
+  }
+
+  .row,
+  .withAction > .row {
+    grid-template-areas:
+      'date amounts'
+      'what amounts';
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 12px 18px;
+  }
+
+  .withAction > .row {
+    grid-template-areas:
+      'date amounts action'
+      'what amounts action';
+    grid-template-columns: minmax(0, 1fr) auto 32px;
+    gap: 0 10px;
+  }
+
+  .date {
+    grid-area: date;
+    font-size: var(--text-sm);
+  }
+
+  .what {
+    grid-area: what;
+  }
+
+  .amounts {
+    grid-area: amounts;
+    grid-template-columns: auto;
+    gap: 0;
+  }
+
+  .amounts > :last-child,
+  .amounts .used {
+    grid-column: 1;
+  }
+
+  .action {
+    grid-area: action;
+  }
+
+  .notes {
+    grid-column: 1 / -1;
+  }
+
+  .hint,
+  .error {
+    padding-inline: 18px;
+  }
+}

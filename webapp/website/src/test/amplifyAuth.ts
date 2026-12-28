@@ -6,7 +6,11 @@ import { vi } from 'vitest';
  * `vi.mocked(fetchAuthSession).mockResolvedValue({})`. Each test starts over.
  */
 export const fetchAuthSession = vi.fn(async () => ({
-  tokens: { idToken: { toString: () => 'test-id-token' } },
+  tokens: {
+    idToken: { toString: () => 'test-id-token' },
+    accessToken: { toString: () => 'test-access-token' },
+  },
+  userSub: 'user-1',
 }));
 export const signIn = vi.fn(async () => ({
   isSignedIn: false,

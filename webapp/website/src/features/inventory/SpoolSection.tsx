@@ -20,6 +20,8 @@ export interface SectionReorder {
 
 export interface SpoolSectionProps {
   section: MaterialSection;
+  /** Printer names by ID, for the spools that are in one. */
+  printerNames: Map<string, string>;
   lowStockThresholdG: number;
   weightUnit: WeightUnit;
   temperatureUnit: TemperatureUnit;
@@ -33,6 +35,7 @@ export interface SpoolSectionProps {
  */
 export function SpoolSection({
   section,
+  printerNames,
   lowStockThresholdG,
   weightUnit,
   temperatureUnit,
@@ -94,6 +97,7 @@ export function SpoolSection({
             weightUnit={weightUnit}
             temperatureUnit={temperatureUnit}
             showMaterial={section.key === 'other'}
+            printerName={printerNames.get(spool.loadedInPrinterId ?? '')}
           />
         ))}
       </div>

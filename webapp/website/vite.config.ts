@@ -32,6 +32,8 @@ export default defineConfig({
     env: {
       VITE_API_URL: 'https://api.test',
       VITE_CHAT_URL: 'https://chat.test/chat',
+      // No live updates, except in the tests that are about them.
+      VITE_EVENTS_URL: '',
       VITE_COGNITO_USER_POOL_ID: 'us-east-1_test',
       VITE_COGNITO_CLIENT_ID: 'test-client',
     },
