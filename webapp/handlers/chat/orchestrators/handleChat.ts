@@ -1,8 +1,10 @@
 import { AssistantService } from 'assistant-service';
+import { isDomainError } from 'domain-errors';
 import { MemberService } from 'member-service';
-import { SpoolService, type SpoolFilters } from 'spool-service';
+import { SpoolService } from 'spool-service';
 import { WorkspaceService, WORKSPACE_DEFAULTS } from 'workspace-service';
 import { toModelHistory } from '../util/history.js';
+import { parseSpoolFilters, parseSpoolId } from '../util/input.js';
 import { MAX_TOOL_ITERATIONS, TOOL_DEFINITIONS } from '../util/tools.js';
 import type { NdjsonWriter } from '../util/stream.js';
 import { logger } from '../util/logger.js';
@@ -57,7 +59,7 @@ export const handleChat = traceAsync(logger, 'orchestrator', 'handleChat', async
     for (const block of turn.content) {
       if (block.type !== 'tool_use') continue;
       const input = block.input ?? {};
-      const outcome = await runTool(block.name!, input, workspaceId);
+      const outcome = await tryTool(block.name!, input, workspaceId);
       toolCalls += 1;
       logger.info('Chat tool called', {
         tool: block.name,
@@ -82,22 +84,30 @@ export const handleChat = traceAsync(logger, 'orchestrator', 'handleChat', async
   writer.done();
 });
 
-/** The error a tool reported back to the model (unknown tool, missing spool), for the log line. */
+/** The error a tool reported back to the model (input it can't use, unknown tool, missing spool), for the log line. */
 function toolError(outcome: ToolOutcome): { error?: string } {
   const error = (outcome.result as { error?: unknown } | null)?.error;
   return typeof error === 'string' ? { error } : {};
 }
 
+/** Runs one model tool call. Input it can't use goes back to the model as an error it can correct. */
+async function tryTool(name: string, input: Record<string, unknown>, workspaceId: string): Promise<ToolOutcome> {
+  try {
+    return await runTool(name, input, workspaceId);
+  } catch (err) {
+    if (isDomainError(err) && err.statusCode === 400) return { result: { error: err.message }, spoolIds: [] };
+    throw err;
+  }
+}
+
 /**
- * Runs one model tool call. `workspaceId` is always the membership-checked
- * request value; any workspaceId in `input` is dropped. Failures the model can
- * recover from (unknown tool, missing spool) come back as an error result,
- * not a thrown error.
+ * `workspaceId` is always the membership-checked request value, never the
+ * model's. An unknown tool or a missing spool is an error result, not a thrown
+ * error, so the model can recover from it.
  */
 async function runTool(name: string, input: Record<string, unknown>, workspaceId: string): Promise<ToolOutcome> {
   if (name === 'search_spools') {
-    const { workspaceId: _ignored, ...rest } = input;
-    const filters = rest as SpoolFilters;
+    const filters = parseSpoolFilters(input);
     // The threshold lives on the workspace record: read it only when needed.
     const threshold = filters.lowStockOnly ? await lowStockThresholdG(workspaceId) : undefined;
     const spools = await spoolService.searchSpools(workspaceId, filters, threshold);
@@ -105,7 +115,7 @@ async function runTool(name: string, input: Record<string, unknown>, workspaceId
   }
 
   if (name === 'get_spool_details') {
-    const spoolId = String(input.spoolId ?? '');
+    const spoolId = parseSpoolId(input);
     const spool = await spoolService.getSpool(workspaceId, spoolId);
     if (!spool) {
       return { result: { error: `Spool ${spoolId} not found in this workspace.` }, spoolIds: [] };

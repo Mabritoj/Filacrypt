@@ -10,7 +10,7 @@ import { CloseIcon, SpoolIcon } from '../../components/icons';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
 import { SpoolCard } from '../inventory/SpoolCard';
-import { useChatStream } from './useChatStream';
+import { CHAT_LIMITS, useChatStream } from './useChatStream';
 import styles from './ChatWidget.module.css';
 import spinStyles from '../../components/spoolSpin.module.css';
 
@@ -105,6 +105,7 @@ export function ChatWidget() {
               className={styles.input}
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
+              maxLength={CHAT_LIMITS.question}
               placeholder="Ask about your spools…"
               aria-label="Ask a question"
             />

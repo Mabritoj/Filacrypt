@@ -9,6 +9,7 @@ import { CHECK_REASONS, NOTIFICATION_KINDS } from 'notification-service';
 import { PRINT_FLAGS, PRINT_OUTCOMES } from 'print-service';
 import { SPOOL_STATUSES, SpoolService } from 'spool-service';
 import { UserService } from 'user-service';
+import { CHAT_LIMITS } from '../chat/util/input.js';
 import { MATERIAL_TAGS, MATERIAL_TYPES } from '../chat/util/vocabularies.js';
 import { WEBAPP } from './sources.js';
 
@@ -53,6 +54,17 @@ it('the assistant stream has the same events on both sides', () => {
   const union = (source: string) => /export type ChatEvent =(.*?);\n\n/s.exec(source)![1].replace(/\s+/g, ' ');
   expect(union(website('features/chat/useChatStream.ts'))).toBe(
     union(fs.readFileSync(path.join(WEBAPP, 'handlers', 'chat', 'util', 'stream.ts'), 'utf8')),
+  );
+});
+
+it('the website sends no more of a conversation than the assistant takes, as the API docs say', () => {
+  const { messages, question, answer } = CHAT_LIMITS;
+  expect(website('features/chat/useChatStream.ts')).toContain(
+    `export const CHAT_LIMITS = { messages: ${messages}, question: ${question}, answer: ${answer} };`,
+  );
+  const [ask, reply] = [question, answer].map((limit) => limit.toLocaleString('en-US'));
+  expect(fs.readFileSync(path.join(WEBAPP, 'docs', 'api.md'), 'utf8')).toContain(
+    `at most ${messages} messages, each question up to ${ask} characters and each answer up to ${reply}`,
   );
 });
 

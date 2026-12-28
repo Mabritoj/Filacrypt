@@ -602,7 +602,7 @@ Request body:
 
 Ask the inventory assistant. Not on the API's base URL: it is a streaming Lambda of its own, at `https://filacrypt.com/chat`, and takes the same bearer token. Needs filament `read` in the workspace. The assistant can look spools up but not change them.
 
-Request body, the conversation so far with the new question last (only the 20 most recent messages are used):
+Request body, the conversation so far with the new question last: at most 20 messages, each question up to 2,000 characters and each answer up to 20,000. `role` is `user` or `assistant`, and `content` is text.
 
 ```json
 { "workspaceId": "...", "messages": [{ "role": "user", "content": "What black filament do I have?" }] }
@@ -612,7 +612,7 @@ The answer is always a `200` with one JSON object per line (`application/x-ndjso
 
 - `{ "type": "text", "delta": "..." }`: the next piece of the answer
 - `{ "type": "spools", "ids": ["..."] }`: spools the answer is about
-- `{ "type": "error", "message": "..." }`: something went wrong, including an expired session or no access; the message is meant for the user
+- `{ "type": "error", "message": "..." }`: something went wrong, including an expired session, no access or a body that breaks the rules above; the message is meant for the user
 - `{ "type": "done" }`: always last. An answer that ends without it was cut off.
 
 ## What's not here yet

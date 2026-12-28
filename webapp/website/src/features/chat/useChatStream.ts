@@ -24,6 +24,12 @@ interface WireMessage {
   content: string;
 }
 
+/**
+ * How much of a conversation one question may send, in messages and characters.
+ * The server refuses more (handlers/chat/util/input.ts).
+ */
+export const CHAT_LIMITS = { messages: 20, question: 2000, answer: 20000 };
+
 /** For an answer that stops short: the connection dropped, or the server ran out of time. */
 const CUT_OFF_MESSAGE = 'The answer was cut off. Try asking again.';
 
@@ -49,10 +55,13 @@ export function useChatStream(workspaceId: string) {
       setError(null);
       setIsStreaming(true);
 
+      // An answer that failed is empty: there's nothing to send for it.
       const history: WireMessage[] = [
-        ...messages.map((m) => ({ role: m.role, content: m.text })),
+        ...messages
+          .filter((m) => m.text.trim())
+          .map((m) => ({ role: m.role, content: m.text.slice(0, CHAT_LIMITS.answer) })),
         { role: 'user', content: text },
-      ];
+      ].slice(-CHAT_LIMITS.messages);
 
       setMessages((prev) => [
         ...prev,

@@ -716,6 +716,7 @@ Resources:
           - spool-service
           - workspace-service
           - assistant-service
+          - input-validation
         EntryPoints:
           - index.ts
 

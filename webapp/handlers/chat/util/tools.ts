@@ -9,6 +9,8 @@ import { MATERIAL_TYPES, MATERIAL_TAGS } from './vocabularies.js';
 
 export const MAX_TOOL_ITERATIONS = 5;
 
+export const DIAMETERS_MM = [1.75, 2.85, 3];
+
 /**
  * No schema accepts a workspaceId: the workspace always comes from the
  * membership-checked request, never from the model.
@@ -45,7 +47,7 @@ export const TOOL_DEFINITIONS = [
           type: 'string',
           description: 'Substring of the product name, e.g. "Galaxy". Matched case-insensitively.',
         },
-        diameterMm: { type: 'number', enum: [1.75, 2.85, 3.0], description: 'Filament diameter.' },
+        diameterMm: { type: 'number', enum: [...DIAMETERS_MM], description: 'Filament diameter.' },
         storageLocation: {
           type: 'string',
           description: 'Where the spool is stored, e.g. "Shelf A". Matched case-insensitively.',
