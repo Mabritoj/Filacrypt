@@ -1,0 +1,71 @@
+# How it fits together
+
+Filacrypt is a website that talks to an API. The API is a few small Lambda functions, and they keep everything in one DynamoDB table. There are no servers to look after: AWS runs each part and charges for what is used.
+
+```mermaid
+flowchart LR
+    B["Your browser"]
+    P["A plugin"]
+    CF["CloudFront"]
+    S3["Website files (S3)"]
+    API["API Gateway"]
+    L["Lambda functions"]
+    DB[("DynamoDB")]
+    AS["AppSync"]
+    AI["AI model (Bedrock)"]
+
+    B -->|opens the site| CF --> S3
+    B -->|reads and saves| API
+    P -->|reports prints| API
+    API --> L --> DB
+    L -->|"something changed"| AS
+    AS -->|live updates| B
+    CF -->|chat| L
+    L -->|chat| AI
+```
+
+## The parts
+
+| Part | What it does |
+|---|---|
+| **CloudFront and S3** | Deliver the website's files to your browser |
+| **Cognito** | Signs you in with a code by email. There are no passwords |
+| **API Gateway** | The front door of the API. Everything except the health check needs a sign-in or a connection's key |
+| **Lambda** | Runs the code, only while there is something to do |
+| **DynamoDB** | Stores everything, in [one table](Database.md) |
+| **AppSync** | Holds a connection to each open page, for [live updates](Live-updates.md) |
+| **Bedrock** | Runs the AI model behind the inventory assistant |
+
+## The Lambda functions
+
+| Function | Looks after |
+|---|---|
+| `workspace` | Spools, printers, prints, members and connections |
+| `identity` | Your profile, your account and your notifications |
+| `chat` | The inventory assistant |
+| `permission-authorizer` | Runs before every workspace request, and decides if it's allowed |
+| `cognito-triggers` | Writes the email with your sign-in code |
+| `health` | Answers "I'm up" |
+
+## Example: you load a spool into a printer
+
+1. Your browser asks the API to put the spool in slot 2.
+2. API Gateway first asks `permission-authorizer`: is this person signed in, are they a member of this workspace, and may they update filament?
+3. `workspace` saves the change. The slot, the spool and the record of when it was loaded are saved together, so either all of it happens or none of it.
+4. `workspace` tells AppSync that something changed. Other people's open pages hear it and update.
+5. Your browser gets its answer and shows the spool in the slot.
+
+If step 4 fails, nothing is lost. The change is saved, and the other pages see it the next time they read.
+
+## Good to know
+
+- **The chat takes its own route.** Its answers arrive word by word, which needs a direct line to the `chat` function through CloudFront. That function checks your sign-in itself.
+- **A workspace is what people share.** Every spool, printer and print belongs to one, and permissions are per workspace.
+- **Plugins use the same API as the website.** They have a key instead of a sign-in, and can only use a few routes.
+
+## Where in the code
+
+- Everything that gets deployed: [`webapp/template.yaml`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/template.yaml) and [`webapp/infrastructure/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/infrastructure)
+- The functions: [`webapp/handlers/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/handlers)
+- The code they share: [`webapp/layers/common/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/layers/common/src)
+- The website: [`webapp/website/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src)
