@@ -1,6 +1,6 @@
 # Printers and print tracking plan
 
-Status: draft for review · Date: 2026-12-28 · Scope: `handlers/`, `layers/common/`, `website/`, and later a separate Prusa Connect Local plugin. Nothing here is built yet.
+Status: draft for review · Jira: IRB-30 · Date: 2026-12-28 · Scope: `handlers/`, `layers/common/`, `website/`, and later a separate Prusa Connect Local plugin. Nothing here is built yet.
 
 ## 1. Summary
 
@@ -28,6 +28,7 @@ A plugin for Prusa's self-hosted Connect Local then makes that call by itself. A
 - Filament used outside prints (loading, purging by hand). A weigh-in corrects for it.
 - Recognizing a tag or QR code scanned with a phone, to jump to its Load button.
 - The inventory assistant answering "what is loaded where?".
+- Notifications, and pages that update by themselves the moment something changes. Both are planned in [live-updates-and-notifications-plan.md](live-updates-and-notifications-plan.md).
 
 ## 2. How it works day to day
 
@@ -47,6 +48,21 @@ What to expect from the printers this was planned around:
 | CORE One L with INDX | 8 | Not supported by the firmware on INDX yet | By hand |
 | MK3.9 with MMU | 5 | Off while the MMU is on | By hand |
 
+### How a print finds its spool
+
+Every spool has an ID that Filacrypt gives it when it is added, with or without a tag. The printer never knows that ID. It reports only a printer, a slot and an amount, and Filacrypt looks up which spool it was told is in that slot:
+
+| Step | What is known |
+|---|---|
+| You add a spool | Filacrypt gives it the ID `7f3a...` |
+| You pick it for tool 3 | Filacrypt saves "CORE One L, tool 3 = `7f3a...`" |
+| The print finishes | The printer reports "CORE One L, tool 3, 14.08 m" |
+| Filacrypt looks up tool 3 | It finds `7f3a...` and subtracts 42 g from that spool |
+
+So two spools of the same filament never get mixed up, as long as the right one was picked. A tag has an ID of its own, saved with the spool when the tag is scanned. When the printer reports it, Filacrypt finds the spool from that instead.
+
+The limit of this: Filacrypt trusts the pick. After a spool swap nobody recorded, the old spool is charged, and only a different material gives it away.
+
 ## 3. Printers page
 
 `/printers`, linked from the top bar of every signed-in page, next to Inventory. The page answers two questions at a glance: what is loaded, and what needs me?
@@ -57,7 +73,7 @@ What to expect from the printers this was planned around:
 - **Every slot is one large button.** A loaded slot opens the change panel. An empty slot is dashed and says "Load a spool".
 - **Color is never the only signal.** Name, material and grams are always written out, and a low spool gets a "Low" badge using the workspace's own low stock threshold.
 - **Each printer has its own row**, at every screen size. On a desktop its name is on the left and its slots run to the right in the same eight columns for every printer, so slot 3 is always in the same place. A printer with more than eight slots wraps to a second line.
-- **"Needs a spool" sits on top only when there is something in it.** It is the one yellow thing on the page.
+- **"Needs a spool" sits on top only when there is something in it.** It is the one yellow thing on the page. It appears when a print is reported and Filacrypt can't tell what to charge: the slot was empty for the whole print, no spool has the tag that was read, or the printer isn't matched yet. In a multicolor print only the part without a spool waits. Choosing a spool subtracts the grams, adds the history row and clears it.
 - **The printer's own word is used.** Slots can be called "slot" or "tool", chosen when the printer is added.
 
 On a tablet the eight tools become an even 4 by 2 grid. On a phone each slot becomes a line at least 64px high, so all 14 slots can be scanned with a thumb.
@@ -85,6 +101,7 @@ On a phone, the load panel and the spool page:
 - Order: spools used in this slot before, then spools that aren't loaded, then spools in another slot. Each says where it is.
 - Picking a spool from another slot moves it. If that empties a slot elsewhere, a confirmation names both printers first.
 - Empty and archived spools are left out.
+- When two spools have the same brand, name and material, each also shows when it was opened or added, and its batch number if it has one, so you can tell them apart.
 - "Unload" and "Open spool" are at the top for the spool that is there now.
 - With one or no spools in the inventory, the panel links to "Add spool" instead of showing an empty list.
 
@@ -116,6 +133,14 @@ Existing: `Card`, `SpoolGraphic`, `Badge`, `SidePanel`, `SearchInput`, `Chip`, `
 - A print with several colors adds one row to each spool, with only that spool's grams.
 - A row can carry a warning with a fix: "Spool changed during this print", "Printer reported PETG", "Restarted, may be incomplete". Its menu has "Move to another spool".
 - **"Loaded in"** gets its own line on the spool, with Load, Move and Unload. Inventory cards show the printer's name as a small label.
+
+### A weight that changes while you adjust it
+
+The weight slider saves the exact weight you set. If a print is recorded while the slider is open, saving would undo that print's subtraction. The save therefore carries the weight the slider started from, and the server answers 409 if it has moved. The slider then says "This spool's weight just changed" beside it and shows the new number. The edit form doesn't need this: it saves only the fields that were changed.
+
+### Keeping pages current
+
+The website loads spools once and keeps them until the page is reloaded. That worked while every change was made in the app, but a printer changes weights in the background. Spools, usage history, printers and "needs a spool" are therefore fetched again when you come back to the tab. There is no polling. Updating a page that is already open is part of live updates.
 
 ## 5. Data
 
@@ -237,7 +262,7 @@ A separate Go repository, built on Prusa's plugin SDK. Data goes one way: printe
 1. When a print ends, Connect sends one `job.settled` event with the job ID, times and outcome.
 2. The plugin compares each slot's filament counter with its value when the print started. That gives millimeters per slot, where the event itself only has a total for the whole print.
 3. It saves the report to its own queue on disk, sends it, and removes it once Filacrypt answers. It can't rely on Connect to repeat events for long.
-4. When the reader sees a tagged spool, the plugin sends the tag's ID for that slot and Filacrypt finds the spool. If no spool has that tag, the slot is emptied, so the print asks for a spool instead of charging the previous one.
+4. When the reader sees a tagged spool, the plugin sends the tag's ID for that slot and Filacrypt finds the spool. If no spool has that tag, or more than one does, the slot is emptied, so the print asks for a spool instead of charging the previous one.
 
 ### What we know, and what we don't
 
@@ -258,12 +283,12 @@ Two risks to accept: Connect Local is a beta and its plugin API may change, and 
 
 ## 10. Phases
 
-| Phase | What you can do after it |
-|---|---|
-| **1. Printers and loading** | See what is in every printer, and load, change and unload spools |
-| **2. Print history** | Log a print by hand, per slot, and have the weights and history follow |
-| **3. Connections** | Let another program report prints safely |
-| **4. Prusa plugin** | Nothing: prints report themselves |
+| Phase | What you can do after it | Stories |
+|---|---|---|
+| **1. Printers and loading** | See what is in every printer, and load, change and unload spools | IRB-31 to IRB-36 |
+| **2. Print history** | Log a print by hand, per slot, and have the weights and history follow | IRB-37 to IRB-40 |
+| **3. Connections** | Let another program report prints safely | IRB-41 to IRB-43 |
+| **4. Prusa plugin** | Nothing: prints report themselves | IRB-44 to IRB-46 |
 
 Each phase ships on its own. A new route means `template.yaml`, the authorizer's route table, `openapi.yaml` and `docs/api.md` in one commit, which the existing tests enforce. The new layer packages (`printer-service`, `print-service`, `connection-service`) go in `tsconfig.json` and the `External` lists. No IAM, table or pipeline changes are expected.
 
