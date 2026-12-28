@@ -148,6 +148,16 @@ describe('a tag read in a slot', () => {
     expect(inSlot()).toBe('tagged');
   });
 
+  test('replaces a spool that was loaded in the same moment', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-28T10:00:00Z'));
+    await loadByHand('twin-a');
+
+    expect((await readTag('uuid-1')).status).toBe(200);
+    expect(inSlot()).toBe('tagged');
+    const loads = mockTable.items().filter(({ type, slot }) => type === 'LOAD' && slot === 1);
+    expect(loads.map(({ spoolId, unloadedAt }) => [spoolId, unloadedAt !== undefined])).toEqual([['twin-a', true], ['tagged', false]]);
+  });
+
   test('loads its spool again after the slot was emptied', async () => {
     await readTag('uuid-1');
     expect((await plugin('DELETE', '/printers/theirs/slots/1', { printerId: 'theirs', slot: '1' })).status).toBe(204);

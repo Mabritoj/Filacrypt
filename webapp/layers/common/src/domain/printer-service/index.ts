@@ -102,6 +102,12 @@ const tagKey = (workspaceId: string, printerId: string, slot: number) => ({
   PK: partition(workspaceId),
   SK: `SLOTTAG#${printerId}#${paddedSlot(slot)}`,
 });
+/**
+ * Now, or just after `earlier` if that isn't in the past yet. A slot's load
+ * records are keyed and sorted by moment, and the clocks of two servers differ.
+ */
+const momentAfter = (earlier = '1970-01-01') => new Date(Math.max(Date.now(), Date.parse(earlier) + 1)).toISOString();
+
 const loadPrefix = (printerId: string, slot: number) => `LOAD#${printerId}#${paddedSlot(slot)}#`;
 
 const toLoadedSlot = ({ slot, spoolId, loadedAt, loadedBy }: SlotItem): LoadedSlot => ({ slot, spoolId, loadedAt, loadedBy });
@@ -405,7 +411,7 @@ export class PrinterService {
       current ? this.readSpools(workspaceId, [current.spoolId]) : undefined,
     ]);
 
-    const now = new Date().toISOString();
+    const now = momentAfter(current?.loadedAt);
     const loaded: SlotItem = { printerId, slot, spoolId, loadedAt: now, loadedBy };
     const wasLoaded = spool.loadedInPrinterId !== undefined;
     await this.transact([
