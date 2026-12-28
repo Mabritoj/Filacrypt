@@ -62,6 +62,13 @@ describe('template.yaml: routes', () => {
   it('has a rule for exactly the routes behind it', () => {
     expect(Object.keys(ROUTE_REQUIREMENTS).sort()).toEqual(functions.flatMap(({ authorizedRoutes }) => authorizedRoutes).sort());
   });
+
+  it('limits how many requests the API takes, as the API docs say', () => {
+    const limits = /^ {6}DefaultRouteSettings:\n {8}ThrottlingRateLimit: (\d+)\n {8}ThrottlingBurstLimit: (\d+)$/m.exec(template);
+    expect(limits).not.toBeNull();
+    const [, rate, burst] = limits!;
+    expect(read(WEBAPP, 'docs', 'api.md')).toContain(`${rate} requests a second, with bursts of ${burst}`);
+  });
 });
 
 describe('the assistant model', () => {
