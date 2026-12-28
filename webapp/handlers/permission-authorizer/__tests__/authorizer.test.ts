@@ -2,6 +2,7 @@
  * The authorizer, driven through `handler` against mocked DynamoDB: every
  * route's rule for every kind of caller, and the token / event / error paths.
  */
+import { createHash } from 'crypto';
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { verifyBearerToken, UnauthorizedError } from 'workspace-auth';
@@ -79,6 +80,11 @@ describe('decision matrix', () => {
     ['POST /workspaces/{workspaceId}/prints', true, true, true, false],
     ['GET /workspaces/{workspaceId}/prints/needs-spool', true, true, true, false],
     ['PUT /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool', true, true, true, false],
+    ['GET /workspaces/{workspaceId}/connections', true, true, false, false],
+    ['POST /workspaces/{workspaceId}/connections', true, true, false, false],
+    ['PATCH /workspaces/{workspaceId}/connections/{connectionId}', true, true, false, false],
+    ['DELETE /workspaces/{workspaceId}/connections/{connectionId}', true, true, false, false],
+    ['PUT /workspaces/{workspaceId}/connections/{connectionId}/printers', false, false, false, false],
   ];
 
   test('covers every route in the table', () => {
@@ -236,6 +242,57 @@ describe('unexpected errors', () => {
     mockVerify.mockRejectedValue(new Error('JWKS unreachable'));
 
     await expect(handler(event('GET /workspaces/{workspaceId}'))).rejects.toThrow('JWKS unreachable');
+  });
+});
+
+describe('a connection', () => {
+  const ID = '3f1c2b7e-6d0a-4c55-9a0e-6f2f2d1c9a11';
+  const SECRET = 'ab'.repeat(32);
+  const KEY = `Bearer filacrypt_${ID}_${SECRET}`;
+  const itemKey = (workspaceId: string) => ({ Key: { PK: `WORKSPACE#${workspaceId}`, SK: `CONNECTION#${ID}` } });
+  const PRINTS = 'POST /workspaces/{workspaceId}/prints';
+  const REPORT = 'PUT /workspaces/{workspaceId}/connections/{connectionId}/printers';
+  const ALLOWED = [
+    'GET /workspaces/{workspaceId}/printers',
+    'PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}',
+    'DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}',
+    PRINTS,
+    REPORT,
+  ];
+  const call = (routeKey: string, authorization = KEY, pathParameters: Record<string, string> = { workspaceId: 'ws-1', connectionId: ID }) =>
+    handler(event(routeKey, pathParameters, { authorization }));
+
+  beforeEach(() => {
+    const secretHash = createHash('sha256').update(SECRET).digest('hex');
+    ddbMock.on(GetCommand, itemKey('ws-1')).resolves({ Item: { ...itemKey('ws-1').Key, id: ID, name: 'Workshop', secretHash } });
+  });
+
+  test.each(Object.keys(ROUTE_REQUIREMENTS).map((routeKey) => [routeKey, ALLOWED.includes(routeKey)] as const))('%s: %s', async (routeKey, allowed) => {
+    await expect(call(routeKey)).resolves.toEqual(allowed ? { isAuthorized: true, context: { connectionId: ID, connectionName: 'Workshop' } } : DENY);
+    expect(mockVerify).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['a wrong key', 'INVALID_KEY', () => call(PRINTS, KEY.replace(/b$/, 'c'))],
+    ['a key that is cut off', 'INVALID_KEY', () => call(PRINTS, KEY.slice(0, -1))],
+    ['another workspace', 'INVALID_KEY', () => call(PRINTS, KEY, { workspaceId: 'ws-2' })],
+    ["another connection's printers", 'OTHER_CONNECTION', () => call(REPORT, KEY, { workspaceId: 'ws-1', connectionId: 'other' })],
+    ['a route for people', 'PEOPLE_ONLY', () => call('GET /workspaces/{workspaceId}/spools')],
+    ['an unknown route', 'UNKNOWN_ROUTE', () => call('GET /nope')],
+    ['no workspace', 'MISSING_WORKSPACE', () => call(PRINTS, KEY, {})],
+  ])('is denied for %s (%s), without its key in the log', async (_what, reason, request) => {
+    const lines = captureLogs();
+
+    await expect(request()).resolves.toEqual(DENY);
+
+    expect(lines().filter(({ message }) => message === 'Request denied')).toEqual([expect.objectContaining({ reason })]);
+    expect(JSON.stringify(lines())).not.toContain('abababab');
+  });
+
+  test('is denied on the first request after it was disconnected', async () => {
+    await expect(call(PRINTS)).resolves.toMatchObject({ isAuthorized: true });
+    ddbMock.on(GetCommand, itemKey('ws-1')).resolves({});
+    await expect(call(PRINTS)).resolves.toEqual(DENY);
   });
 });
 

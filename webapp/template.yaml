@@ -473,6 +473,46 @@ Resources:
             Method: put
             Auth:
               Authorizer: PermissionAuthorizer
+        ConnectionsGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/connections
+            Method: get
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ConnectionsPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/connections
+            Method: post
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ConnectionPatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/connections/{connectionId}
+            Method: patch
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ConnectionDelete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/connections/{connectionId}
+            Method: delete
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ConnectionPrintersPut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/connections/{connectionId}/printers
+            Method: put
+            Auth:
+              Authorizer: PermissionAuthorizer
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -495,6 +535,7 @@ Resources:
           - member-service
           - printer-service
           - print-service
+          - connection-service
           - usage-service
 
   PermissionAuthorizerFunction:
@@ -523,6 +564,7 @@ Resources:
         Banner:
           - 'js=import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);'
         External:
+          - connection-service
           - logger
           - event-utils
           - workspace-auth

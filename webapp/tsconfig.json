@@ -19,6 +19,7 @@
       "account-service": ["layers/common/src/domain/account-service/index.ts"],
       "assistant-service": ["layers/common/src/domain/assistant-service/index.ts"],
       "member-service": ["layers/common/src/domain/member-service/index.ts"],
+      "connection-service": ["layers/common/src/domain/connection-service/index.ts"],
       "print-service": ["layers/common/src/domain/print-service/index.ts"],
       "printer-service": ["layers/common/src/domain/printer-service/index.ts"],
       "spool-service": ["layers/common/src/domain/spool-service/index.ts"],

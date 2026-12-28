@@ -45,6 +45,8 @@ All DynamoDB data is in one table (`TABLE_NAME`). The services below each own pa
 | What was in a slot, and when | `WORKSPACE#{workspaceId}` | `LOAD#{printerId}#{slot}#{loadedAt}` | printer-service |
 | Print | `WORKSPACE#{workspaceId}` | `PRINT#{printId}` | print-service |
 | Part of a print that needs a spool | `WORKSPACE#{workspaceId}` | `NEEDSPOOL#{printId}#{slot}` | print-service |
+| The tag last read in a slot | `WORKSPACE#{workspaceId}` | `SLOTTAG#{printerId}#{slot}` | printer-service |
+| Connection | `WORKSPACE#{workspaceId}` | `CONNECTION#{connectionId}` | connection-service |
 | Usage event | `SPOOL#{spoolId}` | `EVENT#{occurredAt}#{id}` | usage-service; print-service writes the ones for prints |
 | User profile | `USER#{userId}` | `PROFILE` | user-service |
 | Username reservation | `USERNAME#{lowercased username}` | `RESERVATION` | user-service |
@@ -98,19 +100,20 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 **Printers, and which spool is in which slot.**
 
-- **Owns:** `PRINTER#`, `SLOT#` and `LOAD#` items, and a spool's `loadedInPrinterId` and `loadedInSlot`.
+- **Owns:** `PRINTER#`, `SLOT#`, `LOAD#` and `SLOTTAG#` items, and a spool's `loadedInPrinterId` and `loadedInSlot`.
 - **Loading is one transaction.** What is in a slot is written down in the slot, on the spool (with its status) and in a dated load record. Loading may also move the spool out of another slot and unload the spool that was there. Every write is conditional on what was read, so two people changing one slot can't leave a spool in two places: the second gets a 409 `SLOT_CHANGED`. That is why this service writes to `SPOOL#` items, which are otherwise spool-service's.
 - **Load records** say what was in a slot at any time in the past. They answer "used in this slot before", and which spool a print that is reported late was using.
 - **Main methods:**
   - `toPrinterInput`, `toPrinterUpdate`, `toLoadInput`, `toSlotNumber`: check input. A 400 lists every wrong field.
-  - `listPrinters` (with their loaded slots), `getPrinter`, `createPrinter`
+  - `listPrinters` (with their loaded slots), `listPrinterIds`, `getPrinter`, `createPrinter`
   - `updatePrinter`: 409 `SLOTS_IN_USE` if a slot that would go has a spool.
   - `deletePrinter`: unloads its spools in the same transaction, then deletes its load records.
   - `getSlot`: what is in a slot, and the last 10 spools before it.
   - `loadSpool`, `unloadSlot`: take the spool the caller expects to find there, so an outdated page can't undo someone else's change.
+  - `loadByTag`: the spool whose tag a printer read, or an empty slot when it isn't clear which that is. It remembers the tag, so reading it again never takes out what someone put there since.
   - `unloadSpool(spoolId)`: from whichever slot it is in.
   - `spoolsInSlot(printerId, slot, from, to)`: the spools that were there between two moments, from the load records.
-- **Used by:** workspace (printer routes; DELETE spool; POST print).
+- **Used by:** workspace (printer and connection routes; DELETE spool; POST print).
 
 ### print-service
 
@@ -122,10 +125,22 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Lengths** are weighed with the spool's diameter and density, or the usual density of its material (`filament.ts`).
 - **Main methods:**
   - `toPrintInput`, `toAssignmentInput`: check input. A 400 lists every wrong field.
-  - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy)`: returns the print and whether it is new. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
+  - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy, connectionName?)`: returns the print and whether it is new. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
   - `assignSpool`: chooses a spool for a slot that needs one, or moves all or part of a slot to another spool. 409 `PRINT_CHANGED` when someone else was first.
   - `getPrint`, `listWaiting`
-- **Used by:** workspace (print routes).
+  - `stopWaiting(printerIds)`: forgets what these printers still have waiting, when they are left out.
+- **Used by:** workspace (print routes; PATCH connection).
+
+### connection-service
+
+**Services that act for a workspace with a key instead of a person.**
+
+- **Owns:** `CONNECTION#` items.
+- **The key** is `filacrypt_{connectionId}_{256-bit secret}`. It is returned once by `createConnection`; only the secret's SHA-256 hash is stored. The path names the workspace and the key names the connection, so checking one is a single read. Nothing is cached, so a deleted connection stops at once. The key is never logged.
+- **Which routes accept one** is in the authorizer's `ROUTE_REQUIREMENTS` (`connections: true`, or `connectionItself`). The default is no. The workspace handler then gets `connectionId` and `connectionName` instead of `userId` and `role`.
+- **Matching:** a connection uses its own IDs for printers, and `matchPrinter` says what one stands for: `waiting`, `matched` to a Filacrypt printer, or `left_out`. What it reports (`seen`) and what people choose (`matches`) are separate attributes, so neither overwrites the other. Removing a printer needs no change here: a match with a printer that is gone counts as left out.
+- **Main methods:** `verifyKey`; `createConnection`, `listConnections`, `updateConnection`, `deleteConnection`; `reportPrinters`, `matchPrinter`, `markUsed`, which also write down when it was last used.
+- **Used by:** permission-authorizer (`verifyKey`), workspace (connection routes; GET printers, PUT and DELETE slot, POST print).
 
 ### member-service
 
@@ -239,7 +254,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
-| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. So far printer-service and print-service use it; the older services still check by hand (IRB-23). |
+| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. So far printer-service, print-service and connection-service use it; the older services still check by hand (IRB-23). |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
@@ -299,10 +314,10 @@ fields @timestamp, @log, service, level, message, reason, status
 
 | Handler | Entry point | Orchestrators | Services | Data tier (through services) |
 |---|---|---|---|---|
-| **workspace** | 23 API routes behind the permission authorizer | 23 | workspace, spool, printer, print, member, usage | data-layer |
+| **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage | data-layer |
 | **identity** | `/me`, `/me/deletion-impact`, `/user/setup` (Cognito JWT authorizer) | 5 | account (facade), user | data-layer, user-directory |
 | **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
-| **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 1 (`handleAuthorize`) | member | data-layer |
+| **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 2 (`handleAuthorize` for people, `handleAuthorizeConnection` for a connection's key) | member, connection | data-layer |
 | **cognito-triggers** | Cognito `CustomMessage` trigger | 1 (`handleSignInCodeMessage`) | none | none |
 | **health** | `GET /health` (public) | 1 (`handleHealthCheck`) | none | none |
 

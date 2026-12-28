@@ -47,6 +47,7 @@ const spool = { workspaceId: 'ws-1', spoolId: 'spool-1' };
 const printer = { workspaceId: 'ws-1', printerId: 'printer-1' };
 const slot = { ...printer, slot: '3' };
 const printSlot = { workspaceId: 'ws-1', printId: 'print-1', slot: '3' };
+const connection = { workspaceId: 'ws-1', connectionId: 'connection-1' };
 const member = { workspaceId: 'ws-1', userId: 'user-2' };
 
 /** [method, path, expectedOrchestrator, pathParameters] */
@@ -74,6 +75,11 @@ const ROUTES: [string, string, string, Record<string, string>][] = [
   ['POST', '/workspaces/ws-1/prints', 'handleRecordPrint', ws],
   ['GET', '/workspaces/ws-1/prints/needs-spool', 'handleListWaitingPrints', ws],
   ['PUT', '/workspaces/ws-1/prints/print-1/slots/3/spool', 'handleAssignSpool', printSlot],
+  ['GET', '/workspaces/ws-1/connections', 'handleListConnections', ws],
+  ['POST', '/workspaces/ws-1/connections', 'handleCreateConnection', ws],
+  ['PATCH', '/workspaces/ws-1/connections/connection-1', 'handleUpdateConnection', connection],
+  ['DELETE', '/workspaces/ws-1/connections/connection-1', 'handleDeleteConnection', connection],
+  ['PUT', '/workspaces/ws-1/connections/connection-1/printers', 'handleReportPrinters', connection],
 ];
 
 const send = (method: string, url: string, pathParameters?: Record<string, string>, headers?: Record<string, string>) =>
@@ -97,6 +103,7 @@ describe('route dispatch', () => {
         .replace('user-2', '{userId}')
         .replace('printer-1', '{printerId}')
         .replace('print-1', '{printId}')
+        .replace('connection-1', '{connectionId}')
         .replace('slots/3', 'slots/{slot}');
     expect(ROUTES.map(([method, url]) => `${method} ${pattern(url)}`).sort()).toEqual(routesTo('workspace'));
   });
@@ -134,6 +141,9 @@ describe('web layer concerns', () => {
     ['GET', '/workspaces/ws-1/prints', ws],
     ['POST', '/workspaces/ws-1/prints/needs-spool', ws],
     ['DELETE', '/workspaces/ws-1/prints/print-1/slots/3/spool', printSlot],
+    ['PUT', '/workspaces/ws-1/connections', ws],
+    ['GET', '/workspaces/ws-1/connections/connection-1', connection],
+    ['GET', '/workspaces/ws-1/connections/connection-1/printers', connection],
   ])('returns 405 for unsupported %s %s', async (method, url, pathParameters) => {
     const res = await send(method, url, pathParameters);
     expect(res.statusCode).toBe(405);
@@ -197,6 +207,11 @@ describe('web layer concerns', () => {
     ['POST', '/workspaces/ws-1/prints', ws, 'Failed to record print'],
     ['GET', '/workspaces/ws-1/prints/needs-spool', ws, 'Failed to list prints that need a spool'],
     ['PUT', '/workspaces/ws-1/prints/print-1/slots/3/spool', printSlot, 'Failed to move print to a spool'],
+    ['GET', '/workspaces/ws-1/connections', ws, 'Failed to list connections'],
+    ['POST', '/workspaces/ws-1/connections', ws, 'Failed to add connection'],
+    ['PATCH', '/workspaces/ws-1/connections/connection-1', connection, 'Failed to update connection'],
+    ['DELETE', '/workspaces/ws-1/connections/connection-1', connection, 'Failed to disconnect'],
+    ['PUT', '/workspaces/ws-1/connections/connection-1/printers', connection, 'Failed to report printers'],
   ])('answers a failure of %s %s in its own words', async (method, url, pathParameters, message) => {
     orchestratorBehaviour = () => {
       throw new Error('boom');
@@ -218,6 +233,12 @@ describe('web layer concerns', () => {
   it('generates a correlation id when none is sent, also on 404s', async () => {
     const res = await send('GET', '/definitely-not-a-route');
     expect(res.headers?.['X-Correlation-Id']).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('never lets a connection act as a person, whatever the authorizer said', async () => {
+    const res = await handler(workspaceEvent('POST', '/workspaces/ws-1/connections', { pathParameters: ws, body: {}, connection: 'connection-1' }));
+    expect(res.statusCode).toBe(500);
+    expect(calls).toEqual([]);
   });
 
   it('maps a missing path parameter to a 500 rather than crashing', async () => {

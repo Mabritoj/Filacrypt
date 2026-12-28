@@ -2,7 +2,8 @@ import { correlationIdFor, getPathParam } from 'event-utils';
 import { errorResponse, requestError, statusSummary } from 'http-response';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { logger } from './util/logger.js';
-import type { WorkspaceEvent, Response } from './types.js';
+import { isConnection } from './util/callers.js';
+import type { AnyCaller, Caller, WorkspaceEvent, Response } from './types.js';
 
 import { handleGetWorkspace } from './orchestrators/handleGetWorkspace.js';
 import { handleUpdateWorkspace } from './orchestrators/handleUpdateWorkspace.js';
@@ -27,6 +28,11 @@ import { handleUnloadSlot } from './orchestrators/handleUnloadSlot.js';
 import { handleRecordPrint } from './orchestrators/handleRecordPrint.js';
 import { handleListWaitingPrints } from './orchestrators/handleListWaitingPrints.js';
 import { handleAssignSpool } from './orchestrators/handleAssignSpool.js';
+import { handleListConnections } from './orchestrators/handleListConnections.js';
+import { handleCreateConnection } from './orchestrators/handleCreateConnection.js';
+import { handleUpdateConnection } from './orchestrators/handleUpdateConnection.js';
+import { handleDeleteConnection } from './orchestrators/handleDeleteConnection.js';
+import { handleReportPrinters } from './orchestrators/handleReportPrinters.js';
 
 // API Gateway only forwards the routes declared in template.yaml, and
 // PermissionAuthorizer has already authorized the caller for this workspace
@@ -46,6 +52,9 @@ const ROUTE = {
   prints: /^\/workspaces\/[^/]+\/prints$/,
   waitingPrints: /^\/workspaces\/[^/]+\/prints\/needs-spool$/,
   printSpool: /^\/workspaces\/[^/]+\/prints\/[^/]+\/slots\/[^/]+\/spool$/,
+  connections: /^\/workspaces\/[^/]+\/connections$/,
+  connection: /^\/workspaces\/[^/]+\/connections\/[^/]+$/,
+  connectionPrinters: /^\/workspaces\/[^/]+\/connections\/[^/]+\/printers$/,
 };
 
 const KNOWN_PATHS = Object.values(ROUTE);
@@ -64,6 +73,12 @@ export const handler = (event: WorkspaceEvent): Promise<Response> => {
   );
 };
 
+/** The person calling. The authorizer lets no connection through to a route that asks for one. */
+function personOf(caller: AnyCaller): Caller {
+  if (isConnection(caller)) throw new Error('A connection reached a route for people');
+  return caller;
+}
+
 async function route(event: WorkspaceEvent, correlationId: string): Promise<Response> {
   const method = event.requestContext.http.method;
   const path = event.rawPath;
@@ -72,6 +87,7 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
   const spoolId = () => getPathParam(event, 'spoolId');
   const userId = () => getPathParam(event, 'userId');
   const printerId = () => getPathParam(event, 'printerId');
+  const connectionId = () => getPathParam(event, 'connectionId');
   const slot = () => getPathParam(event, 'slot');
 
   // The client-facing message when a route fails unexpectedly. Each route
@@ -82,11 +98,11 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
     if (ROUTE.workspace.test(path)) {
       if (method === 'GET') {
         failure = 'Failed to load workspace';
-        return await handleGetWorkspace(correlationId, caller, workspaceId());
+        return await handleGetWorkspace(correlationId, personOf(caller), workspaceId());
       }
       if (method === 'PATCH') {
         failure = 'Failed to update workspace';
-        return await handleUpdateWorkspace(correlationId, caller, workspaceId(), event.body);
+        return await handleUpdateWorkspace(correlationId, personOf(caller), workspaceId(), event.body);
       }
     }
 
@@ -97,7 +113,7 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
       }
       if (method === 'POST') {
         failure = 'Failed to create spool';
-        return await handleCreateSpool(correlationId, caller, workspaceId(), event.body);
+        return await handleCreateSpool(correlationId, personOf(caller), workspaceId(), event.body);
       }
     }
 
@@ -114,7 +130,7 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
       }
       if (method === 'PATCH') {
         failure = 'Failed to update spool';
-        return await handleUpdateSpool(correlationId, caller, workspaceId(), spoolId(), event.body);
+        return await handleUpdateSpool(correlationId, personOf(caller), workspaceId(), spoolId(), event.body);
       }
       if (method === 'DELETE') {
         failure = 'Failed to delete spool';
@@ -151,7 +167,7 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
     if (ROUTE.printers.test(path)) {
       if (method === 'GET') {
         failure = 'Failed to list printers';
-        return await handleListPrinters(correlationId, workspaceId());
+        return await handleListPrinters(correlationId, caller, workspaceId());
       }
       if (method === 'POST') {
         failure = 'Failed to add printer';
@@ -181,7 +197,7 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
       }
       if (method === 'DELETE') {
         failure = 'Failed to unload spool';
-        return await handleUnloadSlot(correlationId, workspaceId(), printerId(), slot(), event.queryStringParameters?.expectedSpoolId);
+        return await handleUnloadSlot(correlationId, caller, workspaceId(), printerId(), slot(), event.queryStringParameters?.expectedSpoolId);
       }
     }
 
@@ -198,6 +214,33 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
     if (ROUTE.printSpool.test(path) && method === 'PUT') {
       failure = 'Failed to move print to a spool';
       return await handleAssignSpool(correlationId, workspaceId(), getPathParam(event, 'printId'), slot(), event.body);
+    }
+
+    if (ROUTE.connections.test(path)) {
+      if (method === 'GET') {
+        failure = 'Failed to list connections';
+        return await handleListConnections(correlationId, workspaceId());
+      }
+      if (method === 'POST') {
+        failure = 'Failed to add connection';
+        return await handleCreateConnection(correlationId, personOf(caller), workspaceId(), event.body);
+      }
+    }
+
+    if (ROUTE.connection.test(path)) {
+      if (method === 'PATCH') {
+        failure = 'Failed to update connection';
+        return await handleUpdateConnection(correlationId, workspaceId(), connectionId(), event.body);
+      }
+      if (method === 'DELETE') {
+        failure = 'Failed to disconnect';
+        return await handleDeleteConnection(correlationId, workspaceId(), connectionId());
+      }
+    }
+
+    if (ROUTE.connectionPrinters.test(path) && method === 'PUT') {
+      failure = 'Failed to report printers';
+      return await handleReportPrinters(correlationId, workspaceId(), connectionId(), event.body);
     }
 
     // A known resource with an unsupported method is a 405; anything else a 404.

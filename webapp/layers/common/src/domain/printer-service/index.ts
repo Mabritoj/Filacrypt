@@ -51,11 +51,29 @@ const printerSchema = z.strictObject({
   slotWord: z.enum(SLOT_WORDS),
 });
 const printerUpdateSchema = printerSchema.partial();
-const loadSchema = z.strictObject({ spoolId: identifier(), expectedSpoolId: identifier().nullable().optional() });
+const loadSchema = z
+  .strictObject({
+    spoolId: identifier().optional(),
+    expectedSpoolId: identifier().nullable().optional(),
+    tagInstanceUuid: identifier().optional(),
+  })
+  .refine(({ spoolId, tagInstanceUuid }) => (spoolId === undefined) !== (tagInstanceUuid === undefined), { error: 'needs either spoolId or tagInstanceUuid' })
+  .refine(({ tagInstanceUuid, expectedSpoolId }) => tagInstanceUuid === undefined || expectedSpoolId === undefined, {
+    error: "can't go with tagInstanceUuid",
+    path: ['expectedSpoolId'],
+  });
 
 export type PrinterInput = z.output<typeof printerSchema>;
 export type PrinterUpdate = z.output<typeof printerUpdateSchema>;
-export type LoadInput = z.output<typeof loadSchema>;
+/** The spool to load. With `expectedSpoolId` (null for empty), only if that is what the slot holds. */
+export interface LoadInput {
+  spoolId: string;
+  expectedSpoolId?: string | null;
+}
+/** The tag a printer read on the spool in a slot. */
+export interface TagInput {
+  tagInstanceUuid: string;
+}
 
 /** A `SLOT#` item: what is in a slot now. */
 interface SlotItem extends LoadedSlot {
@@ -78,6 +96,11 @@ const spoolKey = (workspaceId: string, spoolId: string) => ({ PK: partition(work
 const slotKey = (workspaceId: string, printerId: string, slot: number) => ({
   PK: partition(workspaceId),
   SK: `SLOT#${printerId}#${paddedSlot(slot)}`,
+});
+/** The tag a printer last read in a slot. */
+const tagKey = (workspaceId: string, printerId: string, slot: number) => ({
+  PK: partition(workspaceId),
+  SK: `SLOTTAG#${printerId}#${paddedSlot(slot)}`,
 });
 const loadPrefix = (printerId: string, slot: number) => `LOAD#${printerId}#${paddedSlot(slot)}#`;
 
@@ -167,8 +190,8 @@ export class PrinterService {
     return parseInput(printerUpdateSchema, body);
   }
 
-  toLoadInput(body: Record<string, unknown>): LoadInput {
-    return parseInput(loadSchema, body);
+  toLoadInput(body: Record<string, unknown>): LoadInput | TagInput {
+    return parseInput(loadSchema, body) as LoadInput | TagInput;
   }
 
   /** The slot number in a path. */
@@ -196,6 +219,16 @@ export class PrinterService {
         ...printer,
         slots: (slots as unknown as SlotItem[]).filter((slot) => slot.printerId === printer.id).map(toLoadedSlot),
       }));
+  }
+
+  /** Only their IDs, for checking whether a printer is still here. */
+  async listPrinterIds(workspaceId: string): Promise<Set<string>> {
+    const items = await this.table.query({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+      ExpressionAttributeValues: { ':pk': partition(workspaceId), ':skPrefix': 'PRINTER#' },
+      ConsistentRead: true,
+    });
+    return new Set(items.map(({ id }) => id as string));
   }
 
   async getPrinter(workspaceId: string, printerId: string): Promise<Printer | null> {
@@ -285,11 +318,15 @@ export class PrinterService {
     logger.info('Printer deleted', { workspaceId, printerId, unloaded: slots.length });
 
     try {
-      const loads = await this.table.query({
-        KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
-        ExpressionAttributeValues: { ':pk': partition(workspaceId), ':skPrefix': `LOAD#${printerId}#` },
-      });
-      await this.table.batchDelete(loads.map(({ PK, SK }) => ({ PK: PK as string, SK: SK as string })));
+      const records = await Promise.all(
+        [`LOAD#${printerId}#`, `SLOTTAG#${printerId}#`].map((skPrefix) =>
+          this.table.query({
+            KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+            ExpressionAttributeValues: { ':pk': partition(workspaceId), ':skPrefix': skPrefix },
+          }),
+        ),
+      );
+      await this.table.batchDelete(records.flat().map(({ PK, SK }) => ({ PK: PK as string, SK: SK as string })));
     } catch (err) {
       logger.error('Printer deleted but its load records were not', { workspaceId, printerId, error: (err as Error)?.message });
     }
@@ -418,6 +455,31 @@ export class PrinterService {
     ]);
     logger.info('Spool loaded', { workspaceId, printerId, slot, spoolId, replaced: current?.spoolId, movedFrom: previous?.printerId });
     return toLoadedSlot(loaded);
+  }
+
+  /**
+   * Puts the spool in a slot whose tag a printer read there: `spoolId`, or
+   * nothing when it isn't clear which spool that is. A printer may read the
+   * same tag again at any time, so that never takes out what someone put in the
+   * slot since.
+   */
+  async loadByTag(
+    workspaceId: string,
+    printerId: string,
+    slot: number,
+    tagInstanceUuid: string,
+    spoolId: string | undefined,
+    loadedBy: string,
+  ): Promise<LoadedSlot | null> {
+    const key = tagKey(workspaceId, printerId, slot);
+    const tag = tagInstanceUuid.toLowerCase();
+    const [last, current] = await Promise.all([this.table.get({ Key: key, ConsistentRead: true }), this.readSlot(workspaceId, printerId, slot)]);
+    if (current && last?.tagInstanceUuid === tag) return toLoadedSlot(current);
+
+    const loaded = spoolId ? await this.loadSpool(workspaceId, printerId, slot, { spoolId }, loadedBy) : null;
+    if (!loaded) await this.unloadSlot(workspaceId, printerId, slot);
+    await this.table.put({ Item: { printerId, slot, tagInstanceUuid: tag, ...key, type: 'SLOTTAG' } });
+    return loaded;
   }
 
   /** Empties a slot; nothing happens if it is empty. With `expectedSpoolId`, any other spool in it is a 409. */

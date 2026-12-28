@@ -59,6 +59,8 @@ export interface Print {
   startedAt?: string;
   endedAt: string;
   recordedBy: string;
+  /** The connection that reported it; absent for one logged by hand. */
+  connectionName?: string;
   recordedAt: string;
   parts: PrintPart[];
 }
@@ -243,6 +245,7 @@ function historyRow(print: Print, { slot, materialType }: Omit<PrintPart, 'charg
         ...(charged.flags.length > 0 ? { flags: charged.flags } : {}),
         ...(charged.flags.includes('other_material') ? { reportedMaterial: materialType } : {}),
         loggedBy: print.recordedBy,
+        ...(print.connectionName ? { connectionName: print.connectionName } : {}),
         occurredAt: print.endedAt,
         ...key,
         type: 'USAGE_EVENT',
@@ -332,6 +335,12 @@ export class PrintService {
     return items.map((item) => omitDynamoKeys<WaitingPart>(item)).sort((a, b) => b.endedAt.localeCompare(a.endedAt) || a.slot - b.slot);
   }
 
+  /** Forgets what is waiting from these printers. The prints themselves stay. */
+  async stopWaiting(workspaceId: string, printerIds: Set<string>): Promise<void> {
+    const parts = (await this.listWaiting(workspaceId)).filter(({ printerId }) => printerIds.has(printerId));
+    await this.table.batchDelete(parts.map(({ printId, slot }) => waitingKey(workspaceId, printId, slot)));
+  }
+
   /**
    * Saves a print and takes what it used off its spools. A print that is
    * already saved is returned as it is, with nothing subtracted again.
@@ -343,10 +352,11 @@ export class PrintService {
    */
   async recordPrint(
     workspaceId: string,
-    { printId, used, restarted, printerId, name, outcome, startedAt, endedAt }: PrintInput,
+    { printId, used, restarted, name, outcome, startedAt, endedAt }: PrintInput,
     printer: PrintedOn,
     spoolsInSlots: Map<number, string[]>,
     recordedBy: string,
+    connectionName?: string,
   ): Promise<{ print: Print; isNew: boolean }> {
     // Printers may report slots they didn't use.
     const uses = used.filter(({ grams, lengthMm }) => (grams ?? lengthMm ?? 0) > 0).sort((a, b) => a.slot - b.slot);
@@ -356,9 +366,10 @@ export class PrintService {
       const spools = await this.readSpools(workspaceId, [...candidates.values()].flat());
       const now = new Date().toISOString();
       const print: Print = {
-        ...{ id: printId, workspaceId, printerId, printerName: printer.name, name, outcome, endedAt, recordedBy, recordedAt: now },
+        ...{ id: printId, workspaceId, printerId: printer.id, printerName: printer.name, name, outcome, endedAt, recordedBy, recordedAt: now },
         ...(printer.slotCount > 1 ? { slotWord: printer.slotWord } : {}),
         ...(startedAt ? { startedAt } : {}),
+        ...(connectionName ? { connectionName } : {}),
         parts: [],
       };
 
@@ -398,7 +409,7 @@ export class PrintService {
           ...[...spools.values()].filter(({ id }) => charged.has(id)).map((spool) => setWeight(workspaceId, spool, left.get(spool.id)!, now)),
           ...rows,
         ]);
-        logger.info('Print recorded', { workspaceId, printId, printerId, outcome, slots: uses.length, waiting: charged.has(null) });
+        logger.info('Print recorded', { workspaceId, printId, printerId: printer.id, outcome, slots: uses.length, waiting: charged.has(null) });
         return { print, isNew: true };
       } catch (err) {
         if (!isTransactionOutdated(err)) throw err;

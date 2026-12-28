@@ -3,7 +3,7 @@
 Backend API reference. For the formal machine-readable version (schemas, exact types, importable into Postman/Insomnia/codegen), see [`openapi.yaml`](../openapi.yaml).
 
 - **Base URL:** `https://api.filacrypt.com`
-- **Auth:** every route except `/health` requires `Authorization: Bearer <Cognito ID token>`
+- **Auth:** every route except `/health` requires `Authorization: Bearer <Cognito ID token>`. Five also accept a [connection's key](#connections)
 - **Content type:** `application/json` throughout
 - **Assistant:** the chat streams its answers from its own address, `https://filacrypt.com/chat`; see [Chat](#post-chat)
 
@@ -12,6 +12,24 @@ Backend API reference. For the formal machine-readable version (schemas, exact t
 There's no username/password on this API — sign-in is passwordless, via Cognito's native email-OTP `USER_AUTH` flow: the frontend calls `signIn()` with the user's email (AWS Amplify), Cognito emails an 8-digit code, and `confirmSignIn()` submits it. The resulting **ID token** (not the access token) is what gets sent as the bearer token; API Gateway's JWT authorizer validates it against the Cognito user pool before a request ever reaches a Lambda, and the token's `sub` claim identifies the caller to every handler — this validation is identical regardless of how the token was issued.
 
 A request without a token never reaches application code: API Gateway returns `401` itself. So does an invalid or expired token on `/me` and `/user/setup`. On `/workspaces/...` routes, where our own authorizer checks the token, an invalid or expired one is a `403`.
+
+### Connections
+
+A service that acts for a workspace without a person, such as a Prusa Connect plugin, can't sign in with an email code. An owner or admin adds a connection for it (`POST .../connections`) and gives it the key from the answer, which it sends as `Authorization: Bearer filacrypt_...`. A key is good for its own workspace, until the connection is deleted, on these routes only:
+
+- `PUT .../connections/{connectionId}/printers`: say which printers it sees
+- `GET .../printers`
+- `PUT` and `DELETE .../printers/{printerId}/slots/{slot}`
+- `POST .../prints`
+
+**A connection uses its own IDs for printers**, in the `printerId` of a print and in the path of a slot. People match each printer it reported to a Filacrypt printer once, or leave it out:
+
+| The printer is | A print | A slot |
+| --- | --- | --- |
+| never reported | `404`: report it, then try again | `404` |
+| `waiting` for someone to match it | recorded; slots without a known tag need a spool | nothing happens |
+| `matched` | recorded on that printer | changed on that printer |
+| `left_out`, or its Filacrypt printer was removed | `200` with `"print": null`: ignored, don't send it again | nothing happens |
 
 ## Response conventions
 
@@ -23,7 +41,7 @@ A request without a token never reaches application code: API Gateway returns `4
 { "error": { "code": "NOT_FOUND", "message": "Workspace not found" } }
 ```
 
-`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. On the printer and print routes, `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, not just the first.
+`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. On the printer, print and connection routes, `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, not just the first.
 
 A `401` or `403` is the exception: API Gateway sends those itself, as `{ "message": "Unauthorized" }` or `{ "message": "Forbidden" }`.
 
@@ -45,11 +63,15 @@ A member has one of three roles. `owner` and `admin` may do everything with fila
 | `POST .../spools` | owner, admin, or filament `create` |
 | `PATCH .../spools/{spoolId}` | owner, admin, or filament `update` |
 | `DELETE .../spools/{spoolId}` | owner, admin, or filament `delete` |
-| `GET .../printers`, `GET .../printers/{printerId}/slots/{slot}` | owner, admin, or filament `read` |
-| `PUT`, `DELETE .../printers/{printerId}/slots/{slot}` | owner, admin, or filament `update` |
+| `GET .../printers` | owner, admin, filament `read`, or a connection |
+| `GET .../printers/{printerId}/slots/{slot}` | owner, admin, or filament `read` |
+| `PUT`, `DELETE .../printers/{printerId}/slots/{slot}` | owner, admin, filament `update`, or a connection |
 | `GET .../prints/needs-spool` | owner, admin, or filament `read` |
-| `POST .../prints`, `PUT .../prints/{printId}/slots/{slot}/spool` | owner, admin, or filament `update` |
+| `POST .../prints` | owner, admin, filament `update`, or a connection |
+| `PUT .../prints/{printId}/slots/{slot}/spool` | owner, admin, or filament `update` |
 | `POST .../printers`, `PATCH`, `DELETE .../printers/{printerId}` | owner, admin |
+| `GET`, `POST .../connections`, `PATCH`, `DELETE .../connections/{connectionId}` | owner, admin |
+| `PUT .../connections/{connectionId}/printers` | that connection only |
 | `GET .../members` | any member |
 | `POST .../members`, `PATCH .../members/{userId}/permissions` | owner, admin |
 | `PATCH .../members/{userId}/role` | owner |
@@ -230,7 +252,7 @@ List a spool's usage history, oldest first: one event when it was added, one per
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
 
-An event with a `printId` came from a print and also has `printJobName`, `outcome`, `slot`, `printerId`, `printerName`, `slotWord` (unless the printer has one slot), `durationMin` when the start is known, and `flags` when there is something to check (see `POST .../prints`), with `reportedMaterial` for `other_material`. Its `occurredAt` is when the print ended.
+An event with a `printId` came from a print and also has `printJobName`, `outcome`, `slot`, `printerId`, `printerName`, `slotWord` (unless the printer has one slot), `durationMin` when the start is known, and `flags` when there is something to check (see `POST .../prints`), with `reportedMaterial` for `other_material`. `connectionName` says which connection reported it. Its `occurredAt` is when the print ended.
 
 `remainingWeightG` and `usedWeightG` are worked out from the whole history on every read, so a print that is reported late, or moved to another spool, corrects the events after it.
 
@@ -308,6 +330,8 @@ The spool becomes `in_use`, leaves the slot it was in, if any, and the spool tha
 
 `expectedSpoolId` is optional: what the caller believes is in the slot, `null` for nothing. If it's something else by now, nothing changes and the answer is a `409`.
 
+**By tag:** `{ "tagInstanceUuid": "..." }` instead loads the one spool with that `instanceUuid`. If none has it, or several do, the slot is emptied (`"loaded": null`), so its next print asks for a spool. Sending the same tag again never takes out a spool someone put there since.
+
 - **200** → `{ "loaded": { "slot": 2, "spoolId": "c41a...", "loadedAt": "...", "loadedBy": "..." } }`
 - **400** → a bad slot number, or `error.fields` lists every wrong field
 - **403** → see [Authorization model](#authorization-model)
@@ -342,7 +366,7 @@ Record what a print used, and take it off its spools.
 
 **Which spool:** `spoolId` if given; else the one spool whose `instanceUuid` is `tagInstanceUuid`; else the spool that was in the slot when the print started, or the first one loaded before it ended if the slot was empty. Without any of these, or if that spool was deleted, the slot waits in `GET .../prints/needs-spool`.
 
-- **201** → recorded. **200** → it already was. Both: `{ "print": {...} }`
+- **201** → recorded. **200** → it already was. Both: `{ "print": {...} }`. A connection's print from a printer that was left out is a **200** with `"print": null`
 
 ```json
 {
@@ -352,7 +376,7 @@ Record what a print used, and take it off its spools.
 }
 ```
 
-A charge without a spool yet has `spoolId: null`. `flags` say what to know or check:
+`connectionName` is there when a connection reported it, whose ID is then in `recordedBy` as `connection:...`. A charge without a spool yet has `spoolId: null`. `flags` say what to know or check:
 
 | Flag | Meaning |
 | --- | --- |
@@ -389,6 +413,75 @@ Without `fromSpoolId` it's for a slot that needs a spool. With it, the filament 
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no such print, slot in it, or spool
 - **409** `PRINT_CHANGED` → someone else chose or moved it first
+
+### `GET /workspaces/{workspaceId}/connections`
+
+List the workspace's connections, oldest first. Never their keys.
+
+- **200** →
+
+```json
+{
+  "connections": [{
+    "id": "3f1c...", "workspaceId": "...", "name": "Prusa Connect", "createdBy": "...", "createdAt": "...", "lastUsedAt": "...",
+    "printers": [
+      { "id": "a81f...", "name": "MK3.9", "slotCount": 5, "slotWord": "slot", "status": "matched", "printerId": "8f1c..." },
+      { "id": "b02c...", "name": "CORE One", "slotCount": 1, "slotWord": "slot", "status": "waiting" }
+    ]
+  }]
+}
+```
+
+`printers` are the ones it reported last. `id` is the connection's own ID, `printerId` the Filacrypt printer it is matched to.
+
+- **403** → see [Authorization model](#authorization-model)
+
+### `POST /workspaces/{workspaceId}/connections`
+
+Add a connection.
+
+```json
+{ "name": "Prusa Connect" }
+```
+
+- **201** → `{ "connection": {...}, "key": "filacrypt_..." }`. This is the only time the key is shown: only a hash of it is stored.
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+
+### `PATCH /workspaces/{workspaceId}/connections/{connectionId}`
+
+Rename a connection, or say which printers its printers are. `null` leaves one out. Printers that aren't mentioned stay as they are.
+
+```json
+{ "printers": [{ "id": "b02c...", "printerId": "77d0..." }, { "id": "c9e1...", "printerId": null }] }
+```
+
+Leaving a printer out also clears its prints from before it was matched that still need a spool.
+
+- **200** → `{ "connection": {...} }`
+- **400** → `error.fields` lists every wrong field, or two of its printers are matched to the same one
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such connection or printer, or the connection never reported a printer with this `id`
+
+### `DELETE /workspaces/{workspaceId}/connections/{connectionId}`
+
+Disconnect. The key stops working on the next request. Prints it reported stay.
+
+- **204** → disconnected, no body
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such connection
+
+### `PUT /workspaces/{workspaceId}/connections/{connectionId}/printers`
+
+Say which printers a connection sees now. Only that connection may, with its key. The list replaces the one from before; matches are kept, also for a printer that is left out of one report.
+
+```json
+{ "printers": [{ "id": "a81f...", "name": "MK3.9", "slotCount": 5, "slotWord": "slot" }] }
+```
+
+- **200** → `{ "printers": [...] }`, each with its `status`, as in `GET .../connections`
+- **400** → `error.fields` lists every wrong field; at most 50 printers
+- **403** → see [Authorization model](#authorization-model)
 
 ### `GET /workspaces/{workspaceId}/members`
 
