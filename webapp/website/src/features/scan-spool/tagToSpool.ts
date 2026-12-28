@@ -1,7 +1,8 @@
 import type { SpoolNfcTagStatus, Workspace } from '../../api/types';
 import type { OpenPrintTagPayload } from '../../utils/openPrintTag/types';
+import { LIMITS } from '../../utils/limits';
 import { finishFirst } from '../spool-form/finish';
-import type { SpoolDraft } from '../spool-form/spoolForm';
+import { isPlausibleDate, type SpoolDraft } from '../spool-form/spoolForm';
 
 /**
  * Chrome reports ISO 15693 serial numbers least-significant-byte first, so a
@@ -33,11 +34,21 @@ export function inferTagStandard(normalisedUid: string): string {
   return 'NFC';
 }
 
+/** `value`, unless the API would refuse it. */
+const within = (value: number | undefined, least: number, most: number) =>
+  value !== undefined && value >= least && value <= most ? value : undefined;
+const aboveZero = (value: number | undefined, most: number) =>
+  value === 0 ? undefined : within(value, 0, most);
+const bedTemp = (value: number | undefined) => within(value, LIMITS.tempMinC, LIMITS.bedTempC);
+const code = (value: string | undefined) =>
+  value?.trim() && value.trim().length <= LIMITS.code ? value : undefined;
+
 /**
  * What a tag says about its spool, to review before adding it. Most of it has
  * no field in the form but is kept all the same: `instanceUuid`, for one, is
  * what will later match a rescanned spool to its inventory record. What the
- * tag leaves out stays out, except the facts every spool needs.
+ * tag leaves out stays out, except the facts every spool needs. So does a
+ * nonsense value the form has no field for: nobody could put it right.
  */
 export function payloadToDraft(
   payload: OpenPrintTagPayload,
@@ -55,30 +66,33 @@ export function payloadToDraft(
     tags: finishFirst(payload.tags),
     colorHex: payload.primaryColorHex,
     netWeightG,
-    actualNetWeightG: payload.actualNetWeightG,
+    actualNetWeightG: aboveZero(payload.actualNetWeightG, LIMITS.weightG),
     // Left out for a full spool.
     ...(consumedWeightG !== undefined && {
       remainingWeightG: Math.max(0, netWeightG - consumedWeightG),
     }),
     emptyContainerWeightG: payload.emptyContainerWeightG ?? workspace?.defaultEmptySpoolWeightG,
     filamentDiameterMm: payload.filamentDiameterMm,
-    densityGCm3: payload.densityGCm3,
-    totalLengthMm: payload.nominalFullLengthMm,
+    densityGCm3: aboveZero(payload.densityGCm3, LIMITS.densityGCm3),
+    totalLengthMm: within(payload.nominalFullLengthMm, 0, LIMITS.lengthMm),
     minNozzleTempC: payload.minNozzleTempC,
     maxNozzleTempC: payload.maxNozzleTempC,
-    preheatTempC: payload.preheatTempC,
+    preheatTempC: within(payload.preheatTempC, LIMITS.tempMinC, LIMITS.nozzleTempC),
     minBedTempC: payload.minBedTempC,
-    maxBedTempC: payload.maxBedTempC,
-    minChamberTempC: payload.minChamberTempC,
-    maxChamberTempC: payload.maxChamberTempC,
-    idealChamberTempC: payload.idealChamberTempC,
-    instanceUuid: payload.instanceUuid,
-    packageUuid: payload.packageUuid,
-    materialUuid: payload.materialUuid,
-    brandUuid: payload.brandUuid,
-    gtin: payload.gtin,
-    serial: payload.brandSpecificInstanceId,
-    manufacturedAt: payload.manufacturedAt,
+    maxBedTempC: bedTemp(payload.maxBedTempC),
+    minChamberTempC: bedTemp(payload.minChamberTempC),
+    maxChamberTempC: bedTemp(payload.maxChamberTempC),
+    idealChamberTempC: bedTemp(payload.idealChamberTempC),
+    instanceUuid: code(payload.instanceUuid),
+    packageUuid: code(payload.packageUuid),
+    materialUuid: code(payload.materialUuid),
+    brandUuid: code(payload.brandUuid),
+    gtin: code(payload.gtin),
+    serial: code(payload.brandSpecificInstanceId),
+    manufacturedAt:
+      payload.manufacturedAt && isPlausibleDate(payload.manufacturedAt)
+        ? payload.manufacturedAt
+        : undefined,
   };
 }
 

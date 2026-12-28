@@ -8,7 +8,8 @@ import {
   TransactWriteCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { AccountService, type DeletionImpactWorkspace } from './index.js';
+import { parseInput } from 'input-validation';
+import { AccountService, deleteAccountSchema, type DeletionImpactWorkspace } from './index.js';
 import type { MemberService } from 'member-service';
 import type { NotificationService } from 'notification-service';
 import type { WorkspaceService } from 'workspace-service';
@@ -421,21 +422,19 @@ describe('toResolutions', () => {
   test('accepts a delete or a reassign to an existing other member for every impacted workspace', () => {
     expect(
       service.toResolutions(IMPACT, {
-        workspaceResolutions: {
-          'ws-1': { action: 'delete' },
-          'ws-2': { action: 'reassign', newOwnerId: 'user-3' },
-          'ws-unrelated': { action: 'delete' },
-        },
+        'ws-1': { action: 'delete' },
+        'ws-2': { action: 'reassign', newOwnerId: 'user-3' },
+        'ws-unrelated': { action: 'delete' },
       }),
     ).toEqual({ 'ws-1': { action: 'delete' }, 'ws-2': { action: 'reassign', newOwnerId: 'user-3' } });
   });
 
-  test('needs no body when nothing is impacted', () => {
-    expect(service.toResolutions([], {})).toEqual({});
+  test('needs no decision when nothing is impacted', () => {
+    expect(service.toResolutions([])).toEqual({});
   });
 
-  test('lists every workspace missing a valid resolution', () => {
-    expect(() => service.toResolutions(IMPACT, { workspaceResolutions: { 'ws-1': { action: 'archive' } } })).toThrow(
+  test('lists every workspace that still needs a decision', () => {
+    expect(() => service.toResolutions(IMPACT, { 'ws-unrelated': { action: 'delete' } })).toThrow(
       expect.objectContaining({
         statusCode: 400,
         code: 'RESOLUTION_REQUIRED',
@@ -447,16 +446,23 @@ describe('toResolutions', () => {
 
   test("rejects a newOwnerId that isn't one of that workspace's other members", () => {
     expect(() =>
-      service.toResolutions(IMPACT, {
-        workspaceResolutions: { 'ws-1': { action: 'reassign', newOwnerId: 'user-3' }, 'ws-2': { action: 'delete' } },
-      }),
+      service.toResolutions(IMPACT, { 'ws-1': { action: 'reassign', newOwnerId: 'user-3' }, 'ws-2': { action: 'delete' } }),
     ).toThrow(
       expect.objectContaining({
         statusCode: 400,
         code: 'VALIDATION_ERROR',
-        message: 'newOwnerId for workspace ws-1 must be an existing member',
+        message: 'workspaceResolutions.ws-1.newOwnerId must be another member of that workspace',
       }),
     );
+  });
+
+  test.each([
+    [{ 'ws-1': { action: 'archive' } }, 'workspaceResolutions.ws-1.action must be one of: reassign, delete'],
+    [{ 'ws-1': { action: 'reassign' } }, 'workspaceResolutions.ws-1.newOwnerId is required'],
+    [{ 'ws-1': { action: 'delete', newOwnerId: 'user-3' } }, "workspaceResolutions.ws-1.newOwnerId isn't a known field"],
+    [{ 'a#b': { action: 'delete' } }, "workspaceResolutions.a#b isn't valid"],
+  ])('a decision of %j is a 400', (workspaceResolutions, message) => {
+    expect(() => parseInput(deleteAccountSchema, { workspaceResolutions })).toThrow(expect.objectContaining({ statusCode: 400, message }));
   });
 });
 

@@ -1,13 +1,12 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
-import { identifier, parseInput, text, z } from 'input-validation';
+import { identifier, isDistinct, LIMITS, text, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('connection-service');
 
 const MAX_PRINTERS = 50;
-const MAX_SLOTS = 16;
 /** How often to try again when someone else matches printers at the same moment. */
 const MAX_ATTEMPTS = 5;
 
@@ -50,31 +49,34 @@ export interface Connection {
 /** What a connection's ID for a printer stands for. */
 export type PrinterMatch = ({ status: 'waiting' } & SeenPrinter) | { status: 'matched'; printerId: string } | { status: 'left_out' };
 
-const connectionSchema = z.strictObject({ name: text(80) });
-const connectionUpdateSchema = z.strictObject({
-  name: text(80).optional(),
+/** What adding a connection takes. */
+export const connectionSchema = z.strictObject({ name: text(LIMITS.name) });
+/** What changing one takes: its name, and which of Filacrypt's printers its own are (`null` for none). */
+export const connectionUpdateSchema = z.strictObject({
+  name: text(LIMITS.name).optional(),
   printers: z
     .array(z.strictObject({ id: identifier(), printerId: identifier().nullable() }))
     .max(MAX_PRINTERS)
     .optional(),
 });
-const reportSchema = z.strictObject({
+/** What a connection sends about its printers. */
+export const printerReportSchema = z.strictObject({
   printers: z
     .array(
       z.strictObject({
         id: identifier(),
-        name: text(80),
-        slotCount: z.int().min(1).max(MAX_SLOTS),
+        name: text(LIMITS.name),
+        slotCount: z.int().min(1).max(LIMITS.slots),
         slotWord: z.enum(['slot', 'tool']),
       }),
     )
     .max(MAX_PRINTERS)
-    .refine((printers) => new Set(printers.map(({ id }) => id)).size === printers.length, { error: 'names a printer more than once' }),
+    .refine((printers) => isDistinct(printers.map(({ id }) => id)), { error: 'names a printer more than once' }),
 });
 
 export type ConnectionInput = z.output<typeof connectionSchema>;
 export type ConnectionUpdate = z.output<typeof connectionUpdateSchema>;
-export type PrinterReport = z.output<typeof reportSchema>;
+export type PrinterReport = z.output<typeof printerReportSchema>;
 
 /**
  * A `CONNECTION#` item. The connection writes `seen` and people write
@@ -120,18 +122,6 @@ export class ConnectionService {
 
   constructor({ table }: { table?: Table } = {}) {
     this.table = table ?? getMainTable();
-  }
-
-  toConnectionInput(body: Record<string, unknown>): ConnectionInput {
-    return parseInput(connectionSchema, body);
-  }
-
-  toConnectionUpdate(body: Record<string, unknown>): ConnectionUpdate {
-    return parseInput(connectionUpdateSchema, body);
-  }
-
-  toPrinterReport(body: Record<string, unknown>): PrinterReport {
-    return parseInput(reportSchema, body);
   }
 
   /** The new connection and its key. This is the only time anyone sees the key. */
@@ -188,7 +178,7 @@ export class ConnectionService {
         matchVersion: item.matchVersion + 1,
       };
       const taken = Object.values(changed.matches).filter((printerId) => printerId !== null && printerIds.has(printerId));
-      if (new Set(taken).size !== taken.length) throw httpError(400, 'VALIDATION_ERROR', 'Two printers are matched to the same one');
+      if (!isDistinct(taken)) throw httpError(400, 'VALIDATION_ERROR', 'Two printers are matched to the same one');
 
       try {
         await this.table.update({

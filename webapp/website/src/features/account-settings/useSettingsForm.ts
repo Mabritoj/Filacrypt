@@ -1,7 +1,14 @@
 import { useState } from 'react';
+import { splitError } from '../../api/client';
 import { useUpdateUserPreferences } from '../../api/user';
 import { useUpdateWorkspace, type UpdateWorkspaceInput } from '../../api/workspace';
 import type { UserPreferences } from '../../api/types';
+
+const WORKSPACE_FIELDS = [
+  'lowStockThresholdG',
+  'defaultDiameterMm',
+  'defaultEmptySpoolWeightG',
+] as const;
 
 const isEdited = (edits: object) => Object.keys(edits).length > 0;
 
@@ -16,6 +23,13 @@ export function useSettingsForm(workspaceId: string) {
   const [preferenceEdits, setPreferenceEdits] = useState<Partial<UserPreferences>>({});
   const [workspaceEdits, setWorkspaceEdits] = useState<UpdateWorkspaceInput>({});
   const [justSaved, setJustSaved] = useState(false);
+
+  const { fields: workspaceErrors, message } = splitError(updateWorkspace.error, WORKSPACE_FIELDS);
+
+  /** What was wrong may not be any more. */
+  function forgetWorkspaceError() {
+    if (updateWorkspace.error) updateWorkspace.reset();
+  }
 
   async function savePreferences() {
     if (!isEdited(preferenceEdits)) return;
@@ -32,13 +46,18 @@ export function useSettingsForm(workspaceId: string) {
   return {
     preferenceEdits,
     workspaceEdits,
+    workspaceErrors,
     editPreferences: (edits: Partial<UserPreferences>) =>
       setPreferenceEdits((current) => ({ ...current, ...edits })),
-    editWorkspace: (edits: UpdateWorkspaceInput) =>
-      setWorkspaceEdits((current) => ({ ...current, ...edits })),
+    editWorkspace: (edits: UpdateWorkspaceInput) => {
+      setWorkspaceEdits((current) => ({ ...current, ...edits }));
+      forgetWorkspaceError();
+    },
     cancel: () => {
       setPreferenceEdits({});
       setWorkspaceEdits({});
+      updatePreferences.reset();
+      updateWorkspace.reset();
     },
     save: async () => {
       try {
@@ -51,7 +70,7 @@ export function useSettingsForm(workspaceId: string) {
     },
     isSaving: updatePreferences.isPending || updateWorkspace.isPending,
     justSaved,
-    error: updatePreferences.error ?? updateWorkspace.error,
+    error: updatePreferences.error?.message ?? message,
   };
 }
 

@@ -1,6 +1,7 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, DeleteCommand, GetCommand, TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { UserService } from './index.js';
+import { parseInput } from 'input-validation';
+import { UserService, preferencesSchema, setupSchema } from './index.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const service = new UserService();
@@ -106,21 +107,10 @@ describe('preferences', () => {
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
-  test('toPreferenceUpdates keeps known keys, ignores unknown ones, and accepts any currency', () => {
-    expect(
-      service.toPreferenceUpdates({ preferences: { weightUnit: 'kg', currency: 'EUR', unknown: 'x' }, theme: 'light' }),
-    ).toEqual({ weightUnit: 'kg', currency: 'EUR' });
-    expect(service.toPreferenceUpdates({})).toEqual({});
-  });
-
-  test.each(['dark', 5, []])('toPreferenceUpdates rejects preferences that are not an object: %j', (preferences) => {
-    expect(() => service.toPreferenceUpdates({ preferences })).toThrow(
-      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: 'preferences must be an object' }),
-    );
-  });
-
-  test.each([[['PETG', 'PLA', 'PA612']], [[]]])('toPreferenceUpdates accepts materialOrder %j', (materialOrder) => {
-    expect(service.toPreferenceUpdates({ preferences: { materialOrder } })).toEqual({ materialOrder });
+  test('preferences input keeps what is sent, and an empty one is fine', () => {
+    const preferences = { weightUnit: 'kg', currency: 'EUR', materialOrder: ['PETG', 'PLA', 'PA612'] };
+    expect(parseInput(preferencesSchema, { preferences })).toEqual({ preferences });
+    expect(parseInput(preferencesSchema, { preferences: { materialOrder: [] } })).toEqual({ preferences: { materialOrder: [] } });
   });
 
   test.each([
@@ -129,16 +119,18 @@ describe('preferences', () => {
     [{ lengthUnit: 'yd' }, 'lengthUnit must be one of: m, ft'],
     [{ theme: 'blue' }, 'theme must be one of: dark, light'],
     [{ defaultEntryMode: 'qr' }, 'defaultEntryMode must be one of: nfc, manual'],
-    [{ currency: 5 }, 'currency must be a string'],
-    [{ materialOrder: 'PLA' }, 'materialOrder must be a list of material types'],
-    [{ materialOrder: ['PLA', 5] }, 'materialOrder must be a list of material types'],
-    [{ materialOrder: ['<script>'] }, 'materialOrder must be a list of material types'],
-    [{ materialOrder: Array.from({ length: 101 }, (_, i) => `M${i}`) }, 'materialOrder must be a list of material types'],
-    [{ materialOrder: ['PLA', 'PLA'] }, 'materialOrder must not repeat a material type'],
-  ])('toPreferenceUpdates rejects %j', (preferences, message) => {
-    expect(() => service.toPreferenceUpdates({ preferences })).toThrow(
-      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message }),
-    );
+    [{ currency: 'DOLLARS' }, 'currency must be a currency code, such as USD'],
+    [{ materialOrder: 'PLA' }, 'materialOrder must be a list'],
+    [{ materialOrder: ['PLA', '<script>'] }, "materialOrder.1 isn't in the right format"],
+    [{ materialOrder: Array.from({ length: 101 }, (_, i) => `M${i}`) }, 'materialOrder can have at most 100'],
+    [{ materialOrder: ['PLA', 'PLA'] }, 'materialOrder names a material type more than once'],
+    [{ unknown: 'x' }, "unknown isn't a known field"],
+  ])('preferences of %j are a 400', (preferences, message) => {
+    expect(() => parseInput(preferencesSchema, { preferences })).toThrow(expect.objectContaining({ statusCode: 400, message: `preferences.${message}` }));
+  });
+
+  test('a change without preferences, or with something beside them, is a 400', () => {
+    expect(() => parseInput(preferencesSchema, { theme: 'light' })).toThrow("preferences is required; theme isn't a known field");
   });
 });
 
@@ -179,12 +171,18 @@ describe('ensureEmailIndex', () => {
 describe('sign-up', () => {
   const NEW_USER = { userId: 'user-123', email: 'Jonathan@Example.com', emailVerified: true, name: 'Jonathan', username: 'JMabrito' };
 
-  test('toSetupInput trims and requires name, then username', () => {
-    expect(service.toSetupInput({ name: ' Jonathan ', username: ' jm ' })).toEqual({ name: 'Jonathan', username: 'jm' });
-    expect(() => service.toSetupInput({ username: 'jm' })).toThrow(expect.objectContaining({ statusCode: 400, message: 'name is required' }));
-    expect(() => service.toSetupInput({ name: 'J', username: '  ' })).toThrow(
-      expect.objectContaining({ statusCode: 400, message: 'username is required' }),
-    );
+  test('sign-up input trims the name and the username', () => {
+    expect(parseInput(setupSchema, { name: ' Jonathan ', username: ' j.m-1_x ' })).toEqual({ name: 'Jonathan', username: 'j.m-1_x' });
+  });
+
+  test.each([
+    [{}, 'name is required; username is required'],
+    [{ name: ' ', username: 'x'.repeat(31) }, "name can't be blank; username can be at most 30 characters"],
+    [{ name: 'x'.repeat(81), username: 'jm' }, 'name can be at most 80 characters; username must be at least 3 characters'],
+    [{ name: 'J', username: 'j m!' }, 'username can only have letters, numbers, dots, dashes and underscores'],
+    [{ name: 'J', username: 'jmabrito', admin: true }, "admin isn't a known field"],
+  ])('a sign-up of %j is a 400', (body, message) => {
+    expect(() => parseInput(setupSchema, body)).toThrow(expect.objectContaining({ statusCode: 400, message }));
   });
 
   test('assertUsernameAvailable checks the lower-cased reservation and 409s when taken', async () => {

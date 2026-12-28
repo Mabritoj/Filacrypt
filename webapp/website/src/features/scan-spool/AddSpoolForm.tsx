@@ -2,9 +2,10 @@ import { useState, type FormEvent } from 'react';
 import type { SpoolUpdates } from '../../api/spools';
 import { Button } from '../../components/Button';
 import { Checkbox } from '../../components/Checkbox';
+import { ErrorMessage } from '../../components/ErrorMessage';
 import { Text } from '../../components/Text';
 import { SpoolFields } from '../spool-form/SpoolFields';
-import type { SpoolDraft, SpoolField } from '../spool-form/spoolForm';
+import { splitSpoolError, type SpoolDraft, type SpoolField } from '../spool-form/spoolForm';
 import { useSpoolForm } from '../spool-form/useSpoolForm';
 import styles from './AddSpoolForm.module.css';
 
@@ -26,9 +27,14 @@ export interface AddSpoolFormProps {
   /** Over the first fields. */
   title: string;
   isSubmitting: boolean;
+  /** Why the last try to save it failed. */
+  error: Error | null;
   onCancel: () => void;
-  /** Receives the facts that were filled in or changed; `null` for ones that were emptied. */
-  onSubmit: (facts: SpoolUpdates) => void;
+  /**
+   * Receives the facts that were filled in or changed; `null` for ones that
+   * were emptied. Call `onError` when saving them fails.
+   */
+  onSubmit: (facts: SpoolUpdates, onError: (error: Error) => void) => void;
 }
 
 /** The facts worth asking for when a spool is added. The rest can wait for its own page. */
@@ -36,19 +42,24 @@ export function AddSpoolForm({
   draft,
   title,
   isSubmitting,
+  error,
   onCancel,
   onSubmit,
 }: AddSpoolFormProps) {
   const form = useSpoolForm(draft);
   const [isNew, setIsNew] = useState(draft.remainingWeightG === undefined);
   const { netWeightG } = form.values;
+  const shown = [...DETAILS, ...PRINT_SETTINGS, ...(isNew ? [] : (['remainingWeightG'] as const))];
+  const { message } = splitSpoolError(error, shown);
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const facts = form.submit(event.currentTarget, {
+    const element = event.currentTarget;
+    const facts = form.submit(element, {
       entered: isNew ? { ...form.values, remainingWeightG: netWeightG } : form.values,
     });
-    if (facts) onSubmit(facts);
+    if (!facts) return;
+    onSubmit(facts, (failure) => form.showErrors(splitSpoolError(failure, shown).errors, element));
   }
 
   return (
@@ -74,6 +85,7 @@ export function AddSpoolForm({
         <SpoolFields form={form} fields={PRINT_SETTINGS} />
       </div>
 
+      {message && <ErrorMessage message={message} />}
       <div className={styles.actions}>
         <Button variant="secondary" className={styles.cancelButton} onClick={onCancel}>
           Cancel

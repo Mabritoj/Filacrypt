@@ -11,6 +11,7 @@ import {
   SPOOL_STATUS_LABELS,
   isDateField,
   isNumberField,
+  splitSpoolError,
   type SpoolField,
 } from '../spool-form/spoolForm';
 import { useSpoolForm } from '../spool-form/useSpoolForm';
@@ -46,6 +47,8 @@ const FOLDED_GROUPS: { name: string; fields: SpoolField[] }[] = [
     fields: ['batchLot', 'serial', 'manufacturedAt', 'materialUuid'],
   },
 ];
+
+const SHOWN = [...BASICS, ...PRINT_SETTINGS, ...FOLDED_GROUPS.flatMap((group) => group.fields)];
 
 const groupsWith = (fields: SpoolField[]) =>
   FOLDED_GROUPS.filter((group) => group.fields.some((field) => fields.includes(field))).map(
@@ -89,13 +92,20 @@ export function EditSpoolPanel({
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const updates = form.submit(event.currentTarget, {
-      onInvalid: (fields) =>
-        setOpenGroups((current) => [...new Set([...current, ...groupsWith(fields)])]),
-    });
+    const element = event.currentTarget;
+    const onInvalid = (fields: SpoolField[]) =>
+      setOpenGroups((current) => [...new Set([...current, ...groupsWith(fields)])]);
+    const updates = form.submit(element, { onInvalid });
     if (!updates) return;
     if (Object.keys(updates).length === 0) return onClose();
-    updateSpool.mutate({ id: spool.id, updates }, { onSuccess: onClose });
+    updateSpool.mutate(
+      { id: spool.id, updates },
+      {
+        onSuccess: onClose,
+        onError: (error) =>
+          form.showErrors(splitSpoolError(error, SHOWN).errors, element, onInvalid),
+      },
+    );
   }
 
   /** The filled-in values of a folded group, in the order of its fields. */
@@ -119,7 +129,7 @@ export function EditSpoolPanel({
       onClose={onClose}
       closeOnEscape={!updateSpool.isPending}
       closeOnBackdropClick={!form.changed}
-      error={updateSpool.error?.message}
+      error={splitSpoolError(updateSpool.error, SHOWN).message}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={updateSpool.isPending}>

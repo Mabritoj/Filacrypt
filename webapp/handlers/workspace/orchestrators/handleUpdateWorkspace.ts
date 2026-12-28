@@ -1,7 +1,6 @@
-import { WorkspaceService } from 'workspace-service';
+import { WorkspaceService, type UpdateWorkspaceInput } from 'workspace-service';
 import { MemberService } from 'member-service';
 import { success, requestError } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Caller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { callerWorkspace } from '../util/callerWorkspace.js';
@@ -13,18 +12,15 @@ const memberService = new MemberService();
 /**
  * PATCH /workspaces/{workspaceId}
  *
- * Validates the body before touching DynamoDB, then runs the write and the
- * caller's membership read together (they're independent) so the response has
+ * Runs the write and the caller's membership read together (they're independent) so the response has
  * the same shape as GET.
  */
 export const handleUpdateWorkspace = traceAsync(logger, 'orchestrator', 'handleUpdateWorkspace', async (
   correlationId: string,
   caller: Caller,
   workspaceId: string,
-  body: string | undefined,
+  updates: UpdateWorkspaceInput,
 ): Promise<Response> => {
-  const updates = workspaceService.toUpdateInput(parseJsonBody(body));
-
   const [workspace, member] = await Promise.all([
     workspaceService.updateWorkspace(workspaceId, updates),
     memberService.getMember(caller.userId, workspaceId),

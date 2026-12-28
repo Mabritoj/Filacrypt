@@ -36,6 +36,7 @@ function renderForm(
         draft={draft}
         title="Spool details"
         isSubmitting={false}
+        error={null}
         onCancel={onCancel}
         onSubmit={onSubmit}
         {...props}
@@ -66,19 +67,25 @@ describe('AddSpoolForm', () => {
     type('Color hex code', '#ff0000');
     type('Full weight', '850');
     add();
-    expect(onSubmit).toHaveBeenCalledWith({
-      materialName: 'Midnight Blue',
-      colorHex: '#ff0000',
-      netWeightG: 850,
-      remainingWeightG: 850,
-    });
+    expect(onSubmit).toHaveBeenCalledWith(
+      {
+        materialName: 'Midnight Blue',
+        colorHex: '#ff0000',
+        netWeightG: 850,
+        remainingWeightG: 850,
+      },
+      expect.any(Function),
+    );
   });
 
   it('empties a fact rather than turning it into a zero', () => {
     const { onSubmit } = renderForm();
     type('Nozzle from', '');
     add();
-    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ minNozzleTempC: null }));
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ minNozzleTempC: null }),
+      expect.any(Function),
+    );
   });
 
   it('asks for temperatures in the chosen unit', () => {
@@ -87,7 +94,10 @@ describe('AddSpoolForm', () => {
     type('Bed', '140');
     add();
     // The nozzle wasn't touched, so it isn't converted back and forth.
-    expect(onSubmit).toHaveBeenCalledWith({ minBedTempC: 60, remainingWeightG: 1000 });
+    expect(onSubmit).toHaveBeenCalledWith(
+      { minBedTempC: 60, remainingWeightG: 1000 },
+      expect.any(Function),
+    );
   });
 
   it('points at a backwards nozzle range instead of adding it', () => {
@@ -119,7 +129,7 @@ describe('AddSpoolForm', () => {
 
       type('Weight left', '430');
       add();
-      expect(onSubmit).toHaveBeenCalledWith({ remainingWeightG: 430 });
+      expect(onSubmit).toHaveBeenCalledWith({ remainingWeightG: 430 }, expect.any(Function));
     });
 
     it('starts with what its tag says is left', () => {

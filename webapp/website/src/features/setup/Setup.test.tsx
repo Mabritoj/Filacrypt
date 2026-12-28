@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, fireEvent, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw/server';
-import { renderWithProviders } from '../../test/helpers';
+import { refusal, renderWithProviders } from '../../test/helpers';
 import { Setup } from './Setup';
 import { mockUser } from '../../api/mock/user';
 
@@ -34,7 +34,58 @@ describe('Setup', () => {
     );
   });
 
-  it('shows the backend error message on failure', async () => {
+  const fill = (name: string, username: string) => {
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: name } });
+    fireEvent.change(screen.getByLabelText('Username'), { target: { value: username } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  };
+
+  it('says what a username can be, and sends none that breaks it', () => {
+    // Any request would fail the test: none is expected.
+    renderWithProviders(<Setup />);
+    const username = screen.getByLabelText<HTMLInputElement>('Username');
+    expect(username).toHaveAccessibleDescription(/^3 to 30 letters, numbers, dots/);
+
+    fill('Jonathan', 'two words');
+
+    expect(username.validity.patternMismatch).toBe(true);
+  });
+
+  it('shows what the backend refuses beside each field, until it is changed', async () => {
+    const fields = [
+      { field: 'name', message: 'can be at most 80 characters' },
+      { field: 'username', message: 'must be at least 3 characters' },
+    ];
+    server.use(http.post(`${import.meta.env.VITE_API_URL}/user/setup`, () => refusal(...fields)));
+    renderWithProviders(<Setup />);
+
+    fill('Jonathan', 'jon');
+
+    const name = screen.getByLabelText('Name');
+    await waitFor(() => expect(name).toHaveAccessibleDescription('Can be at most 80 characters.'));
+    expect(screen.getByLabelText('Username')).toHaveAccessibleDescription(
+      'Must be at least 3 characters.',
+    );
+    expect(screen.queryByText('Refused')).not.toBeInTheDocument();
+
+    fireEvent.change(name, { target: { value: 'Jon' } });
+    await waitFor(() => expect(name).not.toHaveAccessibleDescription());
+  });
+
+  it('shows any other failure', async () => {
+    server.use(
+      http.post(`${import.meta.env.VITE_API_URL}/user/setup`, () =>
+        HttpResponse.json({ error: { message: 'Something broke' } }, { status: 500 }),
+      ),
+    );
+    renderWithProviders(<Setup />);
+
+    fill('Jonathan', 'jon');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something broke');
+  });
+
+  it('says beside the username that it is taken', async () => {
     server.use(
       http.post(`${import.meta.env.VITE_API_URL}/user/setup`, () =>
         HttpResponse.json(
@@ -50,6 +101,10 @@ describe('Setup', () => {
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'taken' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
-    expect(await screen.findByText('Username is already taken')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByLabelText('Username')).toHaveAccessibleDescription(
+        'Username is already taken',
+      ),
+    );
   });
 });

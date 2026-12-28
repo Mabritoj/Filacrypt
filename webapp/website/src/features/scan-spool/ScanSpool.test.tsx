@@ -1,11 +1,13 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse, delay } from 'msw';
+import { refusal } from '../../test/helpers';
 import { server } from '../../test/msw/server';
 import { FakeNDEFReader, installFakeNdefReader, makeMimeRecord } from '../../test/fakeNdefReader';
 import { ScanSpool } from './ScanSpool';
+import type { FieldProblem } from '../../api/client';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
@@ -127,18 +129,31 @@ describe('ScanSpool', () => {
       expect(cached?.at(-1)?.brand).toBe('eSun');
     });
 
-    it("sends the signed-in user's own id as addedBy, not a hardcoded placeholder", async () => {
-      // A distinct id from the hardcoded 'user-1' placeholder this guards
-      // against, so the test actually fails if that placeholder comes back.
-      renderScanSpoolRaw('nfc', { id: 'user-999' });
+    it('shows what the API refuses beside its field, and the rest above the button', async () => {
+      renderScanSpoolRaw('nfc');
       await screen.findByText('Manual entry');
-
+      const refuse = (...fields: FieldProblem[]) =>
+        server.use(
+          http.post(`${import.meta.env.VITE_API_URL}/workspaces/ws-1/spools`, () =>
+            refusal(...fields),
+          ),
+        );
+      const name = screen.getByLabelText('Name');
       fireEvent.change(screen.getByLabelText('Brand'), { target: { value: 'eSun' } });
-      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Forest Green' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
+      fireEvent.change(name, { target: { value: 'Forest Green' } });
 
-      await screen.findByRole('heading', { name: 'Added to inventory' });
-      expect(lastPostBody?.addedBy).toBe('user-999');
+      refuse({ field: 'materialName', message: "isn't allowed" });
+      fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
+      await waitFor(() => expect(name).toHaveAccessibleDescription("Isn't allowed."));
+      expect(name).toHaveFocus();
+      expect(screen.queryByText('Refused')).not.toBeInTheDocument();
+
+      fireEvent.change(name, { target: { value: 'Green' } });
+      expect(name).not.toHaveAccessibleDescription();
+
+      refuse({ field: 'gtin', message: 'is odd' });
+      fireEvent.click(screen.getByRole('button', { name: 'Add to inventory' }));
+      expect(await screen.findByText('Refused')).toBeInTheDocument();
     });
 
     it('saves only what was filled in, not guesses', async () => {
@@ -160,8 +175,6 @@ describe('ScanSpool', () => {
         filamentDiameterMm: mockWorkspace.defaultDiameterMm,
         emptyContainerWeightG: mockWorkspace.defaultEmptySpoolWeightG,
         status: 'in_use',
-        workspaceId: 'ws-1',
-        addedBy: mockUser.id,
       });
     });
 

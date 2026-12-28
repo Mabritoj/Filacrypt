@@ -1,14 +1,11 @@
-import { PrinterService } from 'printer-service';
-import { PrintService } from 'print-service';
+import { PrintService, type AssignmentInput } from 'print-service';
 import { success } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { announce } from '../util/announce.js';
 import { notifySpoolChosen } from '../util/notify.js';
 import { logger } from '../util/logger.js';
 
-const printerService = new PrinterService();
 const printService = new PrintService();
 
 /** PUT /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool */
@@ -16,12 +13,10 @@ export const handleAssignSpool = traceAsync(logger, 'orchestrator', 'handleAssig
   correlationId: string,
   workspaceId: string,
   printId: string,
-  slot: string,
-  body: string | undefined,
+  slot: number,
+  input: AssignmentInput,
 ): Promise<Response> => {
-  const slotNumber = printerService.toSlotNumber(slot);
-  const input = printService.toAssignmentInput(parseJsonBody(body));
-  const { print, changes } = await printService.assignSpool(workspaceId, printId, slotNumber, input);
+  const { print, changes } = await printService.assignSpool(workspaceId, printId, slot, input);
   await Promise.all([
     announce(workspaceId, {
       type: 'print.changed',

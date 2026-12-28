@@ -14,7 +14,6 @@ import {
 import type { Spool } from './types';
 
 const INPUT: NewSpool = {
-  workspaceId: 'ws-1',
   brand: 'Prusament',
   materialType: 'PLA',
   materialName: 'Galaxy Black',
@@ -23,12 +22,13 @@ const INPUT: NewSpool = {
   remainingWeightG: 1000,
   filamentDiameterMm: 1.75,
   status: 'in_use',
-  addedBy: 'user-1',
 };
 
 const MOCK_SPOOL: Spool = {
   ...INPUT,
   id: 'spool-1',
+  workspaceId: 'ws-1',
+  addedBy: 'user-1',
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
 };

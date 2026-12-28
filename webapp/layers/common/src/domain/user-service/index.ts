@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, transactionCancellationCodes, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
+import { currency, isDistinct, LIMITS, materialType, text, z } from 'input-validation';
 import { deleteUser as deleteDirectoryUser } from 'user-directory';
 import { createLogger, traceMethods } from 'logger';
 
@@ -17,8 +18,6 @@ export interface UserPreferences {
   materialOrder: string[];
 }
 
-type TextPreferenceKey = Exclude<keyof UserPreferences, 'materialOrder'>;
-
 export interface UserProfile {
   id: string;
   name: string;
@@ -30,10 +29,34 @@ export interface UserProfile {
   createdAt: string;
 }
 
-export interface SetupInput {
-  name: string;
-  username: string;
-}
+/** What signing up takes. Usernames from before these rules keep working. */
+export const setupSchema = z.strictObject({
+  name: text(LIMITS.name),
+  username: z
+    .string()
+    .trim()
+    .min(LIMITS.usernameMin)
+    .max(LIMITS.username)
+    .regex(/^[\w.-]*$/, { error: 'can only have letters, numbers, dots, dashes and underscores' }),
+});
+export type SetupInput = z.output<typeof setupSchema>;
+
+const MAX_MATERIAL_ORDER = 100;
+
+/** What changing preferences takes: any of them, under `preferences`. */
+export const preferencesSchema = z.strictObject({
+  preferences: z
+    .strictObject({
+      weightUnit: z.enum(['g', 'kg']),
+      temperatureUnit: z.enum(['C', 'F']),
+      lengthUnit: z.enum(['m', 'ft']),
+      currency: currency(),
+      theme: z.enum(['dark', 'light']),
+      defaultEntryMode: z.enum(['nfc', 'manual']),
+      materialOrder: z.array(materialType()).max(MAX_MATERIAL_ORDER).refine(isDistinct, { error: 'names a material type more than once' }),
+    } satisfies Record<keyof UserPreferences, z.ZodType>)
+    .partial(),
+});
 
 export interface NewUser extends SetupInput {
   userId: string;
@@ -56,45 +79,10 @@ const DEFAULT_PREFERENCES: UserPreferences = {
   materialOrder: [],
 };
 
-const TEXT_PREFERENCE_KEYS: TextPreferenceKey[] = [
-  'weightUnit',
-  'temperatureUnit',
-  'lengthUnit',
-  'currency',
-  'theme',
-  'defaultEntryMode',
-];
-
-const ALLOWED_PREFERENCE_VALUES: { [K in TextPreferenceKey]?: readonly string[] } = {
-  weightUnit: ['g', 'kg'],
-  temperatureUnit: ['C', 'F'],
-  lengthUnit: ['m', 'ft'],
-  theme: ['dark', 'light'],
-  defaultEntryMode: ['nfc', 'manual'],
-};
-
-// The shape of an OpenPrintTag material abbreviation (PLA, PA612). The full
-// vocabulary belongs to the clients: a newer one must not fail to save here.
-const MATERIAL_TYPE_PATTERN = /^[A-Z0-9]{1,16}$/;
-const MAX_MATERIAL_ORDER = 100;
-
 const profileKey = (userId: string) => ({ PK: `USER#${userId}`, SK: 'PROFILE' });
 const reservationKey = (username: string) => ({ PK: `USERNAME#${username.toLowerCase()}`, SK: 'RESERVATION' });
 
-const validationError = (message: string) => httpError(400, 'VALIDATION_ERROR', message);
 const usernameTaken = () => httpError(409, 'USERNAME_TAKEN', 'Username is already taken');
-
-function toMaterialOrder(value: unknown): string[] {
-  const isMaterialType = (entry: unknown): entry is string =>
-    typeof entry === 'string' && MATERIAL_TYPE_PATTERN.test(entry);
-  if (!Array.isArray(value) || value.length > MAX_MATERIAL_ORDER || !value.every(isMaterialType)) {
-    throw validationError('materialOrder must be a list of material types');
-  }
-  if (new Set(value).size !== value.length) {
-    throw validationError('materialOrder must not repeat a material type');
-  }
-  return value;
-}
 
 /** The API shape of a profile item: only these fields, never index keys. */
 function toUserProfile(item: Record<string, unknown>): UserProfile {
@@ -155,37 +143,6 @@ export class UserService {
     return (item?.name as string | undefined) ?? null;
   }
 
-  /**
-   * The preference changes in a `PATCH /me` body (`{ preferences: {...} }`).
-   * Unknown keys are ignored. Known keys must be strings, most with a fixed
-   * set of values, except `materialOrder`, a list of material types.
-   */
-  toPreferenceUpdates(body: Record<string, unknown>): Partial<UserPreferences> {
-    const input = body.preferences ?? {};
-    if (typeof input !== 'object' || Array.isArray(input)) {
-      throw validationError('preferences must be an object');
-    }
-    const preferences = input as Record<string, unknown>;
-    const updates: Partial<UserPreferences> = {};
-    for (const key of TEXT_PREFERENCE_KEYS) {
-      if (!(key in preferences)) continue;
-      const value = preferences[key];
-
-      if (typeof value !== 'string') {
-        throw validationError(`${key} must be a string`);
-      }
-      const allowedValues = ALLOWED_PREFERENCE_VALUES[key];
-      if (allowedValues && !allowedValues.includes(value)) {
-        throw validationError(`${key} must be one of: ${allowedValues.join(', ')}`);
-      }
-      updates[key] = value;
-    }
-    if ('materialOrder' in preferences) {
-      updates.materialOrder = toMaterialOrder(preferences.materialOrder);
-    }
-    return updates;
-  }
-
   /** Null when the user doesn't exist. With nothing to change, it's a plain read. */
   async updatePreferences(
     userId: string,
@@ -232,16 +189,6 @@ export class UserService {
       ExpressionAttributeValues: { ':gsi2pk': expectedGsi2Pk, ':gsi2sk': 'PROFILE' },
       ConditionExpression: 'attribute_exists(PK)',
     });
-  }
-
-  /** The name and username from a sign-up body, trimmed; 400 when either is missing. */
-  toSetupInput(body: Record<string, unknown>): SetupInput {
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const username = typeof body.username === 'string' ? body.username.trim() : '';
-
-    if (!name) throw validationError('name is required');
-    if (!username) throw validationError('username is required');
-    return { name, username };
   }
 
   /** 409 USERNAME_TAKEN when the username is reserved (case-insensitively). */

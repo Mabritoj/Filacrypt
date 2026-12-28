@@ -1,6 +1,5 @@
-import { NotificationService } from 'notification-service';
+import { NotificationService, type NotificationSettings } from 'notification-service';
 import { success } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';
@@ -11,8 +10,7 @@ const notificationService = new NotificationService();
 export const handleUpdateNotificationSettings = traceAsync(logger, 'orchestrator', 'handleUpdateNotificationSettings', async (
   correlationId: string,
   userId: string,
-  body: string | undefined,
+  updates: Partial<NotificationSettings>,
 ): Promise<Response> => {
-  const updates = notificationService.toSettingsUpdate(parseJsonBody(body));
   return success(200, { settings: await notificationService.updateSettings(userId, updates) }, correlationId);
 });

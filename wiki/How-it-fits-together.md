@@ -51,7 +51,7 @@ flowchart LR
 
 1. Your browser asks the API to put the spool in slot 2.
 2. API Gateway first asks `permission-authorizer`: is this person signed in, are they a member of this workspace, and may they update filament?
-3. `workspace` saves the change. The slot, the spool and the record of when it was loaded are saved together, so either all of it happens or none of it.
+3. `workspace` checks what was sent, then saves the change. The slot, the spool and the record of when it was loaded are saved together, so either all of it happens or none of it.
 4. `workspace` tells AppSync that something changed. Other people's open pages hear it and update.
 5. Your browser gets its answer and shows the spool in the slot.
 
@@ -61,11 +61,13 @@ If step 4 fails, nothing is lost. The change is saved, and the other pages see i
 
 - **The chat takes its own route.** Its answers arrive word by word, which needs a direct line to the `chat` function through CloudFront. That function checks your sign-in itself.
 - **A workspace is what people share.** Every spool, printer and print belongs to one, and permissions are per workspace.
+- **What you send is checked first.** Every route has a description of what it takes, and anything else is refused before anything is read or saved. The answer names every field that is wrong, and the website shows it beside that field.
 - **Plugins use the same API as the website.** They have a key instead of a sign-in, and can only use a few routes.
 
 ## Where in the code
 
 - Everything that gets deployed: [`webapp/template.yaml`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/template.yaml) and [`webapp/infrastructure/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/infrastructure)
 - The functions: [`webapp/handlers/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/handlers)
+- What each route takes: `util/inputs.ts` in [`workspace`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/workspace/util/inputs.ts) and [`identity`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/identity/util/inputs.ts), and [the limits](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/shared/input-validation/limits.ts)
 - The code they share: [`webapp/layers/common/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/layers/common/src)
 - The website: [`webapp/website/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src)

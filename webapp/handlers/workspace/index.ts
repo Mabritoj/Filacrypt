@@ -1,8 +1,9 @@
-import { correlationIdFor, getPathParam } from 'event-utils';
+import { correlationIdFor } from 'event-utils';
 import { errorResponse, requestError, statusSummary } from 'http-response';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { logger } from './util/logger.js';
 import { isConnection } from './util/callers.js';
+import { inputsOf } from './util/inputs.js';
 import type { AnyCaller, Caller, WorkspaceEvent, Response } from './types.js';
 
 import { handleGetWorkspace } from './orchestrators/handleGetWorkspace.js';
@@ -81,183 +82,206 @@ function personOf(caller: AnyCaller): Caller {
 
 async function route(event: WorkspaceEvent, correlationId: string): Promise<Response> {
   const method = event.requestContext.http.method;
-  const path = event.rawPath;
+  const url = event.rawPath;
   const caller = event.requestContext.authorizer.lambda;
-  const workspaceId = () => getPathParam(event, 'workspaceId');
-  const spoolId = () => getPathParam(event, 'spoolId');
-  const userId = () => getPathParam(event, 'userId');
-  const printerId = () => getPathParam(event, 'printerId');
-  const connectionId = () => getPathParam(event, 'connectionId');
-  const slot = () => getPathParam(event, 'slot');
+  const read = inputsOf(event);
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.
   let failure = 'Internal server error';
 
   try {
-    if (ROUTE.workspace.test(path)) {
+    if (ROUTE.workspace.test(url)) {
       if (method === 'GET') {
         failure = 'Failed to load workspace';
-        return await handleGetWorkspace(correlationId, personOf(caller), workspaceId());
+        const { path } = read('GET /workspaces/{workspaceId}');
+        return await handleGetWorkspace(correlationId, personOf(caller), path.workspaceId);
       }
       if (method === 'PATCH') {
         failure = 'Failed to update workspace';
-        return await handleUpdateWorkspace(correlationId, personOf(caller), workspaceId(), event.body);
+        const { path, body } = read('PATCH /workspaces/{workspaceId}');
+        return await handleUpdateWorkspace(correlationId, personOf(caller), path.workspaceId, body);
       }
     }
 
-    if (ROUTE.spools.test(path)) {
+    if (ROUTE.spools.test(url)) {
       if (method === 'GET') {
         failure = 'Failed to list spools';
-        return await handleListSpools(correlationId, workspaceId());
+        const { path } = read('GET /workspaces/{workspaceId}/spools');
+        return await handleListSpools(correlationId, path.workspaceId);
       }
       if (method === 'POST') {
         failure = 'Failed to create spool';
-        return await handleCreateSpool(correlationId, personOf(caller), workspaceId(), event.body);
+        const { path, body } = read('POST /workspaces/{workspaceId}/spools');
+        return await handleCreateSpool(correlationId, personOf(caller), path.workspaceId, body);
       }
     }
 
     // Before the spool-by-id route: /usage is a sub-resource of a spool.
-    if (ROUTE.spoolUsage.test(path) && method === 'GET') {
+    if (ROUTE.spoolUsage.test(url) && method === 'GET') {
       failure = 'Failed to list usage events';
-      return await handleListSpoolUsage(correlationId, workspaceId(), spoolId());
+      const { path } = read('GET /workspaces/{workspaceId}/spools/{spoolId}/usage');
+      return await handleListSpoolUsage(correlationId, path.workspaceId, path.spoolId);
     }
 
-    if (ROUTE.spool.test(path)) {
+    if (ROUTE.spool.test(url)) {
       if (method === 'GET') {
         failure = 'Failed to get spool';
-        return await handleGetSpool(correlationId, workspaceId(), spoolId());
+        const { path } = read('GET /workspaces/{workspaceId}/spools/{spoolId}');
+        return await handleGetSpool(correlationId, path.workspaceId, path.spoolId);
       }
       if (method === 'PATCH') {
         failure = 'Failed to update spool';
-        return await handleUpdateSpool(correlationId, personOf(caller), workspaceId(), spoolId(), event.body);
+        const { path, body } = read('PATCH /workspaces/{workspaceId}/spools/{spoolId}');
+        return await handleUpdateSpool(correlationId, personOf(caller), path.workspaceId, path.spoolId, body);
       }
       if (method === 'DELETE') {
         failure = 'Failed to delete spool';
-        return await handleDeleteSpool(correlationId, workspaceId(), spoolId());
+        const { path } = read('DELETE /workspaces/{workspaceId}/spools/{spoolId}');
+        return await handleDeleteSpool(correlationId, path.workspaceId, path.spoolId);
       }
     }
 
-    if (ROUTE.members.test(path)) {
+    if (ROUTE.members.test(url)) {
       if (method === 'GET') {
         failure = 'Failed to list members';
-        return await handleListMembers(correlationId, workspaceId());
+        const { path } = read('GET /workspaces/{workspaceId}/members');
+        return await handleListMembers(correlationId, path.workspaceId);
       }
       if (method === 'POST') {
         failure = 'Failed to add member';
-        return await handleInviteMember(correlationId, workspaceId(), event.body);
+        const { path, body } = read('POST /workspaces/{workspaceId}/members');
+        return await handleInviteMember(correlationId, path.workspaceId, body.email);
       }
     }
 
-    if (ROUTE.memberRole.test(path) && method === 'PATCH') {
+    if (ROUTE.memberRole.test(url) && method === 'PATCH') {
       failure = 'Failed to update role';
-      return await handleUpdateMemberRole(correlationId, workspaceId(), userId(), event.body);
+      const { path, body } = read('PATCH /workspaces/{workspaceId}/members/{userId}/role');
+      return await handleUpdateMemberRole(correlationId, path.workspaceId, path.userId, body.role);
     }
 
-    if (ROUTE.memberPermissions.test(path) && method === 'PATCH') {
+    if (ROUTE.memberPermissions.test(url) && method === 'PATCH') {
       failure = 'Failed to update permissions';
-      return await handleUpdateMemberPermissions(correlationId, workspaceId(), userId(), event.body);
+      const { path, body } = read('PATCH /workspaces/{workspaceId}/members/{userId}/permissions');
+      return await handleUpdateMemberPermissions(correlationId, path.workspaceId, path.userId, body.filamentPermissions);
     }
 
-    if (ROUTE.member.test(path) && method === 'DELETE') {
+    if (ROUTE.member.test(url) && method === 'DELETE') {
       failure = 'Failed to remove member';
-      return await handleRemoveMember(correlationId, workspaceId(), userId());
+      const { path } = read('DELETE /workspaces/{workspaceId}/members/{userId}');
+      return await handleRemoveMember(correlationId, path.workspaceId, path.userId);
     }
 
-    if (ROUTE.printers.test(path)) {
+    if (ROUTE.printers.test(url)) {
       if (method === 'GET') {
         failure = 'Failed to list printers';
-        return await handleListPrinters(correlationId, caller, workspaceId());
+        const { path } = read('GET /workspaces/{workspaceId}/printers');
+        return await handleListPrinters(correlationId, caller, path.workspaceId);
       }
       if (method === 'POST') {
         failure = 'Failed to add printer';
-        return await handleCreatePrinter(correlationId, workspaceId(), event.body);
+        const { path, body } = read('POST /workspaces/{workspaceId}/printers');
+        return await handleCreatePrinter(correlationId, path.workspaceId, body);
       }
     }
 
-    if (ROUTE.printer.test(path)) {
+    if (ROUTE.printer.test(url)) {
       if (method === 'PATCH') {
         failure = 'Failed to update printer';
-        return await handleUpdatePrinter(correlationId, workspaceId(), printerId(), event.body);
+        const { path, body } = read('PATCH /workspaces/{workspaceId}/printers/{printerId}');
+        return await handleUpdatePrinter(correlationId, path.workspaceId, path.printerId, body);
       }
       if (method === 'DELETE') {
         failure = 'Failed to remove printer';
-        return await handleDeletePrinter(correlationId, workspaceId(), printerId());
+        const { path } = read('DELETE /workspaces/{workspaceId}/printers/{printerId}');
+        return await handleDeletePrinter(correlationId, path.workspaceId, path.printerId);
       }
     }
 
-    if (ROUTE.slot.test(path)) {
+    if (ROUTE.slot.test(url)) {
       if (method === 'GET') {
         failure = 'Failed to load slot';
-        return await handleGetSlot(correlationId, workspaceId(), printerId(), slot());
+        const { path } = read('GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}');
+        return await handleGetSlot(correlationId, path.workspaceId, path.printerId, path.slot);
       }
       if (method === 'PUT') {
         failure = 'Failed to load spool';
-        return await handleLoadSlot(correlationId, caller, workspaceId(), printerId(), slot(), event.body);
+        const { path, body } = read('PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}');
+        return await handleLoadSlot(correlationId, caller, path.workspaceId, path.printerId, path.slot, body);
       }
       if (method === 'DELETE') {
         failure = 'Failed to unload spool';
-        return await handleUnloadSlot(correlationId, caller, workspaceId(), printerId(), slot(), event.queryStringParameters?.expectedSpoolId);
+        const { path, query } = read('DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}');
+        return await handleUnloadSlot(correlationId, caller, path.workspaceId, path.printerId, path.slot, query.expectedSpoolId);
       }
     }
 
-    if (ROUTE.prints.test(path) && method === 'POST') {
+    if (ROUTE.prints.test(url) && method === 'POST') {
       failure = 'Failed to record print';
-      return await handleRecordPrint(correlationId, caller, workspaceId(), event.body);
+      const { path, body } = read('POST /workspaces/{workspaceId}/prints');
+      return await handleRecordPrint(correlationId, caller, path.workspaceId, body);
     }
 
-    if (ROUTE.waitingPrints.test(path) && method === 'GET') {
+    if (ROUTE.waitingPrints.test(url) && method === 'GET') {
       failure = 'Failed to list prints that need a spool';
-      return await handleListWaitingPrints(correlationId, workspaceId());
+      const { path } = read('GET /workspaces/{workspaceId}/prints/needs-spool');
+      return await handleListWaitingPrints(correlationId, path.workspaceId);
     }
 
-    if (ROUTE.printSpool.test(path) && method === 'PUT') {
+    if (ROUTE.printSpool.test(url) && method === 'PUT') {
       failure = 'Failed to move print to a spool';
-      return await handleAssignSpool(correlationId, workspaceId(), getPathParam(event, 'printId'), slot(), event.body);
+      const { path, body } = read('PUT /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool');
+      return await handleAssignSpool(correlationId, path.workspaceId, path.printId, path.slot, body);
     }
 
-    if (ROUTE.connections.test(path)) {
+    if (ROUTE.connections.test(url)) {
       if (method === 'GET') {
         failure = 'Failed to list connections';
-        return await handleListConnections(correlationId, workspaceId());
+        const { path } = read('GET /workspaces/{workspaceId}/connections');
+        return await handleListConnections(correlationId, path.workspaceId);
       }
       if (method === 'POST') {
         failure = 'Failed to add connection';
-        return await handleCreateConnection(correlationId, personOf(caller), workspaceId(), event.body);
+        const { path, body } = read('POST /workspaces/{workspaceId}/connections');
+        return await handleCreateConnection(correlationId, personOf(caller), path.workspaceId, body);
       }
     }
 
-    if (ROUTE.connection.test(path)) {
+    if (ROUTE.connection.test(url)) {
       if (method === 'PATCH') {
         failure = 'Failed to update connection';
-        return await handleUpdateConnection(correlationId, workspaceId(), connectionId(), event.body);
+        const { path, body } = read('PATCH /workspaces/{workspaceId}/connections/{connectionId}');
+        return await handleUpdateConnection(correlationId, path.workspaceId, path.connectionId, body);
       }
       if (method === 'DELETE') {
         failure = 'Failed to disconnect';
-        return await handleDeleteConnection(correlationId, workspaceId(), connectionId());
+        const { path } = read('DELETE /workspaces/{workspaceId}/connections/{connectionId}');
+        return await handleDeleteConnection(correlationId, path.workspaceId, path.connectionId);
       }
     }
 
-    if (ROUTE.connectionPrinters.test(path) && method === 'PUT') {
+    if (ROUTE.connectionPrinters.test(url) && method === 'PUT') {
       failure = 'Failed to report printers';
-      return await handleReportPrinters(correlationId, workspaceId(), connectionId(), event.body);
+      const { path, body } = read('PUT /workspaces/{workspaceId}/connections/{connectionId}/printers');
+      return await handleReportPrinters(correlationId, path.workspaceId, path.connectionId, body);
     }
 
     // A known resource with an unsupported method is a 405; anything else a 404.
-    if (KNOWN_PATHS.some((pattern) => pattern.test(path))) {
-      logger.warning('Method not allowed', { method, path });
+    if (KNOWN_PATHS.some((pattern) => pattern.test(url))) {
+      logger.warning('Method not allowed', { method, path: url });
       return requestError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', correlationId);
     }
 
-    logger.warning('No route matched', { method, path });
+    logger.warning('No route matched', { method, path: url });
     return requestError(404, 'NOT_FOUND', 'Not found', correlationId);
   } catch (err) {
     const response = errorResponse(err, failure, correlationId);
     const { statusCode } = response;
     if (statusCode >= 500) {
-      logger.error('Workspace request failed', { method, path, error: (err as Error)?.message });
+      logger.error('Workspace request failed', { method, path: url, error: (err as Error)?.message });
     } else {
-      logger.warning('Workspace request rejected', { method, path, statusCode, reason: (err as Error)?.message });
+      logger.warning('Workspace request rejected', { method, path: url, statusCode, reason: (err as Error)?.message });
     }
     return response;
   }

@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../test/msw/server';
-import { renderWithProviders } from '../../test/helpers';
+import { refusal, renderWithProviders } from '../../test/helpers';
 import { MembersSection } from './MembersSection';
 import { mockMembers } from '../../api/mock/members';
 
@@ -65,6 +65,23 @@ test('owner can invite a member by email', async () => {
   fireEvent.click(screen.getByRole('button', { name: /invite/i }));
 
   await waitFor(() => expect(screen.getByText('new@example.com')).toBeInTheDocument());
+});
+
+test('says beside the email what is wrong with it, until it is changed', async () => {
+  stubMembers();
+  const fields = [{ field: 'email', message: "isn't in the right format" }];
+  server.use(http.post(`${API_URL}/workspaces/workspace-1/members`, () => refusal(...fields)));
+  renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="owner" />);
+  await screen.findByText('Ada Lovelace');
+  const email = screen.getByRole('textbox', { name: /email/i });
+
+  fireEvent.change(email, { target: { value: 'new@example' } });
+  fireEvent.click(screen.getByRole('button', { name: /invite/i }));
+  await waitFor(() => expect(email).toHaveAccessibleDescription("Isn't in the right format."));
+  expect(screen.queryByText('Refused')).not.toBeInTheDocument();
+
+  fireEvent.change(email, { target: { value: 'new@example.com' } });
+  await waitFor(() => expect(email).not.toHaveAccessibleDescription());
 });
 
 test('owner can remove a member after confirming', async () => {

@@ -322,6 +322,7 @@ Resources:
           - user-service
           - account-service
           - notification-service
+          - input-validation
 
   WorkspaceFunction:
     Type: AWS::Serverless::Function
@@ -594,6 +595,7 @@ Resources:
           - live-update-service
           - notification-service
           - usage-service
+          - input-validation
 
   PermissionAuthorizerFunction:
     Type: AWS::Serverless::Function

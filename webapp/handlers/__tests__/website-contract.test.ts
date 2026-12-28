@@ -5,10 +5,12 @@
 import fs from 'fs';
 import path from 'path';
 import { MATCH_STATUSES } from 'connection-service';
+import { errorResponse } from 'http-response';
+import { invalidInput, LIMITS, parseInput } from 'input-validation';
 import { CHECK_REASONS, NOTIFICATION_KINDS } from 'notification-service';
 import { PRINT_FLAGS, PRINT_OUTCOMES } from 'print-service';
-import { SPOOL_STATUSES, SpoolService } from 'spool-service';
-import { UserService } from 'user-service';
+import { SPOOL_STATUSES, newSpoolSchema, spoolChangeSchema } from 'spool-service';
+import { preferencesSchema } from 'user-service';
 import { CHAT_LIMITS } from '../chat/util/input.js';
 import { MATERIAL_TAGS, MATERIAL_TYPES } from '../chat/util/vocabularies.js';
 import { WEBAPP } from './sources.js';
@@ -75,33 +77,36 @@ it('live updates say the same on both sides', () => {
 });
 
 describe("the website's spool", () => {
-  const service = new SpoolService({ table: {} as never });
   const SERVER_OWNED = ['id', 'workspaceId', 'addedBy', 'createdAt', 'updatedAt', 'loadedInPrinterId', 'loadedInSlot'];
   const fields = fieldsOf(spoolTypes, 'Spool').filter(({ field }) => !SERVER_OWNED.includes(field));
-  const example = (type: string): unknown => {
+  /** The text fields that don't take just any text. */
+  const EXAMPLES: Record<string, unknown> = { materialType: 'PLA', colorHex: '#cf9161', purchaseCurrency: 'USD' };
+  const TAG = { uid: 'E0', standard: 'ISO15693', writeProtection: 'no', healthy: true };
+  const example = (field: string, type: string): unknown => {
+    if (field in EXAMPLES) return EXAMPLES[field];
+    if (field.endsWith('At')) return '2026-12-28T17:00:00.000Z';
     if (type === 'number') return 1;
     if (type === 'SpoolStatus') return 'stored';
-    if (type === 'SpoolNfcTagStatus') return { uid: 'E0' };
+    if (type === 'SpoolNfcTagStatus') return TAG;
     return type.endsWith('[]') ? ['matte'] : 'text';
   };
-  const spool = Object.fromEntries(fields.map(({ field, type }) => [field, example(type)]));
+  const spool = Object.fromEntries(fields.map(({ field, type }) => [field, example(field, type)]));
 
   it('can be created with every one of its fields', () => {
     expect(fields.length).toBeGreaterThan(40);
-    expect(service.toSpoolInput(spool)).toEqual(spool);
+    expect(parseInput(newSpoolSchema, spool)).toEqual(spool);
   });
 
   it('can have every field changed, and every optional one cleared, except its tag', () => {
     const { tag: _tag, ...changes } = spool;
-    expect(service.toSpoolUpdate(changes)).toEqual(changes);
+    expect(parseInput(spoolChangeSchema, changes).updates).toEqual(changes);
 
     const cleared = Object.fromEntries(fields.filter(({ field, optional }) => optional && field !== 'tag').map(({ field }) => [field, null]));
-    expect(service.toSpoolUpdate(cleared)).toEqual(cleared);
+    expect(parseInput(spoolChangeSchema, cleared).updates).toEqual(cleared);
   });
 });
 
 it("the website's preferences can all be saved, with every value it offers", () => {
-  const service = new UserService({ table: {} as never, directory: { deleteUser: async () => {} } });
   const preferences = fieldsOf(website('api/types/user.ts'), 'UserPreferences');
   expect(preferences.map(({ field }) => field)).toContain('materialOrder');
 
@@ -109,7 +114,22 @@ it("the website's preferences can all be saved, with every value it offers", () 
     const values = type.endsWith('[]') ? [['PLA']] : type === 'string' ? ['USD'] : strings(type);
     expect(values.length).toBeGreaterThan(0);
     for (const value of values) {
-      expect(service.toPreferenceUpdates({ preferences: { [field]: value } })).toEqual({ [field]: value });
+      const change = { preferences: { [field]: value } };
+      expect(parseInput(preferencesSchema, change)).toEqual(change);
     }
   }
+});
+
+it('the website reads what a refused request says is wrong from where it is', () => {
+  const { error } = JSON.parse(errorResponse(invalidInput([{ field: 'name', message: 'is required' }]), '', '').body!);
+  const client = website('api/client.ts');
+  expect(fieldsOf(client, 'ErrorBody').map(({ field }) => field).sort()).toEqual(Object.keys(error).sort());
+  expect(fieldsOf(client, 'FieldProblem').map(({ field }) => field)).toEqual(Object.keys(error.fields[0]));
+});
+
+it("the website's forms have the same limits as the backend", () => {
+  const list = /export const LIMITS = \{.*?\n\};/s;
+  const backend = fs.readFileSync(path.join(WEBAPP, 'layers', 'common', 'src', 'shared', 'input-validation', 'limits.ts'), 'utf8');
+  expect(Object.keys(LIMITS).length).toBeGreaterThan(20);
+  expect(list.exec(website('utils/limits.ts'))![0]).toBe(list.exec(backend)![0]);
 });

@@ -1,6 +1,5 @@
-import { MemberService } from 'member-service';
+import { MemberService, type AssignableRole } from 'member-service';
 import { success, requestError } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';
@@ -17,9 +16,8 @@ export const handleUpdateMemberRole = traceAsync(logger, 'orchestrator', 'handle
   correlationId: string,
   workspaceId: string,
   userId: string,
-  body: string | undefined,
+  role: AssignableRole,
 ): Promise<Response> => {
-  const role = memberService.toAssignableRole(parseJsonBody(body));
   const member = await memberService.updateMemberRole(workspaceId, userId, role);
   if (!member) return requestError(404, 'NOT_FOUND', 'Member not found', correlationId);
   return success(200, { member }, correlationId);

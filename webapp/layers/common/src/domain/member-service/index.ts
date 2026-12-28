@@ -1,5 +1,6 @@
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
+import { LIMITS, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 const logger = createLogger('member-service');
 
@@ -39,10 +40,21 @@ export interface UserSummary {
   email: string;
 }
 
-export type AssignableRole = 'admin' | 'member';
+/** What an invite takes. The email has to look like one; whose it is, is looked up. */
+export const inviteSchema = z.strictObject({
+  email: z.string().trim().max(LIMITS.email).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { error: 'must be an email address' }),
+});
 
-const VALID_ROLES: AssignableRole[] = ['admin', 'member'];
-const PERMISSION_KEYS: (keyof FilamentPermissions)[] = ['create', 'read', 'update', 'delete'];
+/** What changing a role takes. Only deleting an account makes someone else the owner. */
+export const roleSchema = z.strictObject({ role: z.enum(['admin', 'member']) });
+export type AssignableRole = z.output<typeof roleSchema>['role'];
+
+/** What changing permissions takes: any of the four. */
+export const permissionsSchema = z.strictObject({
+  filamentPermissions: z
+    .strictObject({ create: z.boolean(), read: z.boolean(), update: z.boolean(), delete: z.boolean() } satisfies Record<keyof FilamentPermissions, z.ZodType>)
+    .partial(),
+});
 
 const DEFAULT_FILAMENT_PERMISSIONS: FilamentPermissions = {
   create: false,
@@ -185,13 +197,6 @@ export class MemberService {
     };
   }
 
-  /** The invitee's email from an invite request body, trimmed; 400 when missing. */
-  toInviteEmail(body: Record<string, unknown>): string {
-    const email = typeof body.email === 'string' ? body.email.trim() : '';
-    if (!email) throw validationError('email is required');
-    return email;
-  }
-
   /**
    * Returns just the fields this write itself set -- not the full
    * WorkspaceMember -- so the caller can build the response from this plus
@@ -227,14 +232,6 @@ export class MemberService {
     return { role: 'member', filamentPermissions: DEFAULT_FILAMENT_PERMISSIONS, joinedAt: now };
   }
 
-  /** The requested role from a role-change body; 400 unless it's 'admin' or 'member'. */
-  toAssignableRole(body: Record<string, unknown>): AssignableRole {
-    if (typeof body.role !== 'string' || !VALID_ROLES.includes(body.role as AssignableRole)) {
-      throw validationError("role must be 'admin' or 'member'");
-    }
-    return body.role as AssignableRole;
-  }
-
   /**
    * Null when the target isn't a member.
    *
@@ -268,29 +265,6 @@ export class MemberService {
       if (isConditionalCheckFailed(err)) return null;
       throw err;
     }
-  }
-
-  /**
-   * The permission changes from a permissions body. Unlike the other PATCH
-   * bodies, an unrecognized key is a 400 rather than ignored.
-   */
-  toPermissionUpdates(body: Record<string, unknown>): Partial<FilamentPermissions> {
-    const input = body.filamentPermissions;
-    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-      throw validationError('filamentPermissions is required and must be an object');
-    }
-
-    const updates: Partial<FilamentPermissions> = {};
-    for (const [key, value] of Object.entries(input)) {
-      if (!PERMISSION_KEYS.includes(key as keyof FilamentPermissions)) {
-        throw validationError(`Unrecognized permission key: ${key}`);
-      }
-      if (typeof value !== 'boolean') {
-        throw validationError(`${key} must be a boolean`);
-      }
-      updates[key as keyof FilamentPermissions] = value;
-    }
-    return updates;
   }
 
   /**

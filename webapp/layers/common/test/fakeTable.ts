@@ -46,8 +46,10 @@ const compare: Record<string, (a: never, b: never) => boolean> = {
   '>=': (a, b) => a >= b,
 };
 
-/** One clause of an AND: a comparison, or an attribute_exists-style call. */
+/** One clause of an AND: a comparison, an attribute_exists-style call, or `(one OR another)`. */
 function holdsClause(clause: string, item: Item | undefined, expressions: Expressions): boolean {
+  const either = /^\((.+ OR .+)\)$/.exec(clause);
+  if (either) return either[1].split(' OR ').some((option) => holdsClause(option, item, expressions));
   const call = /^(attribute_exists|attribute_not_exists|begins_with)\((\S+?)(?:, (\S+))?\)$/.exec(clause);
   if (call) {
     const value = operand(call[2], item, expressions);

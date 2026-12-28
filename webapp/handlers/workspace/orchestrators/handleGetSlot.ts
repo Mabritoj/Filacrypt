@@ -11,8 +11,8 @@ export const handleGetSlot = traceAsync(logger, 'orchestrator', 'handleGetSlot',
   correlationId: string,
   workspaceId: string,
   printerId: string,
-  slot: string,
+  slot: number,
 ): Promise<Response> => {
-  const details = await printerService.getSlot(workspaceId, printerId, printerService.toSlotNumber(slot));
+  const details = await printerService.getSlot(workspaceId, printerId, slot);
   return success(200, { slot: details }, correlationId);
 });

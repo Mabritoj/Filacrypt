@@ -1,6 +1,6 @@
 import { getMainTable, isConditionalCheckFailed, type ItemKey, type Table } from 'data-layer';
-import { httpError } from 'domain-errors';
-import { isStorableNumber, omitDynamoKeys } from 'dynamo-utils';
+import { omitDynamoKeys } from 'dynamo-utils';
+import { amount, identifier, LIMITS, positiveAmount, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('workspace-service');
@@ -16,9 +16,16 @@ export interface Workspace {
   createdAt: string;
 }
 
-export type UpdateWorkspaceInput = Partial<
-  Pick<Workspace, 'lowStockThresholdG' | 'defaultDiameterMm' | 'defaultEmptySpoolWeightG' | 'defaultPrinterId'>
->;
+/** What changing the settings takes: any of them. */
+export const workspaceSettingsSchema = z
+  .strictObject({
+    lowStockThresholdG: amount(LIMITS.weightG),
+    defaultDiameterMm: positiveAmount(LIMITS.diameterMm),
+    defaultEmptySpoolWeightG: amount(LIMITS.emptySpoolG),
+    defaultPrinterId: identifier(),
+  })
+  .partial();
+export type UpdateWorkspaceInput = z.output<typeof workspaceSettingsSchema>;
 
 /** Older workspace items predate these settings; reads fill them in. */
 export const WORKSPACE_DEFAULTS = {
@@ -26,14 +33,6 @@ export const WORKSPACE_DEFAULTS = {
   defaultDiameterMm: 1.75,
   defaultEmptySpoolWeightG: 215,
 };
-
-const NUMBER_UPDATE_KEYS: (keyof UpdateWorkspaceInput)[] = [
-  'lowStockThresholdG',
-  'defaultDiameterMm',
-  'defaultEmptySpoolWeightG',
-];
-const STRING_UPDATE_KEYS: (keyof UpdateWorkspaceInput)[] = ['defaultPrinterId'];
-const ALLOWED_UPDATE_KEYS: (keyof UpdateWorkspaceInput)[] = [...NUMBER_UPDATE_KEYS, ...STRING_UPDATE_KEYS];
 
 const workspaceKey = (workspaceId: string) => ({ PK: `WORKSPACE#${workspaceId}`, SK: 'METADATA' });
 
@@ -120,28 +119,6 @@ export class WorkspaceService {
   async deletePartition(partition: WorkspacePartition): Promise<void> {
     await this.table.batchDelete(partition.keys);
     logger.info('Workspace deleted', { workspaceId: partition.workspaceId, items: partition.keys.length });
-  }
-
-  /**
-   * The settings a PATCH body changes, type-checked. Any key that isn't an
-   * updatable setting is a 400, so a typo fails loudly instead of being a
-   * silent no-op.
-   */
-  toUpdateInput(body: Record<string, unknown>): UpdateWorkspaceInput {
-    const updates: UpdateWorkspaceInput = {};
-    for (const key of Object.keys(body) as (keyof UpdateWorkspaceInput)[]) {
-      if (!ALLOWED_UPDATE_KEYS.includes(key)) {
-        throw httpError(400, 'VALIDATION_ERROR', `Unrecognized field: ${key}`);
-      }
-      if (NUMBER_UPDATE_KEYS.includes(key) && !isStorableNumber(body[key])) {
-        throw httpError(400, 'VALIDATION_ERROR', `${key} must be a number`);
-      }
-      if (STRING_UPDATE_KEYS.includes(key) && typeof body[key] !== 'string') {
-        throw httpError(400, 'VALIDATION_ERROR', `${key} must be a string`);
-      }
-      (updates as Record<string, unknown>)[key] = body[key];
-    }
-    return updates;
   }
 
   /** Null when the workspace doesn't exist. With nothing to change, it's a plain read. */

@@ -1,21 +1,4 @@
-import { correlationIdFor, getPathParam, getUserId, parseJsonBody } from './index.js';
-
-describe('getPathParam', () => {
-  test('returns the named path parameter when present', () => {
-    const event = { pathParameters: { workspaceId: 'ws-1' } };
-    expect(getPathParam(event, 'workspaceId')).toBe('ws-1');
-  });
-
-  test('throws when the path parameter is missing', () => {
-    const event = { pathParameters: {} };
-    expect(() => getPathParam(event, 'workspaceId')).toThrow(/workspaceId/);
-  });
-
-  test('throws when pathParameters itself is undefined', () => {
-    const event = {};
-    expect(() => getPathParam(event, 'workspaceId')).toThrow(/workspaceId/);
-  });
-});
+import { correlationIdFor, getUserId, parseJsonBody } from './index.js';
 
 describe('getUserId', () => {
   function jwtEvent(sub: unknown) {

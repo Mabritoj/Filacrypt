@@ -1,7 +1,6 @@
-import { SpoolService } from 'spool-service';
+import { SpoolService, type SpoolChange } from 'spool-service';
 import { UsageService } from 'usage-service';
 import { success, requestError } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Caller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { announce } from '../util/announce.js';
@@ -25,9 +24,8 @@ export const handleUpdateSpool = traceAsync(logger, 'orchestrator', 'handleUpdat
   caller: Caller,
   workspaceId: string,
   spoolId: string,
-  body: string | undefined,
+  change: SpoolChange,
 ): Promise<Response> => {
-  const change = spoolService.toSpoolChange(parseJsonBody(body));
   const updated = await spoolService.updateSpool(workspaceId, spoolId, change);
   if (!updated) return requestError(404, 'NOT_FOUND', 'Spool not found', correlationId);
 

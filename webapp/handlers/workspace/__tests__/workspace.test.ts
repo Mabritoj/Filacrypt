@@ -78,7 +78,7 @@ describe('PATCH /workspaces/{workspaceId}', () => {
     expect(input.Key).toEqual({ PK: 'WORKSPACE#ws-1', SK: 'METADATA' });
   });
 
-  test('returns 404 when the workspace does not exist', async () => {
+  test('returns 404 for a workspace that does not exist', async () => {
     mockReads(undefined, undefined);
     ddbMock.on(UpdateCommand).rejects(conditionalCheckFailed());
 
@@ -91,7 +91,7 @@ describe('PATCH /workspaces/{workspaceId}', () => {
     const result = await patch({ lowStockThresholdG: 'not-a-number' });
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'lowStockThresholdG must be a number' } });
+    expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'lowStockThresholdG must be a number' });
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
@@ -99,7 +99,7 @@ describe('PATCH /workspaces/{workspaceId}', () => {
     const result = await patch({ lowStockThresholdG: 100, notAllowed: 'x' });
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'Unrecognized field: notAllowed' } });
+    expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message: "notAllowed isn't a known field" });
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
