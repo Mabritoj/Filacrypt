@@ -1,6 +1,6 @@
 # Live updates and notifications plan
 
-Status: draft for review · Date: 2026-12-28 · Scope: `infrastructure/`, `handlers/`, `layers/common/`, `website/`. Nothing here is built yet. Goes with [printers-and-print-tracking-plan.md](printers-and-print-tracking-plan.md), which works without it.
+Status: draft for review · Jira: IRB-47 · Date: 2026-12-28 · Scope: `infrastructure/`, `handlers/`, `layers/common/`, `website/`. Nothing here is built yet. Goes with [printers-and-print-tracking-plan.md](printers-and-print-tracking-plan.md), which works without it.
 
 ## 1. Summary
 
@@ -99,10 +99,10 @@ Removing them after 90 days needs a time-to-live setting on the table, which it 
 
 ## 5. Phases
 
-| Phase | What you get |
-|---|---|
-| **1. Live updates** | Open pages show changes by themselves |
-| **2. Notifications** | The bell, the list and the settings |
+| Phase | What you get | Stories |
+|---|---|---|
+| **1. Live updates** | Open pages show changes by themselves | IRB-48 to IRB-50 |
+| **2. Notifications** | The bell, the list and the settings | IRB-51 to IRB-54 |
 
 Phase 1 can start any time. It becomes worthwhile once printers report prints (phase 2 of the printers plan). The first notifications need that phase.
 
