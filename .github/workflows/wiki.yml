@@ -1,0 +1,44 @@
+# Copies wiki/ to the GitHub wiki, which is a repository of its own. The folder
+# wins: a page that isn't in it is removed from the wiki.
+name: Publish wiki
+
+on:
+  push:
+    branches: [main]
+    paths: ['wiki/**', '.github/workflows/wiki.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: publish-wiki
+
+jobs:
+  publish:
+    # Run by hand, it could otherwise publish pages that aren't merged yet.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: code
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: published
+      - name: Copy the pages
+        working-directory: published
+        run: |
+          find . -maxdepth 1 -name '*.md' -delete
+          cp ../code/wiki/*.md .
+          # Pages link to each other as files, so the links also work in the repository. The wiki wants their names.
+          sed -E -i 's/\]\(([A-Za-z-]+)\.md(#[^)]*)?\)/](\1\2)/g' *.md
+      - name: Publish what changed
+        working-directory: published
+        run: |
+          git add -A
+          if git diff --cached --quiet; then echo 'Nothing changed.'; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish ${GITHUB_SHA::7}"
+          git push
