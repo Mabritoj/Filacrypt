@@ -87,9 +87,9 @@ A bell in the top bar shows how many are unread and opens a list. Each one says 
 
 - **One notification per event, not per check.** A spool already below the threshold doesn't notify again until it has been refilled above it.
 - **It clears itself.** Choosing a spool for a print marks that notification as done for everyone.
-- **Nothing for a normal finished print** by default, since it needs nothing from you. It can be turned on.
+- **Nothing for a normal finished print.** It needs nothing from you, and printer apps already send that one.
 - **Kept for 90 days,** then removed by DynamoDB.
-- **Settings:** each person can turn each kind on or off.
+- **Settings:** each person can turn each kind on or off. All three start on.
 
 | Item | PK | SK |
 |---|---|---|
@@ -106,7 +106,10 @@ Removing them after 90 days needs a time-to-live setting on the table, which it 
 
 Phase 1 can start any time. It becomes worthwhile once printers report prints (phase 2 of the printers plan). The first notifications need that phase.
 
-## 6. Questions for review
+## 6. Decisions
 
-1. **Are those three the right first notifications?** Is there another you'd want from day one?
-2. **Finished prints:** off by default, as proposed?
+Settled in review on 2026-12-28:
+
+1. **The first notifications** are the three above.
+2. **There is no "print finished" notification,** not even as a setting.
+3. **Notifications are on the website only.** No email or phone push.
