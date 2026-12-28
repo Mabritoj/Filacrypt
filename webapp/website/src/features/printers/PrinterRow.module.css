@@ -1,0 +1,73 @@
+/* On a wide screen the name is on the left and the slots run to the right, in
+   the same eight columns for every printer, so slot 3 is always in the same
+   place. A printer with more slots wraps to a second line. */
+.printer {
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 18px;
+  padding: 18px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.slots {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slots > li {
+  min-width: 0;
+}
+
+/* No room beside the slots: the name goes above them. */
+@media (max-width: 1279px) {
+  .printer {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .head {
+    align-items: center;
+  }
+}
+
+@media (max-width: 1023px) {
+  .slots {
+    grid-template-columns: repeat(var(--tablet-columns), minmax(0, 1fr));
+  }
+
+  .single .slots {
+    grid-template-columns: minmax(0, 220px);
+  }
+}
+
+@media (max-width: 640px) {
+  .printer {
+    padding: 14px;
+  }
+
+  .slots,
+  .single .slots {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}

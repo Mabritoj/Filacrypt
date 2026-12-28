@@ -11,11 +11,9 @@
 /* Equal sides center the search box on the page, not between its neighbors. */
 .hasSearch {
   display: grid;
-  grid-template-columns: 1fr minmax(0, 440px) 1fr;
+  grid-template-columns: minmax(max-content, 1fr) minmax(0, 440px) minmax(max-content, 1fr);
 }
 
-/* The bar is always one line: a long page name gets an ellipsis instead of
-   wrapping (see Breadcrumb.module.css). */
 .left {
   display: flex;
   align-items: center;
@@ -34,6 +32,29 @@
   font: 700 var(--text-lg) var(--font-sans);
   letter-spacing: -0.01em;
   color: var(--color-text);
+}
+
+/* The current page is a filled chip, and aria-current says it to screen readers. */
+.nav {
+  display: flex;
+  gap: 4px;
+}
+
+.navLink,
+.navLink:hover {
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  font: 600 var(--text-md) var(--font-sans);
+  color: var(--color-text-muted);
+}
+
+.navLink:hover,
+.navLink[aria-current] {
+  color: var(--color-text);
+}
+
+.navLink[aria-current] {
+  background: var(--color-surface);
 }
 
 .right {
@@ -69,14 +90,28 @@
   }
 }
 
-/* On narrow viewports, a page with a breadcrumb replaces the "Filacrypt"
-   wordmark with Breadcrumb's own mobile back-arrow + current-page label
-   (see Breadcrumb.module.css) -- the brand mark icon alone still anchors
-   the left edge. Pages with no breadcrumb (e.g. Inventory) keep the full
-   wordmark at every width. */
+/* Phones have room for the brand mark alone, which keeps its name as a label. */
 @media (max-width: 640px) {
-  .hasBreadcrumb .brandName {
+  .topBar,
+  .left {
+    gap: 8px;
+  }
+
+  .brandName {
     display: none;
+  }
+
+  .nav {
+    gap: 0;
+  }
+
+  .navLink,
+  .navLink:hover {
+    padding: 12px 8px;
+  }
+
+  .right {
+    gap: 8px;
   }
 
   /* Scoped to outrank Button's own padding: only the icon shows here. */

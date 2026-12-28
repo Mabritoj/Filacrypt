@@ -4,14 +4,14 @@ import type { PolymorphicProps } from './polymorphic';
 import styles from './Card.module.css';
 
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
-export type CardTone = 'default' | 'sunken' | 'accent' | 'destructive';
+export type CardTone = 'default' | 'sunken' | 'empty' | 'accent' | 'destructive';
 
 interface CardOwnProps {
   /** `none` adds no padding at all -- set your own via className. */
   padding?: CardPadding;
   /**
-   * `sunken` sits a step below the surface (a stat inside a card), `accent`
-   * highlights (the NFC tag band), `destructive` frames irreversible actions.
+   * `sunken` sits a step below the surface (a stat inside a card), `empty` is a
+   * dashed outline where something could be, `accent` highlights (the NFC tag band), `destructive` frames irreversible actions.
    */
   tone?: CardTone;
   /** Hover affordance plus button/link resets -- use with `as={Link}` or `as="button"`. */

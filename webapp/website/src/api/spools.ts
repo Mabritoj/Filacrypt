@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { apiFind, apiRequest } from './client';
-import { queryKeys } from './queryKeys';
+import { queryKeys, refetchOnReturn } from './queryKeys';
 import type { Spool } from './types';
 
 export function useSpools(workspaceId: string) {
@@ -13,7 +13,7 @@ export function useSpools(workspaceId: string) {
       );
       return spools;
     },
-    staleTime: Infinity,
+    ...refetchOnReturn,
     enabled: !!workspaceId,
   });
 }
@@ -35,7 +35,7 @@ export function useSpool(workspaceId: string, id: string) {
       queryClient
         .getQueryData<Spool[]>(queryKeys.spools(workspaceId))
         ?.find((spool) => spool.id === id),
-    staleTime: Infinity,
+    ...refetchOnReturn,
     enabled: !!workspaceId && !!id,
   });
 }
@@ -55,10 +55,17 @@ async function updateSpoolList(
     await queryClient.invalidateQueries({ queryKey, exact: true });
     return;
   }
+  const reading = queryClient.isFetching({ queryKey, exact: true }) > 0;
+  if (reading) await queryClient.cancelQueries({ queryKey, exact: true });
   queryClient.setQueryData<Spool[]>(queryKey, (spools) => spools && change(spools));
+  // A read that was under way may have started before the change, so start it over.
+  if (reading) void queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
-export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
+export type NewSpool = Omit<
+  Spool,
+  'id' | 'createdAt' | 'updatedAt' | 'loadedInPrinterId' | 'loadedInSlot'
+>;
 
 /** The fields to change. `null` clears an optional one. */
 export type SpoolUpdates = { [Key in keyof Spool]?: Spool[Key] | null };
@@ -99,6 +106,8 @@ export function useDeleteSpool(workspaceId: string) {
       apiRequest(`/workspaces/${workspaceId}/spools/${id}`, 'delete spool', { method: 'DELETE' }),
     onSuccess: async (_data, id) => {
       queryClient.removeQueries({ queryKey: queryKeys.spool(workspaceId, id) });
+      // It may have been in a printer.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.printers(workspaceId) });
       await updateSpoolList(queryClient, workspaceId, (spools) =>
         spools.filter((spool) => spool.id !== id),
       );

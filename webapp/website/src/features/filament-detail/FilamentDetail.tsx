@@ -3,7 +3,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { useDeleteSpool, useSpool } from '../../api/spools';
 import { useWorkspace } from '../../api/workspace';
 import { AppHeader } from '../../components/AppHeader';
-import { Breadcrumb } from '../../components/Breadcrumb';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
@@ -16,6 +15,7 @@ import { canFilament } from '../../utils/permissions';
 import { hasBlankDetails } from './blankDetails';
 import { EditSpoolPanel } from './EditSpoolPanel';
 import { SpoolDetails } from './SpoolDetails';
+import { LoadedIn } from '../printers/LoadedIn';
 import type { SpoolField } from '../spool-form/spoolForm';
 import { SpoolSummary } from './SpoolSummary';
 import { TagStrip } from './TagStrip';
@@ -98,14 +98,7 @@ export function FilamentDetail() {
 
   return (
     <PageShell>
-      <AppHeader
-        breadcrumb={
-          <Breadcrumb
-            items={[{ label: 'Inventory', to: '/inventory' }, { label: spool.materialName }]}
-          />
-        }
-        actions={!isPhone && manage}
-      />
+      <AppHeader actions={!isPhone && manage} />
 
       <div className={styles.page}>
         <SpoolSummary
@@ -114,6 +107,7 @@ export function FilamentDetail() {
           canUpdate={canUpdate}
           action={isPhone && manage}
         />
+        <LoadedIn workspaceId={workspaceId} spool={spool} canUpdate={canUpdate} />
         {spool.tag && <TagStrip tag={spool.tag} />}
         {hasBlankDetails(spool) ? (
           <div className={styles.pair}>

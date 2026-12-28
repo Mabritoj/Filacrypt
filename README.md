@@ -89,7 +89,7 @@ webapp/website/src/
 │   ├── mock/        # Fixture data, used by tests only (via MSW)
 │   └── types/       # Domain types (Spool, Printer, User, Workspace, OpenPrintTag enums)
 ├── components/     # Shared, reusable UI components
-├── features/       # Feature modules (landing, inventory, filament-detail, scan-spool, account-settings)
+├── features/       # Feature modules (landing, inventory, filament-detail, scan-spool, printers, account-settings)
 ├── hooks/          # Shared custom hooks
 ├── stores/         # Zustand global state
 └── types/          # Shared TypeScript types

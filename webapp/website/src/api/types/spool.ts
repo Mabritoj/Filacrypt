@@ -59,7 +59,9 @@ export interface Spool {
 
   storageLocation?: string;
   status: SpoolStatus;
+  /** Where it is loaded. Only loading and unloading a slot change these. */
   loadedInPrinterId?: string;
+  loadedInSlot?: number;
   openedAt?: string;
 
   brandUuid?: string;

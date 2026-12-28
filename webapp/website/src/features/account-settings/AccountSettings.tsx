@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import { AppHeader } from '../../components/AppHeader';
-import { Breadcrumb } from '../../components/Breadcrumb';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { TabPanel, Tabs } from '../../components/Tabs';
@@ -26,15 +25,7 @@ export function AccountSettings() {
   const form = useSettingsForm(workspaceId);
   const [activeTab, setActiveTab] = useState('general');
 
-  const header = (
-    <AppHeader
-      breadcrumb={
-        <Breadcrumb
-          items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Account settings' }]}
-        />
-      }
-    />
-  );
+  const header = <AppHeader />;
 
   if (!user || !workspace) {
     return (

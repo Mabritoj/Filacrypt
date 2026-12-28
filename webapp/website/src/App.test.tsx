@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { confirmSignIn, fetchAuthSession, signOut } from 'aws-amplify/auth';
 import { http, HttpResponse } from 'msw';
 import { App } from './App';
+import { mockPrinters } from './api/mock/printers';
 import { mockSpools } from './api/mock/spools';
 import { mockUsageEvents } from './api/mock/usageEvents';
 import { mockUser } from './api/mock/user';
@@ -41,6 +42,9 @@ beforeEach(() => {
     http.get(`${API}/me`, () => HttpResponse.json(profile)),
     http.get(`${API}/workspaces/ws-1`, () => HttpResponse.json({ workspace: mockWorkspace })),
     http.get(`${API}/workspaces/ws-1/spools`, () => HttpResponse.json({ spools: mockSpools })),
+    http.get(`${API}/workspaces/ws-1/printers`, () =>
+      HttpResponse.json({ printers: mockPrinters }),
+    ),
     http.get(`${API}/workspaces/ws-1/spools/:id`, ({ params }) =>
       HttpResponse.json({ spool: mockSpools.find((spool) => spool.id === params.id) }),
     ),
@@ -54,6 +58,7 @@ describe('App', () => {
   it.each([
     ['/inventory', 'Inventory'],
     ['/inventory/spool-galaxy-black', 'Galaxy Black'],
+    ['/printers', 'Printers'],
     ['/scan', 'Manual entry'],
     ['/account', 'Account settings'],
     ['/setup', 'Welcome to Filacrypt'],
@@ -66,7 +71,14 @@ describe('App', () => {
     expect(path()).toBe(route);
   });
 
-  it.each(['/inventory', '/inventory/spool-galaxy-black', '/scan', '/account', '/setup'])(
+  it.each([
+    '/inventory',
+    '/inventory/spool-galaxy-black',
+    '/printers',
+    '/scan',
+    '/account',
+    '/setup',
+  ])(
     'sends someone signed out from %s to sign in, without asking the API for anything',
     async (route) => {
       const requests: string[] = [];
@@ -169,6 +181,7 @@ describe('App', () => {
         HttpResponse.json({ user: { ...mockUser, id: 'user-2' }, workspaceIds: ['ws-2'] }),
       ),
       http.get(`${API}/workspaces/ws-2`, () => HttpResponse.json({ workspace: mockWorkspace })),
+      http.get(`${API}/workspaces/ws-2/printers`, () => HttpResponse.json({ printers: [] })),
       http.get(`${API}/workspaces/ws-2/spools`, () =>
         HttpResponse.json({ spools: [{ ...mockSpools[1], materialName: 'Their Spool' }] }),
       ),

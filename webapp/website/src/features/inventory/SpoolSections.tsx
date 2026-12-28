@@ -8,6 +8,8 @@ import { moveItem, useSectionDrag } from './useSectionDrag';
 
 export interface SpoolSectionsProps {
   sections: MaterialSection[];
+  /** Printer names by ID, for the spools that are in one. */
+  printerNames: Map<string, string>;
   lowStockThresholdG: number;
   weightUnit: WeightUnit;
   temperatureUnit: TemperatureUnit;
@@ -22,6 +24,7 @@ export interface SpoolSectionsProps {
 /** The inventory's sections, which can be dragged into a different order. */
 export function SpoolSections({
   sections,
+  printerNames,
   lowStockThresholdG,
   weightUnit,
   temperatureUnit,
@@ -49,6 +52,7 @@ export function SpoolSections({
         <SpoolSection
           key={section.key}
           section={section}
+          printerNames={printerNames}
           lowStockThresholdG={lowStockThresholdG}
           weightUnit={weightUnit}
           temperatureUnit={temperatureUnit}

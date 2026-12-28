@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { useUser } from '../api/user';
 import { useWorkspace } from '../api/workspace';
 import { useIsPhone } from '../hooks/useMediaQuery';
@@ -13,8 +13,12 @@ import { ProfileMenu } from './ProfileMenu';
 import { VisuallyHidden } from './VisuallyHidden';
 import styles from './AppHeader.module.css';
 
+const PAGES = [
+  { to: '/inventory', label: 'Inventory' },
+  { to: '/printers', label: 'Printers' },
+];
+
 export interface AppHeaderProps {
-  breadcrumb?: ReactNode;
   /** A search box for the page, centered in the bar. */
   search?: ReactNode;
   /** Controls for what's on the page, before the ones every page has. */
@@ -23,20 +27,26 @@ export interface AppHeaderProps {
   showAddSpool?: boolean;
 }
 
-/** The bar at the top of every signed-in page. It stays in view, except on phones. */
-export function AppHeader({ breadcrumb, search, actions, showAddSpool = true }: AppHeaderProps) {
+/** The bar at the top of every signed-in page, with links to the main ones. It stays in view, except on phones. */
+export function AppHeader({ search, actions, showAddSpool = true }: AppHeaderProps) {
   const { data: user } = useUser();
   const { data: workspace } = useWorkspace(useWorkspaceId() ?? '');
   const isPhone = useIsPhone();
 
   return (
     <header className={cx(styles.topBar, search ? styles.hasSearch : null)}>
-      <div className={breadcrumb ? `${styles.left} ${styles.hasBreadcrumb}` : styles.left}>
+      <div className={styles.left}>
         <Link to="/" className={styles.brandLink} aria-label="Filacrypt home">
           <BrandMark />
           <span className={styles.brandName}>Filacrypt</span>
         </Link>
-        {breadcrumb}
+        <nav aria-label="Main" className={styles.nav}>
+          {PAGES.map(({ to, label }) => (
+            <NavLink key={to} to={to} className={styles.navLink}>
+              {label}
+            </NavLink>
+          ))}
+        </nav>
       </div>
       {search}
       <div className={styles.right}>

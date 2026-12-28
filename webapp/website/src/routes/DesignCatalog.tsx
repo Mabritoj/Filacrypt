@@ -406,6 +406,9 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <Card padding="sm" tone="sunken">
             <Stat size="sm" label="Last scanned" value="108 days ago" />
           </Card>
+          <Card as="button" type="button" interactive tone="empty" padding="sm">
+            <Text variant="bodySm">Empty, waiting for something</Text>
+          </Card>
         </div>
         <div className={styles.grid}>
           <Card as={Link} to="/inventory" interactive padding="sm">

@@ -6,5 +6,18 @@ export const queryKeys = {
   members: (workspaceId: string) => ['members', workspaceId],
   spools: (workspaceId: string) => ['spools', workspaceId],
   spool: (workspaceId: string, spoolId: string) => ['spools', workspaceId, spoolId],
+  printers: (workspaceId: string) => ['printers', workspaceId],
+  slot: (workspaceId: string, printerId: string, slot: number) => [
+    'printers',
+    workspaceId,
+    printerId,
+    slot,
+  ],
   usageEvents: (workspaceId: string, spoolId: string) => ['usageEvents', workspaceId, spoolId],
 };
+
+/**
+ * For what a printer or someone else can change while the page is open: kept
+ * between pages, and fetched again when the person comes back to the tab.
+ */
+export const refetchOnReturn = { staleTime: Infinity, refetchOnWindowFocus: 'always' } as const;

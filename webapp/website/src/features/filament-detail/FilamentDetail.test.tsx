@@ -6,9 +6,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse, delay } from 'msw';
 import { server } from '../../test/msw/server';
 import { FilamentDetail } from './FilamentDetail';
-import type { Spool } from '../../api/types';
+import type { Printer, Spool } from '../../api/types';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
+import { mockPrinters } from '../../api/mock/printers';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUsageEvents } from '../../api/mock/usageEvents';
 
@@ -35,6 +36,7 @@ beforeEach(() => {
         usageEvents: mockUsageEvents.filter((event) => event.spoolId === params.id),
       }),
     ),
+    http.get(`${API}/printers`, () => HttpResponse.json({ printers: mockPrinters })),
     http.get(`${API}/spools`, () => HttpResponse.json({ spools: mockSpools })),
     http.patch(`${API}/spools/:id`, async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>;
@@ -317,6 +319,119 @@ describe('FilamentDetail', () => {
 
       expect(await screen.findByText(/history didn't load/i)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Update weight' })).toBeInTheDocument();
+    });
+  });
+
+  describe('where it is loaded', () => {
+    const place = async () => within(await screen.findByRole('region', { name: 'Loaded in' }));
+    let printers: Printer[];
+    let sent: unknown[];
+
+    beforeEach(() => {
+      printers = mockPrinters;
+      sent = [];
+      server.use(
+        http.get(`${API}/printers`, () => HttpResponse.json({ printers })),
+        http.put(`${API}/printers/:id/slots/:slot`, async ({ params, request }) => {
+          const { spoolId, expectedSpoolId } = (await request.json()) as Record<string, string>;
+          sent.push([params.id, params.slot, spoolId, expectedSpoolId]);
+          const loaded = { ...mockPrinters[0].slots[0], slot: Number(params.slot), spoolId };
+          printers = mockPrinters.map((printer) => ({
+            ...printer,
+            slots: printer.id === params.id ? [loaded] : [],
+          }));
+          return HttpResponse.json({ loaded });
+        }),
+        http.delete(`${API}/printers/:id/slots/:slot`, ({ params }) => {
+          sent.push([params.id, params.slot]);
+          printers = mockPrinters.map((printer) => ({ ...printer, slots: [] }));
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+    });
+
+    it('moves it to another slot', async () => {
+      await openSpool();
+      expect((await place()).getByText('MK3.9, slot 2')).toBeInTheDocument();
+
+      click('Move');
+      const panel = within(screen.getByRole('dialog', { name: 'Load Galaxy Black' }));
+      expect(panel.getByRole('button', { name: 'Slot 2 Here now' })).toBeDisabled();
+      fireEvent.click(
+        within(panel.getByRole('region', { name: 'CORE One' })).getByRole('button', {
+          name: 'Slot 1 Empty',
+        }),
+      );
+
+      expect(await (await place()).findByText('CORE One')).toBeInTheDocument();
+      expect(sent).toEqual([['printer-core', '1', 'spool-galaxy-black', null]]);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    it('unloads it', async () => {
+      await openSpool();
+      await place();
+
+      click('Unload');
+
+      expect(await screen.findByText('Not in a printer')).toBeInTheDocument();
+      expect(sent).toEqual([['printer-mmu', '2']]);
+    });
+
+    it('loads one that is not in a printer, in place of what is there', async () => {
+      await openSpool('spool-sakura-pink');
+      expect((await place()).getByText('Not in a printer')).toBeInTheDocument();
+
+      click('Load');
+      fireEvent.click(await screen.findByRole('button', { name: 'Slot 2 Galaxy Black' }));
+
+      expect(await screen.findByText('MK3.9, slot 2')).toBeInTheDocument();
+      expect(sent).toEqual([['printer-mmu', '2', 'spool-sakura-pink', 'spool-galaxy-black']]);
+    });
+
+    it('says what went wrong', async () => {
+      server.use(
+        http.delete(`${API}/printers/:id/slots/:slot`, failWith('Failed to unload spool')),
+        http.put(`${API}/printers/:id/slots/:slot`, failWith('Failed to load spool')),
+      );
+      await openSpool();
+      await place();
+
+      click('Unload');
+      expect(await screen.findByText('Failed to unload spool')).toBeInTheDocument();
+
+      click('Move');
+      click('Slot 3 Empty');
+      expect(await screen.findByText('Failed to load spool')).toBeInTheDocument();
+    });
+
+    it('shows where it is without buttons to someone who may not update it', async () => {
+      mockPermissions({ update: false, delete: false });
+      await openSpool();
+
+      expect((await place()).getByText('MK3.9, slot 2')).toBeInTheDocument();
+      expect((await place()).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('does not offer to load an empty spool', async () => {
+      printers = [mockPrinters[1]];
+      mockSpool({ status: 'empty' });
+      await openSpool();
+
+      expect((await place()).queryByRole('button')).not.toBeInTheDocument();
+    });
+
+    it('is left out of a workspace without printers', async () => {
+      printers = [];
+      await openSpool();
+      await waitFor(() => expect(screen.queryByText('Loaded in')).not.toBeInTheDocument());
+    });
+
+    it('says so when the printers cannot be loaded', async () => {
+      server.use(http.get(`${API}/printers`, failWith('nope')));
+      await openSpool();
+
+      expect(await screen.findByText(/checking which printer/)).toBeInTheDocument();
     });
   });
 

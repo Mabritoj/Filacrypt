@@ -22,6 +22,8 @@ export interface SpoolCardProps {
   temperatureUnit: TemperatureUnit;
   /** Names the material, for a section that mixes several. */
   showMaterial?: boolean;
+  /** The printer it is in, if any. */
+  printerName?: string;
 }
 
 /**
@@ -35,6 +37,7 @@ export function SpoolCard({
   weightUnit,
   temperatureUnit,
   showMaterial = false,
+  printerName,
 }: SpoolCardProps) {
   const isLow = spool.remainingWeightG < lowStockThresholdG;
   const percent =
@@ -64,6 +67,7 @@ export function SpoolCard({
         ...(finish ? [finish] : []),
         `${weight} left`,
         ...(isLow ? ['low stock'] : []),
+        ...(printerName ? [`in ${printerName}`] : []),
       ].join(', ')}
     >
       <div className={styles.top}>
@@ -89,6 +93,11 @@ export function SpoolCard({
               </Badge>
             )}
           </div>
+          {printerName && (
+            <Badge variant="status" size="sm" className={styles.printer}>
+              <span className={styles.printerName}>{printerName}</span>
+            </Badge>
+          )}
         </div>
       </div>
       {(finish || nozzle || diameter) && (
