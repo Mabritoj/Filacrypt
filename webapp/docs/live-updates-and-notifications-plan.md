@@ -1,6 +1,6 @@
 # Live updates and notifications plan
 
-Status: live updates (phase 1) are built, not deployed yet; notifications are not built · Jira: IRB-47 · Date: 2026-12-28 · Scope: `infrastructure/`, `handlers/`, `layers/common/`, `website/`. Goes with [printers-and-print-tracking-plan.md](printers-and-print-tracking-plan.md), which works without it.
+Status: both phases are built, not deployed yet · Jira: IRB-47 · Date: 2026-12-28 · Scope: `infrastructure/`, `handlers/`, `layers/common/`, `website/`. Goes with [printers-and-print-tracking-plan.md](printers-and-print-tracking-plan.md), which works without it.
 
 ## 1. Summary
 
@@ -48,7 +48,7 @@ Messages carry IDs, never names or weights. So the API's permission checks stay 
 - **One message per print,** however many spools it used.
 - **Messages close together are combined:** the website waits 2 seconds and then fetches once.
 - **Hidden tabs wait** and catch up once when you come back.
-- **Your own changes are skipped.** The message has the ID of the request that caused it, which the API already returns as `X-Correlation-Id`. The API's CORS settings must expose that header before the website can read it.
+- **Your own changes are skipped,** except for notifications, since no answer to a request says which ones it led to. The message has the ID of the request that caused it, which the API already returns as `X-Correlation-Id`. The API's CORS settings must expose that header before the website can read it.
 - **After a dropped connection** the website reconnects and refreshes what is on screen once, since it may have missed something.
 
 No prompt asks you to refresh. A message appears only when an update clashes with something you are doing, beside that thing, such as the weight slider.
@@ -90,16 +90,17 @@ A bell in the top bar shows how many are unread and opens a list. Each one says 
 | Check this print | A row is flagged: spool changed mid-print, wrong material, printer restarted | Members who can update filament | The spool's history |
 
 - **One notification per event, not per check.** A spool already below the threshold doesn't notify again until it has been refilled above it.
-- **It clears itself.** Choosing a spool for a print marks that notification as done for everyone.
+- **It clears itself.** Once all of a print has a spool, its notification is done for everyone. The same when its printer is left out.
 - **Nothing for a normal finished print.** It needs nothing from you, and printer apps already send that one.
 - **Kept for 90 days,** then removed by DynamoDB.
 - **Settings:** each person can turn each kind on or off. All three start on.
 
 | Item | PK | SK |
 |---|---|---|
-| Notification | `USER#{userId}` | `NOTIFICATION#{createdAt}#{id}` |
+| Notification | `USER#{userId}` | `NOTIFICATION#{createdAt}-{hash}` |
+| Settings | `USER#{userId}` | `NOTIFICATIONSETTINGS` |
 
-Removing them after 90 days needs a time-to-live setting on the table, which it doesn't have today. Deleting an account deletes its notifications, and leaving a workspace deletes those from that workspace.
+The hash is made from the kind and the print or spool, so a notification has the same ID in everyone's list and is made only once. DynamoDB removes them through the table's time to live (`expiresAt`). Deleting an account deletes its notifications, and leaving a workspace deletes those from that workspace.
 
 ## 5. Phases
 

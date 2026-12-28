@@ -119,3 +119,17 @@
     padding-inline: 10px;
   }
 }
+
+/* The narrowest phones: every control still fits, closer together. */
+@media (max-width: 360px) {
+  .topBar,
+  .left,
+  .right {
+    gap: 4px;
+  }
+
+  .navLink,
+  .navLink:hover {
+    padding-inline: 5px;
+  }
+}

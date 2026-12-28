@@ -7,6 +7,7 @@ import { server } from '../../test/msw/server';
 import { AccountSettings } from './AccountSettings';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
+import { mockNotificationSettings } from '../../api/mock/notifications';
 import { mockMembers } from '../../api/mock/members';
 import { mockDeletionImpact } from '../../api/mock/deletionImpact';
 import type { DeletionImpactWorkspace } from '../../api/user';
@@ -15,7 +16,10 @@ import { signOut } from 'aws-amplify/auth';
 
 const mockSignOut = vi.mocked(signOut);
 
-function renderAccountSettings(deletionImpactWorkspaces: DeletionImpactWorkspace[] = []) {
+function renderAccountSettings(
+  deletionImpactWorkspaces: DeletionImpactWorkspace[] = [],
+  path = '/account',
+) {
   server.use(
     http.get(`${import.meta.env.VITE_API_URL}/me`, () =>
       HttpResponse.json({ user: mockUser, workspaceIds: ['ws-1'] }),
@@ -45,7 +49,7 @@ function renderAccountSettings(deletionImpactWorkspaces: DeletionImpactWorkspace
     queryClient,
     ...render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>
           <AccountSettings />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -159,6 +163,22 @@ describe('AccountSettings', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'General' }));
 
     expect(screen.getByRole('radio', { name: 'Kilograms' })).toBeChecked();
+  });
+
+  it('opens on the tab its address names, and on General for one it does not have', async () => {
+    server.use(
+      http.get(`${import.meta.env.VITE_API_URL}/me/notification-settings`, () =>
+        HttpResponse.json({ settings: mockNotificationSettings }),
+      ),
+    );
+    const { unmount } = renderAccountSettings([], '/account?tab=notifications');
+    expect(await screen.findByRole('switch', { name: 'Spool running low' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'General' }));
+    expect(await screen.findByRole('heading', { name: 'Profile' })).toBeInTheDocument();
+    unmount();
+
+    renderAccountSettings([], '/account?tab=nope');
+    expect(await screen.findByRole('tab', { name: 'General', selected: true })).toBeInTheDocument();
   });
 
   it('shows an error message if account deletion fails', async () => {

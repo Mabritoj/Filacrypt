@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useUsageEvents } from '../../api/usageEvents';
 import { usePreferences } from '../../api/user';
 import type { PrintOutcome, Spool, UsageEvent } from '../../api/types';
@@ -76,6 +77,14 @@ export function UsageHistory({ workspaceId, spool, canUpdate }: UsageHistoryProp
   const { data: events, isLoadingError } = useUsageEvents(workspaceId, spool.id);
   const [moving, setMoving] = useState<PrintEvent | null>(null);
 
+  // A notification links straight here, also from the same page.
+  const cardRef = useRef<HTMLElement>(null);
+  const { hash, key: visit } = useLocation();
+  const isLoaded = events !== undefined;
+  useEffect(() => {
+    if (hash === '#history' && isLoaded) cardRef.current?.scrollIntoView();
+  }, [hash, visit, isLoaded]);
+
   const usedG = (events ?? []).reduce((total, event) => total + (event.usedWeightG ?? 0), 0);
   const printCount = new Set(events?.filter(isPrint).map(({ printId }) => printId)).size;
   const totals = [
@@ -93,7 +102,7 @@ export function UsageHistory({ workspaceId, spool, canUpdate }: UsageHistoryProp
   );
 
   return (
-    <Card as="section" padding="none" className={styles.card}>
+    <Card as="section" padding="none" className={styles.card} id="history" ref={cardRef}>
       <div className={styles.header}>
         <Text variant="title" as="h2">
           Usage history

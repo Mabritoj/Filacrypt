@@ -9,6 +9,7 @@ import { canFilament } from '../utils/permissions';
 import { BrandMark } from './BrandMark';
 import { Button } from './Button';
 import { PlusIcon } from './icons';
+import { NotificationBell } from './NotificationBell';
 import { ProfileMenu } from './ProfileMenu';
 import { VisuallyHidden } from './VisuallyHidden';
 import styles from './AppHeader.module.css';
@@ -56,6 +57,7 @@ export function AppHeader({ search, actions, showAddSpool = true }: AppHeaderPro
             {isPhone ? <VisuallyHidden>Add spool</VisuallyHidden> : 'Add spool'}
           </Button>
         )}
+        <NotificationBell />
         <ProfileMenu name={user?.name} email={user?.email} />
       </div>
     </header>

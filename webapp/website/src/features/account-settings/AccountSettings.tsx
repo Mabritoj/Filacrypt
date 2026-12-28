@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import { AppHeader } from '../../components/AppHeader';
@@ -10,12 +10,14 @@ import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { ConnectionsSection } from './ConnectionsSection';
 import { GeneralSettings } from './GeneralSettings';
 import { MembersSection } from './MembersSection';
+import { NotificationsSection } from './NotificationsSection';
 import { useSettingsForm } from './useSettingsForm';
 import styles from './AccountSettings.module.css';
 
 const TABS = [
   { id: 'general', label: 'General' },
   { id: 'members', label: 'Members' },
+  { id: 'notifications', label: 'Notifications' },
 ];
 const CONNECTIONS_TAB = { id: 'connections', label: 'Connections' };
 
@@ -25,7 +27,8 @@ export function AccountSettings() {
   const { data: workspace } = useWorkspace(workspaceId);
   // Held here, so unsaved changes survive a look at the other tab.
   const form = useSettingsForm(workspaceId);
-  const [activeTab, setActiveTab] = useState('general');
+  // In the address, so the notification list can link to its settings.
+  const [params, setParams] = useSearchParams();
 
   const header = <AppHeader />;
 
@@ -39,6 +42,7 @@ export function AccountSettings() {
 
   const callerRole = workspace.callerRole ?? 'member';
   const tabs = callerRole === 'member' ? TABS : [...TABS, CONNECTIONS_TAB];
+  const activeTab = tabs.find(({ id }) => id === params.get('tab'))?.id ?? 'general';
 
   return (
     <PageShell header={header}>
@@ -47,7 +51,12 @@ export function AccountSettings() {
         Manage your profile and printing preferences.
       </Text>
 
-      <Tabs id="account-settings" tabs={tabs} activeId={activeTab} onChange={setActiveTab} />
+      <Tabs
+        id="account-settings"
+        tabs={tabs}
+        activeId={activeTab}
+        onChange={(tab) => setParams({ tab }, { replace: true })}
+      />
 
       <TabPanel tabsId="account-settings" tabId={activeTab}>
         {activeTab === 'general' && (
@@ -56,6 +65,7 @@ export function AccountSettings() {
         {activeTab === 'members' && (
           <MembersSection workspaceId={workspaceId} callerRole={callerRole} />
         )}
+        {activeTab === 'notifications' && <NotificationsSection workspace={workspace} />}
         {activeTab === 'connections' && <ConnectionsSection workspaceId={workspaceId} />}
       </TabPanel>
     </PageShell>

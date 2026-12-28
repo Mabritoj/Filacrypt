@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
+import { MemoryRouter } from 'react-router-dom';
 import { mockPrinters } from '../../api/mock/printers';
 import { mockPrintEvent } from '../../api/mock/prints';
 import { mockSpools } from '../../api/mock/spools';
@@ -205,5 +207,28 @@ describe('UsageHistory', () => {
     fireEvent(document, new Event('visibilitychange', { bubbles: true }));
 
     expect(await screen.findByText('bracket.stl')).toBeInTheDocument();
+  });
+
+  it('comes into view when a notification links to it, once it has loaded', async () => {
+    const scrolledWith: number[] = [];
+    // jsdom has no layout, and so no scrollIntoView.
+    Element.prototype.scrollIntoView = () =>
+      void scrolledWith.push(screen.queryAllByRole('listitem').length);
+    const at = (entry: string) => (
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter key={entry} initialEntries={[entry]}>
+          <UsageHistory workspaceId="ws-1" spool={spool} canUpdate />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    const { rerender } = render(at('/inventory/spool'));
+    await screen.findByText('Added');
+    expect(scrolledWith).toEqual([]);
+
+    rerender(at('/inventory/spool#history'));
+    await screen.findByText('Added');
+    expect(scrolledWith).toEqual([rows().length]);
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 });
