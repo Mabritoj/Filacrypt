@@ -45,8 +45,10 @@ tags:
     description: Filament spool inventory, scoped to a workspace
   - name: Printers
     description: Printers, and which spool is in which of their slots
+  - name: Prints
+    description: What prints used, and of which spool
   - name: Usage Events
-    description: A spool's weight history
+    description: A spool's history of prints and weights
 
 paths:
   /health:
@@ -482,6 +484,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '409':
+          description: "`WEIGHT_CHANGED`: the spool no longer weighs `expectedRemainingWeightG`"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '500':
@@ -519,13 +527,15 @@ paths:
       - $ref: '#/components/parameters/SpoolId'
     get:
       tags: [Usage Events]
-      summary: List a spool's weight history
+      summary: List a spool's usage history
       operationId: listUsageEvents
       description: >
-        Oldest first: one event when the spool was added, then one for every
-        change to its `remainingWeightG`. The API records these itself, on
-        create and on update; there is no endpoint to add one. Spools added
-        before this existed start with their next weight change.
+        Oldest first: one event when the spool was added, one for every print
+        that used it and one for every weight set by hand. The API records
+        these itself; there is no endpoint to add one. Spools added before this
+        existed start with their next weight change. What was left after each
+        event is worked out on every read, so a print that is reported late or
+        moved to another spool corrects the events after it.
 
         Returns `200` with an empty array if the spool exists but has no
         usage events — a `404` here specifically means the spool itself
@@ -834,6 +844,153 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /workspaces/{workspaceId}/prints:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    post:
+      tags: [Prints]
+      summary: Record what a print used
+      operationId: recordPrint
+      description: >
+        Takes what each slot used off its spool and adds the print to that
+        spool's history. The spool is the one given; else the one with the tag
+        the printer read; else what was in the slot when the print started. A
+        slot without a spool waits in `needs-spool`. Sending the same `printId`
+        again changes nothing. Needs filament `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPrint'
+      responses:
+        '200':
+          description: This print was recorded before
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [print]
+                properties:
+                  print:
+                    $ref: '#/components/schemas/Print'
+        '201':
+          description: Recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [print]
+                properties:
+                  print:
+                    $ref: '#/components/schemas/Print'
+        '400':
+          description: "A field is missing, unknown or has a value it can't hold. `error.fields` lists them."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "No printer, or no given spool, with this ID in this workspace"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/prints/needs-spool:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Prints]
+      summary: List parts of prints that need a spool
+      operationId: listWaitingPrints
+      description: Latest first. Needs filament `read`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [waiting]
+                properties:
+                  waiting:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WaitingPart'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - name: printId
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Slot'
+    put:
+      tags: [Prints]
+      summary: Say which spool a slot's filament came from
+      operationId: assignSpool
+      description: >
+        For a slot that needs a spool, or, with `fromSpoolId`, to move it from
+        the spool it was charged to. That one gets its grams back and the other
+        loses them, together. Asking twice changes nothing. Needs filament
+        `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignSpoolInput'
+      responses:
+        '200':
+          description: The print as it is now
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [print]
+                properties:
+                  print:
+                    $ref: '#/components/schemas/Print'
+        '400':
+          description: "A field is missing, unknown or has a value it can't hold, or both spools are the same"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: "No such print, slot in it, or spool"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`PRINT_CHANGED`: someone else chose or moved it first"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /workspaces/{workspaceId}/members:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -1129,7 +1286,8 @@ components:
               description: >
                 Machine-readable: `VALIDATION_ERROR`, `RESOLUTION_REQUIRED`,
                 `NOT_FOUND`, `USERNAME_TAKEN`, `ALREADY_MEMBER`, `SLOT_CHANGED`,
-                `SLOTS_IN_USE`, `METHOD_NOT_ALLOWED`, or `INTERNAL_ERROR`.
+                `SLOTS_IN_USE`, `WEIGHT_CHANGED`, `PRINT_CHANGED`,
+                `METHOD_NOT_ALLOWED`, or `INTERNAL_ERROR`.
             message:
               type: string
               example: Workspace not found
@@ -1600,6 +1758,10 @@ components:
             loadedInSlot:
               type: integer
               description: The slot it is loaded in, if any
+            weighedAt:
+              type: string
+              format: date-time
+              description: When its weight was last set by hand. A print that ended before then isn't subtracted. Set by the server.
             addedBy:
               type: string
               description: The `User.id` who added it
@@ -1626,9 +1788,14 @@ components:
         `netWeightG`, `remainingWeightG` and `filamentDiameterMm`. The NFC `tag`
         can't be changed here: it is only set when the spool is created. Where it is
         loaded isn't either: load or unload a printer's slot. A change
-        to `remainingWeightG` is also added to the spool's weight history.
+        to `remainingWeightG` is also added to the spool's history.
       allOf:
         - $ref: '#/components/schemas/SpoolFields'
+        - type: object
+          properties:
+            expectedRemainingWeightG:
+              type: number
+              description: What the spool should weigh now. If it doesn't, nothing changes and the answer is a `409`. Not stored.
 
     PrinterFields:
       type: object
@@ -1733,6 +1900,186 @@ components:
             something else, nothing changes and the answer is a `409`. Leave it
             out to load whatever is there.
 
+    PrintOutcome:
+      type: string
+      enum: [finished, failed, cancelled, unknown]
+
+    PrintFlag:
+      type: string
+      description: >
+        What to know or check. `already_weighed`: weighed after the print, so
+        nothing was subtracted. `weighed_during_print`: part may count twice.
+        `spool_changed`: the slot had another spool too. `other_material`: the
+        printer reported another material. `ran_out`: it used more than was
+        left. `restarted`: the printer restarted, so some may be missing.
+      enum: [already_weighed, weighed_during_print, spool_changed, other_material, ran_out, restarted]
+
+    NewPrint:
+      type: object
+      required: [printId, printerId, name, outcome, endedAt, used]
+      properties:
+        printId:
+          type: string
+          maxLength: 100
+          description: The caller's own ID for the print. Sending it again changes nothing.
+        printerId:
+          type: string
+        name:
+          type: string
+          minLength: 1
+          maxLength: 300
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        restarted:
+          type: boolean
+          description: The printer restarted during the print and may have lost count
+        used:
+          type: array
+          maxItems: 16
+          description: What each slot really used, each slot once
+          items:
+            type: object
+            required: [slot]
+            description: With either `grams` or `lengthMm`
+            properties:
+              slot:
+                type: integer
+                minimum: 1
+                maximum: 16
+              grams:
+                type: number
+                minimum: 0
+                maximum: 25000
+              lengthMm:
+                type: number
+                minimum: 0
+                maximum: 15000000
+              materialType:
+                type: string
+                maxLength: 40
+                description: What the printer says is in the slot
+              spoolId:
+                type: string
+                description: The spool it used, when the caller knows
+              tagInstanceUuid:
+                type: string
+                description: The instance UUID the printer read from the spool's OpenPrintTag
+
+    Print:
+      type: object
+      required: [id, workspaceId, printerId, printerName, name, outcome, endedAt, recordedBy, recordedAt, parts]
+      properties:
+        id:
+          type: string
+        workspaceId:
+          type: string
+        printerId:
+          type: string
+        printerName:
+          type: string
+          description: As the printer was called then
+        slotWord:
+          type: string
+          enum: [slot, tool]
+          description: Absent for a printer with one slot
+        name:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+        recordedBy:
+          type: string
+        recordedAt:
+          type: string
+          format: date-time
+        parts:
+          type: array
+          items:
+            type: object
+            required: [slot, charges]
+            properties:
+              slot:
+                type: integer
+              materialType:
+                type: string
+              charges:
+                type: array
+                description: One, unless the slot's filament was split over two spools
+                items:
+                  type: object
+                  required: [spoolId, usedWeightG, subtractedWeightG, flags]
+                  properties:
+                    spoolId:
+                      type: string
+                      nullable: true
+                      description: "`null` while it needs a spool"
+                    usedWeightG:
+                      type: number
+                    subtractedWeightG:
+                      type: number
+                      description: What came off the spool's weight
+                    lengthMm:
+                      type: number
+                    flags:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/PrintFlag'
+
+    WaitingPart:
+      type: object
+      required: [printId, slot, printerId, printerName, name, outcome, usedWeightG, endedAt]
+      properties:
+        printId:
+          type: string
+        slot:
+          type: integer
+        printerId:
+          type: string
+        printerName:
+          type: string
+        slotWord:
+          type: string
+          enum: [slot, tool]
+        name:
+          type: string
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        usedWeightG:
+          type: number
+          description: An estimate when the printer reported a length
+        materialType:
+          type: string
+          description: What the printer says was in the slot
+        endedAt:
+          type: string
+          format: date-time
+
+    AssignSpoolInput:
+      type: object
+      required: [spoolId]
+      properties:
+        spoolId:
+          type: string
+        fromSpoolId:
+          type: string
+          description: The spool it is on now. Leave it out for a slot that needs a spool.
+        keepWeightG:
+          type: number
+          minimum: 0
+          maximum: 25000
+          description: Grams that stay on the first spool, when it was changed halfway
+
     UsageEvent:
       type: object
       required: [id, spoolId, workspaceId, loggedBy, occurredAt]
@@ -1760,7 +2107,24 @@ components:
           type: number
         printerId:
           type: string
-          description: Not written yet
+        printerName:
+          type: string
+          description: As the printer was called then
+        slotWord:
+          type: string
+          enum: [slot, tool]
+          description: Absent for a printer with one slot
+        slot:
+          type: integer
+        printId:
+          type: string
+          description: The print it came from. Absent when the weight was set by hand.
+        outcome:
+          $ref: '#/components/schemas/PrintOutcome'
+        flags:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrintFlag'
         loggedBy:
           type: string
           description: The `User.id` who changed the weight

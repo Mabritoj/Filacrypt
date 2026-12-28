@@ -34,4 +34,7 @@ export const ROUTE_REQUIREMENTS: Record<string, RouteRequirement> = {
   'GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'read' },
   'PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'update' },
   'DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'update' },
+  'POST /workspaces/{workspaceId}/prints': { kind: 'filament', action: 'update' },
+  'GET /workspaces/{workspaceId}/prints/needs-spool': { kind: 'filament', action: 'read' },
+  'PUT /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool': { kind: 'filament', action: 'update' },
 };

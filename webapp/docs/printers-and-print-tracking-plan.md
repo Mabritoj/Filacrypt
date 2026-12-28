@@ -1,6 +1,6 @@
 # Printers and print tracking plan
 
-Status: draft for review · Jira: IRB-30 · Date: 2026-12-28 · Scope: `handlers/`, `layers/common/`, `website/`, and later a separate Prusa Connect Local plugin. Nothing here is built yet.
+Status: agreed, being built · Jira: IRB-30 · Date: 2026-12-28 · Scope: `handlers/`, `layers/common/`, `website/`, and later a separate Prusa Connect Local plugin. Built so far: phase 1, and the API of phase 2.
 
 ## 1. Summary
 

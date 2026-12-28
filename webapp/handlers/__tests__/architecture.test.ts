@@ -38,7 +38,7 @@ it('finds the handlers, orchestrators and packages it checks', () => {
   ]);
   expect(handlers.filter((handler) => handler.orchestrators.length === 0)).toEqual([]);
   expect(packages.filter(({ sources }) => sources.length === 0)).toEqual([]);
-  expect(SERVICES).toHaveLength(8);
+  expect(SERVICES).toHaveLength(9);
 });
 
 describe('web layer', () => {

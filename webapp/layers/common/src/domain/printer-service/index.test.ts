@@ -270,3 +270,46 @@ describe('input', () => {
     expect(() => service.toSlotNumber(value)).toThrow(expect.objectContaining({ statusCode: 400 }));
   });
 });
+
+describe('spoolsInSlot', () => {
+  const at = (minutes: number) => new Date(Date.UTC(2026, 11, 28, 12, minutes)).getTime();
+  /** Puts load records in slot 3 straight into the table: [spool, loaded at, unloaded at], in minutes past noon. */
+  const loaded = (...records: [string, number, number?][]) =>
+    table.seed(...records.map(([spoolId, from, to]) => ({
+      PK: WS, SK: `LOAD#p1#03#${iso(from)}`, type: 'PAST_LOAD', spoolId, loadedAt: iso(from), ...(to === undefined ? {} : { unloadedAt: iso(to) }),
+    })));
+  const iso = (minutes: number) => new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'UTC' }).format(at(minutes)).replace(' ', 'T') + '.000Z';
+  const during = (from: number, to: number, slot = 3) => service.spoolsInSlot('ws-1', 'p1', slot, iso(from), iso(to));
+
+  test('the spool that was there, not the one that is there now', async () => {
+    loaded(['black', 0, 30], ['orange', 40]);
+
+    expect(await during(10, 20)).toEqual(['black']);
+    expect(await during(45, 50)).toEqual(['orange']);
+  });
+
+  test('both spools when it was changed meanwhile, in order', async () => {
+    loaded(['black', 0, 30], ['orange', 31]);
+
+    expect(await during(10, 40)).toEqual(['black', 'orange']);
+  });
+
+  test('one spool that was taken out and put back is one spool', async () => {
+    loaded(['black', 0, 30], ['black', 31]);
+
+    expect(await during(10, 40)).toEqual(['black']);
+  });
+
+  test('in an empty slot, the first one loaded before the end', async () => {
+    loaded(['black', 0, 5], ['orange', 20]);
+
+    expect(await during(10, 40)).toEqual(['orange']);
+    expect(await during(10, 15)).toEqual([]);
+  });
+
+  test('nothing for another slot', async () => {
+    loaded(['black', 0]);
+
+    expect(await during(10, 40, 4)).toEqual([]);
+  });
+});

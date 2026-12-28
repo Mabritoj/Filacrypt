@@ -104,7 +104,7 @@ test('updateSpool returns null when the spool does not exist', async () => {
   });
   ddbMock.on(UpdateCommand).rejects(conditionalError);
 
-  const result = await service.updateSpool('ws-1', 'spool-missing', { brand: 'New Brand' });
+  const result = await service.updateSpool('ws-1', 'spool-missing', { updates: { brand: 'New Brand' } });
 
   expect(result).toBeNull();
 });
@@ -112,7 +112,7 @@ test('updateSpool returns null when the spool does not exist', async () => {
 test('updateSpool applies a partial update and returns the spool before and after', async () => {
   ddbMock.on(UpdateCommand).resolves({ Attributes: SAMPLE_SPOOL_ITEM });
 
-  const result = await service.updateSpool('ws-1', 'spool-1', { brand: 'New Brand' });
+  const result = await service.updateSpool('ws-1', 'spool-1', { updates: { brand: 'New Brand' } });
 
   expect(result?.spool).toMatchObject({ id: 'spool-1', brand: 'New Brand', remainingWeightG: 720 });
   expect(result?.previous.brand).toBe('Prusament');
@@ -129,7 +129,7 @@ test('updateSpool applies a partial update and returns the spool before and afte
 test('updateSpool clears the fields set to null', async () => {
   ddbMock.on(UpdateCommand).resolves({ Attributes: { ...SAMPLE_SPOOL_ITEM, vendor: 'Prusa', dryingTempC: 55 } });
 
-  const result = await service.updateSpool('ws-1', 'spool-1', { vendor: null, dryingTempC: null, brand: 'New Brand' });
+  const result = await service.updateSpool('ws-1', 'spool-1', { updates: { vendor: null, dryingTempC: null, brand: 'New Brand' } });
 
   expect(result?.spool).not.toHaveProperty('vendor');
   expect(result?.spool).not.toHaveProperty('dryingTempC');
@@ -144,7 +144,7 @@ test('updateSpool clears the fields set to null', async () => {
 test('updateSpool with nothing to change reads the spool instead of writing', async () => {
   ddbMock.on(GetCommand).resolves({ Item: SAMPLE_SPOOL_ITEM });
 
-  const result = await service.updateSpool('ws-1', 'spool-1', {});
+  const result = await service.updateSpool('ws-1', 'spool-1', { updates: {} });
 
   expect(result?.spool).toEqual(result?.previous);
   expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
@@ -162,7 +162,7 @@ test('updateSpool always bumps updatedAt server-side, even though the caller did
     Attributes: { ...SAMPLE_SPOOL_ITEM, brand: 'New Brand', updatedAt: '2026-06-01T00:00:00.000Z' },
   });
 
-  await service.updateSpool('ws-1', 'spool-1', { brand: 'New Brand' });
+  await service.updateSpool('ws-1', 'spool-1', { updates: { brand: 'New Brand' } });
 
   const call = ddbMock.commandCalls(UpdateCommand)[0];
   const names = call.args[0].input.ExpressionAttributeNames as Record<string, string>;
@@ -274,11 +274,75 @@ describe('field values', () => {
 // "Not found" is read off a failed condition. A database that is throttled or
 // down must not be mistaken for it.
 test.each([
-  ['updateSpool', () => service.updateSpool('ws-1', 'spool-1', { brand: 'X' })],
+  ['updateSpool', () => service.updateSpool('ws-1', 'spool-1', { updates: { brand: 'X' } })],
   ['deleteSpool', () => service.deleteSpool('ws-1', 'spool-1')],
 ])('%s passes on a database failure as it is', async (_name, call) => {
   ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
   ddbMock.on(DeleteCommand).rejects(new Error('throttled'));
 
   await expect(call()).rejects.toThrow('throttled');
+});
+
+describe('a weight set by hand', () => {
+  const written = () => ddbMock.commandCalls(UpdateCommand)[0].args[0].input;
+  const refusal = (item?: object) => Object.assign(new Error('refused'), { name: 'ConditionalCheckFailedException', ...(item ? { Item: item } : {}) });
+
+  test('is dated, so a print from before it is not taken off again', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: SAMPLE_SPOOL_ITEM });
+
+    const updated = await service.updateSpool('ws-1', 'spool-1', { updates: { remainingWeightG: 400 } });
+
+    expect(updated?.spool.weighedAt).toBe(updated?.spool.updatedAt);
+    expect(Object.values(written().ExpressionAttributeNames!)).toContain('weighedAt');
+  });
+
+  test('other changes leave its date alone', async () => {
+    ddbMock.on(UpdateCommand).resolves({ Attributes: SAMPLE_SPOOL_ITEM });
+
+    await service.updateSpool('ws-1', 'spool-1', { updates: { brand: 'X' } });
+
+    expect(Object.values(written().ExpressionAttributeNames!)).not.toContain('weighedAt');
+  });
+
+  test('can be conditional on the weight the person saw', async () => {
+    const change = service.toSpoolChange({ remainingWeightG: 400, expectedRemainingWeightG: 720 });
+    expect(change).toEqual({ updates: { remainingWeightG: 400 }, expectedRemainingWeightG: 720 });
+    ddbMock.on(UpdateCommand).rejects(refusal(SAMPLE_SPOOL_ITEM));
+
+    await expect(service.updateSpool('ws-1', 'spool-1', change)).rejects.toMatchObject({ statusCode: 409, code: 'WEIGHT_CHANGED' });
+
+    expect(written()).toMatchObject({ ConditionExpression: 'remainingWeightG = :expected' });
+    expect(written().ExpressionAttributeValues).toMatchObject({ ':expected': 720 });
+  });
+
+  test('on a spool that is gone is still not found', async () => {
+    ddbMock.on(UpdateCommand).rejects(refusal());
+
+    expect(await service.updateSpool('ws-1', 'spool-1', { updates: { remainingWeightG: 1 }, expectedRemainingWeightG: 2 })).toBeNull();
+  });
+
+  test.each(['720', null])('the weight the person saw has to be a number, not %j', (expectedRemainingWeightG) => {
+    expect(() => service.toSpoolChange({ remainingWeightG: 1, expectedRemainingWeightG })).toThrow('expectedRemainingWeightG must be a number');
+  });
+
+  test('a new spool that is not full was weighed when it was added', async () => {
+    ddbMock.on(PutCommand).resolves({});
+    const body = { brand: 'B', materialType: 'PLA', materialName: 'N', tags: [], netWeightG: 1000, filamentDiameterMm: 1.75, status: 'stored' };
+    const create = (remainingWeightG: number) => service.createSpool('ws-1', 'user-1', service.toSpoolInput({ ...body, remainingWeightG }));
+
+    expect((await create(600)).weighedAt).toEqual(expect.any(String));
+    expect(await create(1000)).not.toHaveProperty('weighedAt');
+  });
+});
+
+test('findByTags finds the one spool with a tag, whatever the case, and none when two have it', async () => {
+  const tagged = (id: string, instanceUuid?: string) => ({ ...SAMPLE_SPOOL_ITEM, id, instanceUuid });
+  ddbMock.on(QueryCommand).resolves({ Items: [tagged('a', 'AA-1'), tagged('b', 'bb-2'), tagged('c', 'bb-2'), tagged('d')] });
+
+  const found = await service.findByTags('ws-1', ['aa-1', 'bb-2', 'cc-3']);
+
+  expect([...found].map(([uuid, { id }]) => [uuid, id])).toEqual([['aa-1', 'a']]);
+  ddbMock.reset();
+  expect(await service.findByTags('ws-1', [])).toEqual(new Map());
+  expect(ddbMock.calls()).toHaveLength(0);
 });

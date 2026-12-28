@@ -449,6 +449,30 @@ Resources:
             Method: delete
             Auth:
               Authorizer: PermissionAuthorizer
+        PrintsPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/prints
+            Method: post
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrintsNeedsSpoolGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/prints/needs-spool
+            Method: get
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrintSpoolPut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/prints/{printId}/slots/{slot}/spool
+            Method: put
+            Auth:
+              Authorizer: PermissionAuthorizer
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -465,10 +489,12 @@ Resources:
           - logger
           - event-utils
           - http-response
+          - domain-errors
           - workspace-service
           - spool-service
           - member-service
           - printer-service
+          - print-service
           - usage-service
 
   PermissionAuthorizerFunction:

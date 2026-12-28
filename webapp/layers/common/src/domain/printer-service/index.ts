@@ -313,6 +313,31 @@ export class PrinterService {
   }
 
   /**
+   * The spools that were in a slot between two moments, in the order they were
+   * there. When the slot was empty at `from`, that is whatever was loaded
+   * later: someone may only have said so once the print was running.
+   */
+  async spoolsInSlot(workspaceId: string, printerId: string, slot: number, from: string, to: string): Promise<string[]> {
+    const prefix = loadPrefix(printerId, slot);
+    const [[atStart], later] = await Promise.all([
+      this.table.queryFirst({
+        KeyConditionExpression: 'PK = :pk AND SK BETWEEN :first AND :from',
+        ExpressionAttributeValues: { ':pk': partition(workspaceId), ':first': prefix, ':from': prefix + from },
+        ScanIndexForward: false,
+        Limit: 1,
+        ConsistentRead: true,
+      }),
+      this.table.query({
+        KeyConditionExpression: 'PK = :pk AND SK BETWEEN :from AND :to',
+        ExpressionAttributeValues: { ':pk': partition(workspaceId), ':from': prefix + from, ':to': prefix + to },
+        ConsistentRead: true,
+      }),
+    ]);
+    const wasThere = (load: Record<string, unknown> | undefined) => load !== undefined && (load.unloadedAt === undefined || (load.unloadedAt as string) > from);
+    return [...new Set([atStart, ...later].filter(wasThere).map((load) => load!.spoolId as string))];
+  }
+
+  /**
    * Puts a spool in a slot. It leaves the slot it was in, if any, and the spool
    * that was in this slot is unloaded. With `expectedSpoolId` (null for empty),
    * a slot that holds something else by now is a 409 instead.

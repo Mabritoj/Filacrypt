@@ -17,9 +17,19 @@ export interface UsageEvent {
    * absent on the first event, when the spool was added.
    */
   usedWeightG?: number;
+  /** The print it came from. Absent when the weight was set by hand. */
+  printId?: string;
   printJobName?: string;
+  outcome?: 'finished' | 'failed' | 'cancelled' | 'unknown';
   durationMin?: number;
   printerId?: string;
+  /** The printer as it was called then. */
+  printerName?: string;
+  /** What it calls its slots; absent when it has only one. */
+  slotWord?: 'slot' | 'tool';
+  slot?: number;
+  /** What to know or check about it; see print-service. */
+  flags?: ('already_weighed' | 'weighed_during_print' | 'spool_changed' | 'other_material' | 'ran_out' | 'restarted')[];
   loggedBy: string;
   occurredAt: string;
 }
@@ -37,6 +47,36 @@ export interface WeightRecord {
 /** Keeps float noise (868.3 - 700.1) out of a stored difference. */
 const roundGrams = (grams: number) => Math.round(grams * 100) / 100;
 
+/**
+ * Works out again what was left after each event, and what each weigh-in
+ * found missing. What was stored is right only until a print turns up late,
+ * or is moved to another spool: then every event after it has changed too.
+ */
+function replay(events: UsageEvent[]): UsageEvent[] {
+  // A print can be from before its spool was added here. It comes after that
+  // day, or there'd be nothing to take it from, unless the spool was weighed then.
+  const added = events.findIndex(({ printId, usedWeightG }) => printId === undefined && usedWeightG === undefined);
+  const early = events.slice(0, Math.max(added, 0));
+  const isCounted = ({ flags }: UsageEvent) => !flags?.includes('already_weighed');
+  const ordered =
+    added > 0
+      ? [...early.filter((event) => !isCounted(event)), events[added], ...early.filter(isCounted), ...events.slice(added + 1)]
+      : events;
+
+  let left: number | undefined;
+  return ordered.map((event) => {
+    if (event.printId !== undefined) {
+      if (left === undefined) return event;
+      left = Math.max(0, roundGrams(left - (event.usedWeightG ?? 0)));
+      return { ...event, remainingWeightG: left };
+    }
+    const before = left;
+    left = event.remainingWeightG;
+    if (before === undefined || left === undefined || event.usedWeightG === undefined) return event;
+    return { ...event, usedWeightG: roundGrams(before - left) };
+  });
+}
+
 export class UsageService {
   private readonly table: Table;
 
@@ -46,14 +86,14 @@ export class UsageService {
 
   /**
    * Usage events are keyed by spool, not nested under a workspace -- callers
-   * must confirm the spool belongs to the caller's workspace first.
+   * must confirm the spool belongs to the caller's workspace first. Oldest first.
    */
   async listUsageEvents(spoolId: string): Promise<UsageEvent[]> {
     const items = await this.table.query({
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
       ExpressionAttributeValues: { ':pk': `SPOOL#${spoolId}`, ':skPrefix': 'EVENT#' },
     });
-    return items.map((item) => omitDynamoKeys<UsageEvent>(item));
+    return replay(items.map((item) => omitDynamoKeys<UsageEvent>(item)));
   }
 
   /** Adds the spool's new weight to its history. The caller has already saved it to the spool. */

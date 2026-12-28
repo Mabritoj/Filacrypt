@@ -24,6 +24,9 @@ import { handleDeletePrinter } from './orchestrators/handleDeletePrinter.js';
 import { handleGetSlot } from './orchestrators/handleGetSlot.js';
 import { handleLoadSlot } from './orchestrators/handleLoadSlot.js';
 import { handleUnloadSlot } from './orchestrators/handleUnloadSlot.js';
+import { handleRecordPrint } from './orchestrators/handleRecordPrint.js';
+import { handleListWaitingPrints } from './orchestrators/handleListWaitingPrints.js';
+import { handleAssignSpool } from './orchestrators/handleAssignSpool.js';
 
 // API Gateway only forwards the routes declared in template.yaml, and
 // PermissionAuthorizer has already authorized the caller for this workspace
@@ -40,6 +43,9 @@ const ROUTE = {
   printers: /^\/workspaces\/[^/]+\/printers$/,
   printer: /^\/workspaces\/[^/]+\/printers\/[^/]+$/,
   slot: /^\/workspaces\/[^/]+\/printers\/[^/]+\/slots\/[^/]+$/,
+  prints: /^\/workspaces\/[^/]+\/prints$/,
+  waitingPrints: /^\/workspaces\/[^/]+\/prints\/needs-spool$/,
+  printSpool: /^\/workspaces\/[^/]+\/prints\/[^/]+\/slots\/[^/]+\/spool$/,
 };
 
 const KNOWN_PATHS = Object.values(ROUTE);
@@ -177,6 +183,21 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
         failure = 'Failed to unload spool';
         return await handleUnloadSlot(correlationId, workspaceId(), printerId(), slot(), event.queryStringParameters?.expectedSpoolId);
       }
+    }
+
+    if (ROUTE.prints.test(path) && method === 'POST') {
+      failure = 'Failed to record print';
+      return await handleRecordPrint(correlationId, caller, workspaceId(), event.body);
+    }
+
+    if (ROUTE.waitingPrints.test(path) && method === 'GET') {
+      failure = 'Failed to list prints that need a spool';
+      return await handleListWaitingPrints(correlationId, workspaceId());
+    }
+
+    if (ROUTE.printSpool.test(path) && method === 'PUT') {
+      failure = 'Failed to move print to a spool';
+      return await handleAssignSpool(correlationId, workspaceId(), getPathParam(event, 'printId'), slot(), event.body);
     }
 
     // A known resource with an unsupported method is a 405; anything else a 404.

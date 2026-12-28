@@ -85,5 +85,15 @@ export const text = (max: number) => z.string().trim().min(1).max(max);
 /** An ID from a request. IDs become part of table keys, so `#`, spaces and the like are refused. */
 export const identifier = () => z.string().min(1).max(100).regex(/^[\w.:-]+$/);
 
-/** A moment, in ISO 8601 with a time zone, normalized to UTC with milliseconds so moments sort as text. */
-export const moment = () => z.iso.datetime({ offset: true }).transform((value) => new Date(value).toISOString());
+const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
+const isPlausible = (value: string) => value >= '2000' && Date.parse(value) <= Date.now() + YEAR_MS;
+
+/**
+ * A moment from 2000 to a year from now, in ISO 8601 with a time zone. It is
+ * normalized to UTC with milliseconds, so moments sort as text.
+ */
+export const moment = () =>
+  z.iso
+    .datetime({ offset: true, abort: true })
+    .refine(isPlausible, { error: 'must be between the year 2000 and a year from now' })
+    .transform((value) => new Date(value).toISOString());

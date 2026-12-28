@@ -43,7 +43,9 @@ All DynamoDB data is in one table (`TABLE_NAME`). The services below each own pa
 | Printer | `WORKSPACE#{workspaceId}` | `PRINTER#{printerId}` | printer-service |
 | What is in a slot now | `WORKSPACE#{workspaceId}` | `SLOT#{printerId}#{slot}` | printer-service |
 | What was in a slot, and when | `WORKSPACE#{workspaceId}` | `LOAD#{printerId}#{slot}#{loadedAt}` | printer-service |
-| Usage event | `SPOOL#{spoolId}` | `EVENT#...` | usage-service |
+| Print | `WORKSPACE#{workspaceId}` | `PRINT#{printId}` | print-service |
+| Part of a print that needs a spool | `WORKSPACE#{workspaceId}` | `NEEDSPOOL#{printId}#{slot}` | print-service |
+| Usage event | `SPOOL#{spoolId}` | `EVENT#{occurredAt}#{id}` | usage-service; print-service writes the ones for prints |
 | User profile | `USER#{userId}` | `PROFILE` | user-service |
 | Username reservation | `USERNAME#{lowercased username}` | `RESERVATION` | user-service |
 
@@ -81,7 +83,9 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `listSpools`, `getSpool`: scoped to a workspace, so a spool from another workspace reads as not found.
   - `toSpoolInput(body)`: validates a create body and keeps **only known spool fields**. Table keys and server-owned fields can never be set by the client.
   - `createSpool`
-  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before.
+  - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before. A new weight also sets `weighedAt`, so a print from before it isn't subtracted.
+  - `toSpoolChange(body)`: a PATCH body, with the weight the caller expects the spool to have. If a print changed it meanwhile, `updateSpool` is a 409 `WEIGHT_CHANGED`.
+  - `findByTags`: the one spool with each OpenPrintTag instance UUID.
   - `deleteSpool`: refuses a spool that is in a printer, so no slot is left holding a spool that is gone. The orchestrator unloads it first.
   - `searchSpools(workspaceId, filters, lowStockThresholdG?)`:
     - material type, status and tag are filtered in DynamoDB;
@@ -105,7 +109,23 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `getSlot`: what is in a slot, and the last 10 spools before it.
   - `loadSpool`, `unloadSlot`: take the spool the caller expects to find there, so an outdated page can't undo someone else's change.
   - `unloadSpool(spoolId)`: from whichever slot it is in.
-- **Used by:** workspace (printer routes; DELETE spool).
+  - `spoolsInSlot(printerId, slot, from, to)`: the spools that were there between two moments, from the load records.
+- **Used by:** workspace (printer routes; DELETE spool; POST print).
+
+### print-service
+
+**What prints used, and of which spool.**
+
+- **Owns:** `PRINT#` and `NEEDSPOOL#` items, and the rows prints add to a spool's history.
+- **A print is one transaction:** the print itself, the new weight of every spool it used, a row in each one's history, and the slots that need a spool. It only goes through if no print with that ID exists and every weight is still what was read; if a weight moved, it reads again and starts over. So a print never counts twice, and a weight someone just set is never overwritten. That is why this service writes to `SPOOL#` and `EVENT#` items, which are otherwise spool-service's and usage-service's.
+- **Weighing wins.** A print that ended before the spool's `weighedAt` gets a row but isn't subtracted: the scale already saw it.
+- **Lengths** are weighed with the spool's diameter and density, or the usual density of its material (`filament.ts`).
+- **Main methods:**
+  - `toPrintInput`, `toAssignmentInput`: check input. A 400 lists every wrong field.
+  - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy)`: returns the print and whether it is new. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
+  - `assignSpool`: chooses a spool for a slot that needs one, or moves all or part of a slot to another spool. 409 `PRINT_CHANGED` when someone else was first.
+  - `getPrint`, `listWaiting`
+- **Used by:** workspace (print routes).
 
 ### member-service
 
@@ -131,12 +151,12 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 ### usage-service
 
-**Weight history per spool.**
+**Usage history per spool: prints, and weights set by hand.**
 
-- **Owns:** `SPOOL#{spoolId}` / `EVENT#...` items.
+- **Owns:** `SPOOL#{spoolId}` / `EVENT#...` items. print-service adds the rows for prints, in the transaction that saves the print.
 - **Main methods:**
   - `recordWeight({ workspaceId, spoolId, remainingWeightG, previousWeightG?, loggedBy })`: adds one event, after the caller has saved the weight to the spool.
-  - `listUsageEvents(spoolId)`: oldest first.
+  - `listUsageEvents(spoolId)`: oldest first. What was left after each event is worked out on every read, so a print that arrives late or moves to another spool corrects the ones after it.
   - `deleteForSpool(spoolId)`
 
   Callers must confirm the spool belongs to the workspace first (see the key layout above).
@@ -219,7 +239,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
-| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. So far printer-service uses it; the older services still check by hand (IRB-23). |
+| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. So far printer-service and print-service use it; the older services still check by hand (IRB-23). |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
@@ -279,7 +299,7 @@ fields @timestamp, @log, service, level, message, reason, status
 
 | Handler | Entry point | Orchestrators | Services | Data tier (through services) |
 |---|---|---|---|---|
-| **workspace** | 20 API routes behind the permission authorizer | 20 | workspace, spool, printer, member, usage | data-layer |
+| **workspace** | 23 API routes behind the permission authorizer | 23 | workspace, spool, printer, print, member, usage | data-layer |
 | **identity** | `/me`, `/me/deletion-impact`, `/user/setup` (Cognito JWT authorizer) | 5 | account (facade), user | data-layer, user-directory |
 | **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
 | **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 1 (`handleAuthorize`) | member | data-layer |
