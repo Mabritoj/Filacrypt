@@ -6,6 +6,7 @@ React 19 + TypeScript 5.x single-page application (`webapp/website/`) backed by 
 
 - `webapp/` — the whole application: backend (`handlers/`, `layers/`, `infrastructure/`, `template.yaml`, `openapi.yaml`), `website/`, and `docs/`. Every path below is relative to `webapp/` unless it says otherwise.
 - `codepipeline/` — AWS CodePipeline stack (plain CloudFormation, deployed with `sam deploy`).
+- `wiki/` — how Filacrypt works, in plain words; the pages of the GitHub wiki (see **Wiki** below).
 - Root keeps only repo-level files: `README.md`, `LICENSE`, `CLAUDE.md`, `.gitignore`, `.gitattributes`.
 
 ## Commands
@@ -166,7 +167,17 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 - `infrastructure/` — CloudFormation nested stacks for non-SAM-native resources (DynamoDB, Cognito, CloudFront, API custom domain, SES), wired into `template.yaml`
 - `template.yaml` — root stack: SAM-native resources only (functions, layers, nested-stack references)
 
-Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls are mocked with `aws-sdk-client-mock`, never hit against real AWS resources in unit tests. Three files in `handlers/__tests__/` check what no single handler can: `infrastructure.test.ts` (`template.yaml` and the pipeline provide what the code needs), `website-contract.test.ts` (types, word lists and events written down on both sides still match) and `api-docs.test.ts` (`openapi.yaml` and `docs/api.md` have every route, error code and spool field; a new one goes in both in the same commit).
+Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls are mocked with `aws-sdk-client-mock`, never hit against real AWS resources in unit tests. Four files in `handlers/__tests__/` check what no single handler can: `wiki.test.ts` (see **Wiki**), `infrastructure.test.ts` (`template.yaml` and the pipeline provide what the code needs), `website-contract.test.ts` (types, word lists and events written down on both sides still match) and `api-docs.test.ts` (`openapi.yaml` and `docs/api.md` have every route, error code and spool field; a new one goes in both in the same commit).
+
+## Wiki (`wiki/`)
+
+The GitHub wiki is a copy of `wiki/`: `.github/workflows/wiki.yml` publishes it when `main` changes, and overwrites edits made in the wiki itself. A change to how something works updates its page in the same commit.
+
+- One question per page, with the answer first; then a table or a small Mermaid diagram (about 10 boxes), one real example, and "Where in the code". Plain words, no em dashes, only how it works today: no plans, history or Jira keys.
+- A fact lives on one page and the others link to it. Link pages as `[Live updates](Live-updates.md)` (publishing drops the `.md`) and code by its full `blob/main` address. A new page also goes in `_Sidebar.md` and `Home.md`.
+- The repo is public, so never write account IDs, ARNs with one, or addresses of real resources.
+- `handlers/__tests__/wiki.test.ts` fails when a row type, live message or notification kind isn't on its page, a link leads nowhere, or a page isn't in the sidebar.
+- Look at a new or changed diagram before committing it: one with a mistake shows up as an error box.
 
 ## CodePipeline (`codepipeline/`)
 

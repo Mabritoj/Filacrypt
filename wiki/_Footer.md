@@ -1,0 +1,1 @@
+These pages are copied from the [`wiki/` folder](https://github.com/Mabritoj/Filacrypt/tree/main/wiki) of the repository. Change them there: an edit made here is overwritten the next time they are published.
