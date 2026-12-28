@@ -270,12 +270,17 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
     expect(jsonBody(result).spool).not.toHaveProperty('vendor');
   });
 
-  test('forwards loadedInPrinterId and certifications', async () => {
+  test('forwards certifications', async () => {
     ddbMock.on(UpdateCommand).resolves({ Attributes: SPOOL_ITEM });
 
-    await update({ loadedInPrinterId: 'printer-1', certifications: ['UL'] });
+    await update({ certifications: ['UL'] });
 
-    expect(writtenKeys()).toEqual(expect.arrayContaining(['loadedInPrinterId', 'certifications']));
+    expect(writtenKeys()).toContain('certifications');
+  });
+
+  test.each(['loadedInPrinterId', 'loadedInSlot'])('refuses %s, which only loading and unloading may set', async (field) => {
+    expect((await update({ [field]: field === 'loadedInSlot' ? 2 : 'printer-1' })).statusCode).toBe(400);
+    expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
   test('returns 404 when the spool does not exist', async () => {

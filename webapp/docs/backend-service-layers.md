@@ -40,9 +40,14 @@ All DynamoDB data is in one table (`TABLE_NAME`). The services below each own pa
 | Workspace settings | `WORKSPACE#{workspaceId}` | `METADATA` | workspace-service |
 | Membership | `WORKSPACE#{workspaceId}` | `MEMBER#{userId}` | member-service |
 | Spool | `WORKSPACE#{workspaceId}` | `SPOOL#{spoolId}` | spool-service |
+| Printer | `WORKSPACE#{workspaceId}` | `PRINTER#{printerId}` | printer-service |
+| What is in a slot now | `WORKSPACE#{workspaceId}` | `SLOT#{printerId}#{slot}` | printer-service |
+| What was in a slot, and when | `WORKSPACE#{workspaceId}` | `LOAD#{printerId}#{slot}#{loadedAt}` | printer-service |
 | Usage event | `SPOOL#{spoolId}` | `EVENT#...` | usage-service |
 | User profile | `USER#{userId}` | `PROFILE` | user-service |
 | Username reservation | `USERNAME#{lowercased username}` | `RESERVATION` | user-service |
+
+Slots are numbered from 1 and zero-padded in keys (`01` to `16`), so they sort in order.
 
 Indexes:
 - **GSI1** maps a user to their workspaces (`GSI1PK = USER#{userId}`, `GSI1SK = WORKSPACE#{workspaceId}`). It is written on every membership.
@@ -77,13 +82,30 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `toSpoolInput(body)`: validates a create body and keeps **only known spool fields**. Table keys and server-owned fields can never be set by the client.
   - `createSpool`
   - `toSpoolUpdate(body)` and `updateSpool`: unknown fields are a 400, `null` clears an optional field, and `updatedAt` is always bumped on a real write. Returns the spool as it is now and as it was just before.
-  - `deleteSpool`
+  - `deleteSpool`: refuses a spool that is in a printer, so no slot is left holding a spool that is gone. The orchestrator unloads it first.
   - `searchSpools(workspaceId, filters, lowStockThresholdG?)`:
     - material type, status and tag are filtered in DynamoDB;
     - colour, brand, name, location and diameter are filtered in code;
     - low stock means strictly below the threshold.
   - `summarizeSpools(workspaceId, lowStockThresholdG)`: spool count, grams remaining, brand count, low-stock count, and a count per material.
 - **Used by:** workspace (spool routes), chat (the `search_spools`, `get_spool_details` and `get_workspace_summary` tools).
+
+### printer-service
+
+**Printers, and which spool is in which slot.**
+
+- **Owns:** `PRINTER#`, `SLOT#` and `LOAD#` items, and a spool's `loadedInPrinterId` and `loadedInSlot`.
+- **Loading is one transaction.** What is in a slot is written down in the slot, on the spool (with its status) and in a dated load record. Loading may also move the spool out of another slot and unload the spool that was there. Every write is conditional on what was read, so two people changing one slot can't leave a spool in two places: the second gets a 409 `SLOT_CHANGED`. That is why this service writes to `SPOOL#` items, which are otherwise spool-service's.
+- **Load records** say what was in a slot at any time in the past. They answer "used in this slot before", and which spool a print that is reported late was using.
+- **Main methods:**
+  - `toPrinterInput`, `toPrinterUpdate`, `toLoadInput`, `toSlotNumber`: check input. A 400 lists every wrong field.
+  - `listPrinters` (with their loaded slots), `getPrinter`, `createPrinter`
+  - `updatePrinter`: 409 `SLOTS_IN_USE` if a slot that would go has a spool.
+  - `deletePrinter`: unloads its spools in the same transaction, then deletes its load records.
+  - `getSlot`: what is in a slot, and the last 10 spools before it.
+  - `loadSpool`, `unloadSlot`: take the spool the caller expects to find there, so an outdated page can't undo someone else's change.
+  - `unloadSpool(spoolId)`: from whichever slot it is in.
+- **Used by:** workspace (printer routes; DELETE spool).
 
 ### member-service
 
@@ -168,7 +190,8 @@ This is the one service allowed to use other services. member-service, workspace
 
 - `get`, `put`, `update` (returns the `Attributes` the update produced), `delete`.
 - `query`: follows `LastEvaluatedKey` to the end, so results are never silently cut off at 1 MB.
-- `transactWrite(operations)`: an all-or-nothing write of up to 100 operations.
+- `queryFirst` with a `Limit`: at most the first so many items, for reading the newest few of many.
+- `transactWrite(operations)`: an all-or-nothing write of up to 100 operations. Cancelled only because another write was under way on one of its items, it is tried again.
 - `batchGet(keys, options)`:
   - reads 100 keys per call, each key once (DynamoDB rejects duplicates);
   - retries unprocessed keys with backoff;
@@ -177,6 +200,7 @@ This is the one service allowed to use other services. member-service, workspace
 - Helpers:
   - `isConditionalCheckFailed(err)`
   - `transactionCancellationCodes(err)`: which operation of a cancelled transaction failed.
+  - `isTransactionOutdated(err)`: a transaction was cancelled because what it was based on has changed.
 
 ### user-directory
 
@@ -195,6 +219,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
+| **input-validation** | Checks what a request sent. A service describes its input once, as a Zod schema, and `parseInput(schema, body)` returns the checked value or throws a 400 that lists every wrong field, in our own words. The only importer of Zod. So far printer-service uses it; the older services still check by hand (IRB-23). |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
@@ -254,7 +279,7 @@ fields @timestamp, @log, service, level, message, reason, status
 
 | Handler | Entry point | Orchestrators | Services | Data tier (through services) |
 |---|---|---|---|---|
-| **workspace** | 13 API routes behind the permission authorizer | 13 | workspace, spool, member, usage | data-layer |
+| **workspace** | 20 API routes behind the permission authorizer | 20 | workspace, spool, printer, member, usage | data-layer |
 | **identity** | `/me`, `/me/deletion-impact`, `/user/setup` (Cognito JWT authorizer) | 5 | account (facade), user | data-layer, user-directory |
 | **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
 | **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 1 (`handleAuthorize`) | member | data-layer |

@@ -172,7 +172,7 @@ interface Load { printerId: string; slot: number; spoolId: string; loadedAt: str
 
 Loading spool X into slot B may touch slot A where X was, and spool Y that was in B. All of it is one `transactWrite`: both slots, both spools, the two `LOAD` records that end and the one that starts. Each write is conditional on what was read, so two people loading at once can't leave a spool in two slots or two spools in one. The loser gets a 409 and sees the new contents.
 
-Loading sets the spool's status to `in_use`, unloading to `stored`, or to `empty` at 0 g. Unloading never asks where the spool is going: `storageLocation` is kept, and the app assumes the spool goes back there. Deleting a spool frees its slot in the same transaction.
+Loading sets the spool's status to `in_use`, unloading to `stored`, or to `empty` at 0 g. Unloading never asks where the spool is going: `storageLocation` is kept, and the app assumes the spool goes back there. Deleting a spool unloads it first, and is refused if it was loaded again in between.
 
 ## 6. Recording a print
 
@@ -237,6 +237,7 @@ Loading sets the spool's status to `in_use`, unloading to `stored`, or to `empty
 | `GET /workspaces/{workspaceId}/printers` (with slots) | Can view filament · connection |
 | `POST /workspaces/{workspaceId}/printers` | Owner or admin |
 | `PATCH`, `DELETE /workspaces/{workspaceId}/printers/{printerId}` | Owner or admin |
+| `GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}` (with the spools used there before) | Can view filament |
 | `PUT`, `DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}` | Can update filament · connection |
 | `POST /workspaces/{workspaceId}/prints` | Can update filament · connection |
 | `GET /workspaces/{workspaceId}/prints/needs-spool` | Can view filament |

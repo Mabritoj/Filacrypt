@@ -27,4 +27,11 @@ export const ROUTE_REQUIREMENTS: Record<string, RouteRequirement> = {
   'PATCH /workspaces/{workspaceId}/members/{userId}/role': { kind: 'ownerOnly' },
   'PATCH /workspaces/{workspaceId}/members/{userId}/permissions': { kind: 'ownerOrAdmin' },
   'DELETE /workspaces/{workspaceId}/members/{userId}': { kind: 'removeMember' },
+  'GET /workspaces/{workspaceId}/printers': { kind: 'filament', action: 'read' },
+  'POST /workspaces/{workspaceId}/printers': { kind: 'ownerOrAdmin' },
+  'PATCH /workspaces/{workspaceId}/printers/{printerId}': { kind: 'ownerOrAdmin' },
+  'DELETE /workspaces/{workspaceId}/printers/{printerId}': { kind: 'ownerOrAdmin' },
+  'GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'read' },
+  'PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'update' },
+  'DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}': { kind: 'filament', action: 'update' },
 };

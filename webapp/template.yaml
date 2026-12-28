@@ -393,6 +393,62 @@ Resources:
             Method: delete
             Auth:
               Authorizer: PermissionAuthorizer
+        PrintersGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/printers
+            Method: get
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrintersPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/printers
+            Method: post
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrinterPatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/printers/{printerId}
+            Method: patch
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrinterDelete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/printers/{printerId}
+            Method: delete
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrinterSlotGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}
+            Method: get
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrinterSlotPut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}
+            Method: put
+            Auth:
+              Authorizer: PermissionAuthorizer
+        PrinterSlotDelete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}
+            Method: delete
+            Auth:
+              Authorizer: PermissionAuthorizer
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -412,6 +468,7 @@ Resources:
           - workspace-service
           - spool-service
           - member-service
+          - printer-service
           - usage-service
 
   PermissionAuthorizerFunction:

@@ -17,6 +17,13 @@ import { handleInviteMember } from './orchestrators/handleInviteMember.js';
 import { handleUpdateMemberRole } from './orchestrators/handleUpdateMemberRole.js';
 import { handleUpdateMemberPermissions } from './orchestrators/handleUpdateMemberPermissions.js';
 import { handleRemoveMember } from './orchestrators/handleRemoveMember.js';
+import { handleListPrinters } from './orchestrators/handleListPrinters.js';
+import { handleCreatePrinter } from './orchestrators/handleCreatePrinter.js';
+import { handleUpdatePrinter } from './orchestrators/handleUpdatePrinter.js';
+import { handleDeletePrinter } from './orchestrators/handleDeletePrinter.js';
+import { handleGetSlot } from './orchestrators/handleGetSlot.js';
+import { handleLoadSlot } from './orchestrators/handleLoadSlot.js';
+import { handleUnloadSlot } from './orchestrators/handleUnloadSlot.js';
 
 // API Gateway only forwards the routes declared in template.yaml, and
 // PermissionAuthorizer has already authorized the caller for this workspace
@@ -30,6 +37,9 @@ const ROUTE = {
   memberRole: /^\/workspaces\/[^/]+\/members\/[^/]+\/role$/,
   memberPermissions: /^\/workspaces\/[^/]+\/members\/[^/]+\/permissions$/,
   member: /^\/workspaces\/[^/]+\/members\/[^/]+$/,
+  printers: /^\/workspaces\/[^/]+\/printers$/,
+  printer: /^\/workspaces\/[^/]+\/printers\/[^/]+$/,
+  slot: /^\/workspaces\/[^/]+\/printers\/[^/]+\/slots\/[^/]+$/,
 };
 
 const KNOWN_PATHS = Object.values(ROUTE);
@@ -55,6 +65,8 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
   const workspaceId = () => getPathParam(event, 'workspaceId');
   const spoolId = () => getPathParam(event, 'spoolId');
   const userId = () => getPathParam(event, 'userId');
+  const printerId = () => getPathParam(event, 'printerId');
+  const slot = () => getPathParam(event, 'slot');
 
   // The client-facing message when a route fails unexpectedly. Each route
   // keeps the message it has always had, since the frontend shows it.
@@ -128,6 +140,43 @@ async function route(event: WorkspaceEvent, correlationId: string): Promise<Resp
     if (ROUTE.member.test(path) && method === 'DELETE') {
       failure = 'Failed to remove member';
       return await handleRemoveMember(correlationId, workspaceId(), userId());
+    }
+
+    if (ROUTE.printers.test(path)) {
+      if (method === 'GET') {
+        failure = 'Failed to list printers';
+        return await handleListPrinters(correlationId, workspaceId());
+      }
+      if (method === 'POST') {
+        failure = 'Failed to add printer';
+        return await handleCreatePrinter(correlationId, workspaceId(), event.body);
+      }
+    }
+
+    if (ROUTE.printer.test(path)) {
+      if (method === 'PATCH') {
+        failure = 'Failed to update printer';
+        return await handleUpdatePrinter(correlationId, workspaceId(), printerId(), event.body);
+      }
+      if (method === 'DELETE') {
+        failure = 'Failed to remove printer';
+        return await handleDeletePrinter(correlationId, workspaceId(), printerId());
+      }
+    }
+
+    if (ROUTE.slot.test(path)) {
+      if (method === 'GET') {
+        failure = 'Failed to load slot';
+        return await handleGetSlot(correlationId, workspaceId(), printerId(), slot());
+      }
+      if (method === 'PUT') {
+        failure = 'Failed to load spool';
+        return await handleLoadSlot(correlationId, caller, workspaceId(), printerId(), slot(), event.body);
+      }
+      if (method === 'DELETE') {
+        failure = 'Failed to unload spool';
+        return await handleUnloadSlot(correlationId, workspaceId(), printerId(), slot(), event.queryStringParameters?.expectedSpoolId);
+      }
     }
 
     // A known resource with an unsupported method is a 405; anything else a 404.

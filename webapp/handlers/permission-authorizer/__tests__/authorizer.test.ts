@@ -69,6 +69,13 @@ describe('decision matrix', () => {
     ['PATCH /workspaces/{workspaceId}/members/{userId}/role', true, false, false, false],
     ['PATCH /workspaces/{workspaceId}/members/{userId}/permissions', true, true, false, false],
     ['DELETE /workspaces/{workspaceId}/members/{userId}', true, true, false, false],
+    ['GET /workspaces/{workspaceId}/printers', true, true, true, false],
+    ['POST /workspaces/{workspaceId}/printers', true, true, false, false],
+    ['PATCH /workspaces/{workspaceId}/printers/{printerId}', true, true, false, false],
+    ['DELETE /workspaces/{workspaceId}/printers/{printerId}', true, true, false, false],
+    ['GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}', true, true, true, false],
+    ['PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}', true, true, true, false],
+    ['DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}', true, true, true, false],
   ];
 
   test('covers every route in the table', () => {
@@ -102,6 +109,10 @@ describe('filament routes check the specific action', () => {
     ['PATCH /workspaces/{workspaceId}/spools/{spoolId}', 'update'],
     ['DELETE /workspaces/{workspaceId}/spools/{spoolId}', 'delete'],
     ['GET /workspaces/{workspaceId}/spools/{spoolId}/usage', 'read'],
+    ['GET /workspaces/{workspaceId}/printers', 'read'],
+    ['GET /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}', 'read'],
+    ['PUT /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}', 'update'],
+    ['DELETE /workspaces/{workspaceId}/printers/{printerId}/slots/{slot}', 'update'],
   ])('%s needs filament:%s and nothing else', async (routeKey, action) => {
     given({ role: 'member', filamentPermissions: { ...NONE, [action]: true } });
     await expect(handler(event(routeKey))).resolves.toEqual(ALLOW('member'));

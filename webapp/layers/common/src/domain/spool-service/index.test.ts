@@ -174,7 +174,7 @@ test('updateSpool always bumps updatedAt server-side, even though the caller did
   expect(typeof values[updatedAtValueKey]).toBe('string');
 });
 
-test('deleteSpool returns false when the spool does not exist', async () => {
+test('deleteSpool says when the spool does not exist', async () => {
   const conditionalError = Object.assign(new Error('conditional check failed'), {
     name: 'ConditionalCheckFailedException',
   });
@@ -182,20 +182,28 @@ test('deleteSpool returns false when the spool does not exist', async () => {
 
   const result = await service.deleteSpool('ws-1', 'spool-missing');
 
-  expect(result).toBe(false);
+  expect(result).toBe('missing');
 });
 
-test('deleteSpool deletes the item and returns true', async () => {
+test('deleteSpool refuses a spool that is in a printer', async () => {
+  ddbMock.on(DeleteCommand).rejects(
+    Object.assign(new Error('conditional check failed'), { name: 'ConditionalCheckFailedException', Item: SAMPLE_SPOOL_ITEM }),
+  );
+
+  expect(await service.deleteSpool('ws-1', 'spool-1')).toBe('loaded');
+});
+
+test('deleteSpool deletes the item, if it is not in a printer', async () => {
   ddbMock.on(DeleteCommand).resolves({});
 
   const result = await service.deleteSpool('ws-1', 'spool-1');
 
-  expect(result).toBe(true);
+  expect(result).toBe('deleted');
   const call = ddbMock.commandCalls(DeleteCommand)[0];
   expect(call.args[0].input).toMatchObject({
     TableName: config.tableName,
     Key: { PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' },
-    ConditionExpression: 'attribute_exists(PK)',
+    ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(loadedInPrinterId)',
   });
 });
 

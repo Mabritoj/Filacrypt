@@ -10,7 +10,7 @@ import {
   QueryCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { getMainTable, isConditionalCheckFailed, transactionCancellationCodes } from './index.js';
+import { getMainTable, isConditionalCheckFailed, isTransactionOutdated, transactionCancellationCodes } from './index.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const table = getMainTable();
@@ -97,6 +97,52 @@ test('transactWrite injects the table name into every operation', async () => {
     { Put: { TableName: 'test-table', Item: { PK: 'A', SK: 'B' }, ConditionExpression: 'attribute_not_exists(PK)' } },
     { Update: { TableName: 'test-table', Key: { PK: 'A', SK: 'C' }, UpdateExpression: 'SET x = :x', ExpressionAttributeValues: { ':x': 1 } } },
   ]);
+});
+
+describe('a cancelled transaction', () => {
+  const cancelled = (...codes: string[]) =>
+    Object.assign(new Error('Transaction cancelled'), {
+      name: 'TransactionCanceledException',
+      CancellationReasons: codes.map((Code) => ({ Code })),
+    });
+  const write = () => table.transactWrite([{ Delete: { Key: { PK: 'A', SK: 'B' } } }]);
+  const attempts = () => ddbMock.commandCalls(TransactWriteCommand).length;
+
+  test('is tried again when another write was only in its way', async () => {
+    ddbMock.on(TransactWriteCommand).rejectsOnce(cancelled('None', 'TransactionConflict')).resolves({});
+    await write();
+    expect(attempts()).toBe(2);
+  });
+
+  test('is given up on when the conflict stays', async () => {
+    ddbMock.on(TransactWriteCommand).rejects(cancelled('TransactionConflict'));
+    await expect(write()).rejects.toThrow('Transaction cancelled');
+    expect(attempts()).toBe(4);
+  });
+
+  test.each([
+    ['a condition no longer holds', cancelled('ConditionalCheckFailed', 'TransactionConflict')],
+    ['it fails for another reason', new Error('throttled')],
+  ])('is not tried again when %s', async (_why, error) => {
+    ddbMock.on(TransactWriteCommand).rejects(error);
+    await expect(write()).rejects.toThrow(error);
+    expect(attempts()).toBe(1);
+  });
+
+  test('is outdated after a failed condition or a conflict, not after anything else', () => {
+    expect(isTransactionOutdated(cancelled('None', 'ConditionalCheckFailed'))).toBe(true);
+    expect(isTransactionOutdated(cancelled('TransactionConflict'))).toBe(true);
+    expect(isTransactionOutdated(cancelled('ThrottlingError'))).toBe(false);
+    expect(isTransactionOutdated(new Error('throttled'))).toBe(false);
+  });
+});
+
+test('queryFirst reads one page only', async () => {
+  ddbMock.on(QueryCommand).resolves({ Items: [{ id: 1 }], LastEvaluatedKey: { PK: 'A', SK: '1' } });
+
+  await expect(table.queryFirst({ KeyConditionExpression: 'PK = :pk', Limit: 1 })).resolves.toEqual([{ id: 1 }]);
+  expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(1);
+  expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input).toMatchObject({ TableName: 'test-table', Limit: 1 });
 });
 
 describe('batchDelete', () => {

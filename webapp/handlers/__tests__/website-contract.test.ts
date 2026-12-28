@@ -44,7 +44,7 @@ it('the assistant stream has the same events on both sides', () => {
 
 describe("the website's spool", () => {
   const service = new SpoolService({ table: {} as never });
-  const SERVER_OWNED = ['id', 'workspaceId', 'addedBy', 'createdAt', 'updatedAt'];
+  const SERVER_OWNED = ['id', 'workspaceId', 'addedBy', 'createdAt', 'updatedAt', 'loadedInPrinterId', 'loadedInSlot'];
   const fields = fieldsOf(spoolTypes, 'Spool').filter(({ field }) => !SERVER_OWNED.includes(field));
   const example = (type: string): unknown => {
     if (type === 'number') return 1;

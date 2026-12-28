@@ -46,7 +46,9 @@ export interface Spool {
   vendor?: string;
   storageLocation?: string;
   status: (typeof SPOOL_STATUSES)[number];
+  /** Where it is loaded. printer-service writes both, together with the slot itself. */
   loadedInPrinterId?: string;
+  loadedInSlot?: number;
   openedAt?: string;
   brandUuid?: string;
   materialUuid?: string;
@@ -75,7 +77,7 @@ export interface Spool {
 export type NewSpool = Omit<Spool, 'id' | 'createdAt' | 'updatedAt'>;
 
 /** A create request's fields: everything except what the server derives. */
-export type SpoolInput = Omit<NewSpool, 'workspaceId' | 'addedBy'>;
+export type SpoolInput = Omit<NewSpool, 'workspaceId' | 'addedBy' | 'loadedInPrinterId' | 'loadedInSlot'>;
 
 /** A PATCH's changes. `null` clears an optional field. */
 export type SpoolUpdate = { [Key in keyof Spool]?: Spool[Key] | null };
@@ -122,7 +124,6 @@ const STRING_UPDATE_KEYS: (keyof Spool)[] = [
   'vendor',
   'storageLocation',
   'status',
-  'loadedInPrinterId',
   'openedAt',
   'brandUuid',
   'materialUuid',
@@ -405,17 +406,22 @@ export class SpoolService {
     }
   }
 
-  /** False when the spool doesn't exist. */
-  async deleteSpool(workspaceId: string, spoolId: string): Promise<boolean> {
+  /**
+   * A spool that is in a printer isn't deleted: unload it first
+   * (printer-service), so no slot is left holding a spool that is gone.
+   */
+  async deleteSpool(workspaceId: string, spoolId: string): Promise<'deleted' | 'missing' | 'loaded'> {
     try {
       await this.table.delete({
         Key: spoolKey(workspaceId, spoolId),
-        ConditionExpression: 'attribute_exists(PK)',
+        ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(loadedInPrinterId)',
+        ReturnValuesOnConditionCheckFailure: 'ALL_OLD',
       });
       logger.info('Spool deleted', { workspaceId, spoolId });
-      return true;
+      return 'deleted';
     } catch (err) {
-      if (isConditionalCheckFailed(err)) return false;
+      // The refusal carries the item, if there is one.
+      if (isConditionalCheckFailed(err)) return (err as { Item?: unknown }).Item ? 'loaded' : 'missing';
       throw err;
     }
   }

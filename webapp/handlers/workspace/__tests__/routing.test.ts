@@ -44,6 +44,8 @@ afterEach(() => jest.restoreAllMocks());
 
 const ws = { workspaceId: 'ws-1' };
 const spool = { workspaceId: 'ws-1', spoolId: 'spool-1' };
+const printer = { workspaceId: 'ws-1', printerId: 'printer-1' };
+const slot = { ...printer, slot: '3' };
 const member = { workspaceId: 'ws-1', userId: 'user-2' };
 
 /** [method, path, expectedOrchestrator, pathParameters] */
@@ -61,6 +63,13 @@ const ROUTES: [string, string, string, Record<string, string>][] = [
   ['PATCH', '/workspaces/ws-1/members/user-2/role', 'handleUpdateMemberRole', member],
   ['PATCH', '/workspaces/ws-1/members/user-2/permissions', 'handleUpdateMemberPermissions', member],
   ['DELETE', '/workspaces/ws-1/members/user-2', 'handleRemoveMember', member],
+  ['GET', '/workspaces/ws-1/printers', 'handleListPrinters', ws],
+  ['POST', '/workspaces/ws-1/printers', 'handleCreatePrinter', ws],
+  ['PATCH', '/workspaces/ws-1/printers/printer-1', 'handleUpdatePrinter', printer],
+  ['DELETE', '/workspaces/ws-1/printers/printer-1', 'handleDeletePrinter', printer],
+  ['GET', '/workspaces/ws-1/printers/printer-1/slots/3', 'handleGetSlot', slot],
+  ['PUT', '/workspaces/ws-1/printers/printer-1/slots/3', 'handleLoadSlot', slot],
+  ['DELETE', '/workspaces/ws-1/printers/printer-1/slots/3', 'handleUnloadSlot', slot],
 ];
 
 const send = (method: string, url: string, pathParameters?: Record<string, string>, headers?: Record<string, string>) =>
@@ -77,7 +86,13 @@ describe('route dispatch', () => {
   });
 
   it('serves exactly the routes template.yaml sends here', () => {
-    const pattern = (url: string) => url.replace('ws-1', '{workspaceId}').replace('spool-1', '{spoolId}').replace('user-2', '{userId}');
+    const pattern = (url: string) =>
+      url
+        .replace('ws-1', '{workspaceId}')
+        .replace('spool-1', '{spoolId}')
+        .replace('user-2', '{userId}')
+        .replace('printer-1', '{printerId}')
+        .replace('slots/3', 'slots/{slot}');
     expect(ROUTES.map(([method, url]) => `${method} ${pattern(url)}`).sort()).toEqual(routesTo('workspace'));
   });
 
@@ -108,6 +123,9 @@ describe('web layer concerns', () => {
     ['POST', '/workspaces/ws-1/members/user-2/role', member],
     ['GET', '/workspaces/ws-1/members/user-2/permissions', member],
     ['GET', '/workspaces/ws-1/members/user-2', member],
+    ['PUT', '/workspaces/ws-1/printers', ws],
+    ['GET', '/workspaces/ws-1/printers/printer-1', printer],
+    ['POST', '/workspaces/ws-1/printers/printer-1/slots/3', slot],
   ])('returns 405 for unsupported %s %s', async (method, url, pathParameters) => {
     const res = await send(method, url, pathParameters);
     expect(res.statusCode).toBe(405);
@@ -119,7 +137,7 @@ describe('web layer concerns', () => {
     ['GET', '/definitely-not-a-route'],
     ['GET', '/workspaces'],
     ['GET', '/workspaces/ws-1/spools/spool-1/usage/extra'],
-    ['GET', '/workspaces/ws-1/printers'],
+    ['GET', '/workspaces/ws-1/printers/printer-1/slots'],
     ['GET', '/nope/workspaces/ws-1'],
   ])('returns 404 for unmatched %s %s', async (method, url) => {
     const res = await send(method, url);
@@ -160,6 +178,13 @@ describe('web layer concerns', () => {
     ['PATCH', '/workspaces/ws-1/members/user-2/role', member, 'Failed to update role'],
     ['PATCH', '/workspaces/ws-1/members/user-2/permissions', member, 'Failed to update permissions'],
     ['DELETE', '/workspaces/ws-1/members/user-2', member, 'Failed to remove member'],
+    ['GET', '/workspaces/ws-1/printers', ws, 'Failed to list printers'],
+    ['POST', '/workspaces/ws-1/printers', ws, 'Failed to add printer'],
+    ['PATCH', '/workspaces/ws-1/printers/printer-1', printer, 'Failed to update printer'],
+    ['DELETE', '/workspaces/ws-1/printers/printer-1', printer, 'Failed to remove printer'],
+    ['GET', '/workspaces/ws-1/printers/printer-1/slots/3', slot, 'Failed to load slot'],
+    ['PUT', '/workspaces/ws-1/printers/printer-1/slots/3', slot, 'Failed to load spool'],
+    ['DELETE', '/workspaces/ws-1/printers/printer-1/slots/3', slot, 'Failed to unload spool'],
   ])('answers a failure of %s %s in its own words', async (method, url, pathParameters, message) => {
     orchestratorBehaviour = () => {
       throw new Error('boom');
