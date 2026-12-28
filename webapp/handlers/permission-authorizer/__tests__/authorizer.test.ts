@@ -151,10 +151,21 @@ describe('removing a member', () => {
     expect(ddbMock.commandCalls(GetCommand).map((c) => c.args[0].input.Key)).toEqual([memberKey('caller').Key, memberKey('target').Key]);
   });
 
-  test('an admin can remove another admin', async () => {
-    given({ role: 'admin' }, { role: 'admin' });
+  test.each([
+    ['owner', 'admin', ALLOW('owner')],
+    ['owner', 'member', ALLOW('owner')],
+    ['admin', 'admin', DENY],
+    ['admin', 'member', ALLOW('admin')],
+  ] as const)('only the owner can remove an admin: %s removing %s', async (caller, target, expected) => {
+    given({ role: caller }, { role: target });
 
-    await expect(handler(event(REMOVE))).resolves.toEqual(ALLOW('admin'));
+    await expect(handler(event(REMOVE))).resolves.toEqual(expected);
+  });
+
+  test('an admin cannot remove themselves', async () => {
+    given({ role: 'admin' });
+
+    await expect(handler(event(REMOVE, { workspaceId: 'ws-1', userId: 'caller' }))).resolves.toEqual(DENY);
   });
 
   test('a target who is not a member is let through (the handler then 404s)', async () => {
@@ -346,6 +357,7 @@ describe('every decision is logged once, under the request ID', () => {
       { role: 'member', action: 'delete' },
     ],
     ['MISSING_TARGET_USER', REMOVE, { workspaceId: 'ws-1' }, () => given({ role: 'owner' }), {}],
+    ['ROLE_REQUIRED', REMOVE, undefined, () => given({ role: 'admin' }, { role: 'admin' }), { role: 'admin', required: 'owner', targetUserId: 'target' }],
     ['CANNOT_REMOVE_OWNER', REMOVE, undefined, () => given({ role: 'admin' }, { role: 'owner' }), { targetUserId: 'target' }],
   ] as const)('%s: one warning line, with the reason (%s)', async (reason, routeKey, pathParameters, arrange, details) => {
     arrange();

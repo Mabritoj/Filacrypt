@@ -347,10 +347,16 @@ export class UserService {
     logger.info('Sign-in deleted', { userId });
   }
 
-  /** Deletes the profile, then the username reservation. */
+  /**
+   * Deletes the profile and the username reservation, both or neither: a
+   * reservation left behind would keep the username taken for good, since only
+   * the profile says whose it was.
+   */
   async deleteProfile(userId: string, username: string): Promise<void> {
-    await this.table.delete({ Key: profileKey(userId) });
-    await this.table.delete({ Key: reservationKey(username) });
+    await this.table.transactWrite([
+      { Delete: { Key: profileKey(userId) } },
+      { Delete: { Key: reservationKey(username) } },
+    ]);
     logger.info('User profile deleted', { userId });
   }
 }

@@ -1,4 +1,4 @@
-import { MemberService, hasFilamentPermission, isOwnerOrAdmin, isRemovable } from 'member-service';
+import { MemberService, canRemoveMember, hasFilamentPermission, isOwnerOrAdmin } from 'member-service';
 import { ROUTE_REQUIREMENTS } from '../util/routeRequirements.js';
 import { allow, deny } from '../util/decision.js';
 import type { AuthorizerResult } from '../types.js';
@@ -14,7 +14,7 @@ const memberService = new MemberService();
  * Decides whether an already-verified caller may use `routeKey` in this
  * workspace: the route's requirement (an unknown route is denied), then the
  * caller's membership, then the rule. Removing a member also reads the target,
- * because the owner can never be removed. Every outcome is logged once, with
+ * because nobody can remove the owner, and only the owner can remove an admin. Every outcome is logged once, with
  * its reason (util/decision.ts).
  */
 export const handleAuthorize = traceAsync(logger, 'orchestrator', 'handleAuthorize', async (
@@ -60,7 +60,11 @@ export const handleAuthorize = traceAsync(logger, 'orchestrator', 'handleAuthori
       }
       if (!targetUserId) return deny(request, 'MISSING_TARGET_USER');
       const target = await memberService.getMember(targetUserId, workspaceId);
-      return isRemovable(target) ? allow(request, member.role) : deny(request, 'CANNOT_REMOVE_OWNER', { targetUserId });
+      // Not a member: the handler answers that with a 404.
+      if (!target || canRemoveMember(member, target)) return allow(request, member.role);
+      return target.role === 'owner'
+        ? deny(request, 'CANNOT_REMOVE_OWNER', { targetUserId })
+        : deny(request, 'ROLE_REQUIRED', { role: member.role, required: 'owner', targetUserId });
     }
   }
 });

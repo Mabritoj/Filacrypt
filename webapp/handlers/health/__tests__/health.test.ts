@@ -18,12 +18,12 @@ beforeEach(() => {
   logLines = () => logSpy.mock.calls.map(([line]) => JSON.parse(line as string));
 });
 
-test("returns 200 {\"status\":\"ok\"} with exactly one header: API Gateway's request ID as the correlation ID", async () => {
+test("returns 200 {\"status\":\"ok\"} as JSON, with API Gateway's request ID as the correlation ID", async () => {
   const result = await handler(SAMPLE);
 
   expect(result.statusCode).toBe(200);
   expect(JSON.parse(result.body as string)).toEqual({ status: 'ok' });
-  expect(result.headers).toEqual({ 'X-Correlation-Id': REQUEST_ID });
+  expect(result.headers).toEqual({ 'Content-Type': 'application/json', 'X-Correlation-Id': REQUEST_ID });
 });
 
 test("ignores a caller's x-correlation-id: the backend owns the ID", async () => {
@@ -59,7 +59,7 @@ test('an unexpected error becomes a generic 500, still carrying the correlation 
 
   expect(result.statusCode).toBe(500);
   expect(JSON.parse(result.body as string)).toEqual({ error: { code: 'INTERNAL_ERROR', message: 'Health check failed' } });
-  expect(result.headers).toEqual({ 'X-Correlation-Id': REQUEST_ID });
+  expect(result.headers).toEqual({ 'Content-Type': 'application/json', 'X-Correlation-Id': REQUEST_ID });
   expect(logLines().filter((line) => line.phase === undefined)).toEqual([
     expect.objectContaining({ level: 'ERROR', message: 'Health check failed', error: 'boom', correlationId: REQUEST_ID }),
   ]);

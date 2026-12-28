@@ -312,14 +312,16 @@ describe('account removal helpers', () => {
     await expect(service.getDisplayName('nobody')).resolves.toBeNull();
   });
 
-  test('deleteProfile removes the profile, then the lower-cased reservation', async () => {
-    ddbMock.on(DeleteCommand).resolves({});
+  test('deleteProfile removes the profile and the lower-cased reservation, both or neither', async () => {
+    ddbMock.on(TransactWriteCommand).resolves({});
 
     await service.deleteProfile('user-123', 'JMabrito');
 
-    expect(ddbMock.commandCalls(DeleteCommand).map((call) => call.args[0].input.Key)).toEqual([
-      { PK: 'USER#user-123', SK: 'PROFILE' },
-      { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },
+    expect(ddbMock.commandCalls(TransactWriteCommand).map((call) => call.args[0].input.TransactItems!.map((item) => item.Delete!.Key))).toEqual([
+      [
+        { PK: 'USER#user-123', SK: 'PROFILE' },
+        { PK: 'USERNAME#jmabrito', SK: 'RESERVATION' },
+      ],
     ]);
   });
 });

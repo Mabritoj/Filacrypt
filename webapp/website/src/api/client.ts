@@ -1,17 +1,14 @@
-import { fetchAuthSession } from 'aws-amplify/auth';
 import { rememberOwnRequest } from './ownRequests';
+import { getIdToken } from './session';
 
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
-  const session = await fetchAuthSession();
-  const token = session.tokens?.idToken?.toString();
+  const token = await getIdToken();
 
   const headers = new Headers(init?.headers);
   if (init?.body) {
     headers.set('Content-Type', 'application/json');
   }
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+  headers.set('Authorization', `Bearer ${token}`);
 
   const response = await fetch(`${import.meta.env.VITE_API_URL}${path}`, {
     ...init,

@@ -1,6 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
 import { correlationIdFor } from 'event-utils';
-import { correlationHeaders, requestError, statusSummary } from 'http-response';
+import { requestError, statusSummary } from 'http-response';
 import { runWithCorrelationId, traceRequest } from 'logger';
 import { handleHealthCheck } from './orchestrators/handleHealthCheck.js';
 import { logger } from './util/logger.js';
@@ -20,8 +20,7 @@ export const handler = (event: APIGatewayProxyEventV2): Promise<APIGatewayProxyS
 
 async function respond(correlationId: string): Promise<APIGatewayProxyStructuredResultV2> {
   try {
-    const result = await handleHealthCheck(correlationId);
-    return { ...result, headers: { ...result.headers, ...correlationHeaders(correlationId) } };
+    return await handleHealthCheck(correlationId);
   } catch (err) {
     logger.error('Health check failed', { error: (err as Error)?.message });
     return requestError(500, 'INTERNAL_ERROR', 'Health check failed', correlationId);
