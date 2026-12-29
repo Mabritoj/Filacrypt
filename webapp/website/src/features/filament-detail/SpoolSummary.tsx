@@ -65,8 +65,8 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
   const weightChanged = adjusting && spool.remainingWeightG !== startG;
   const isRefusal =
     updateSpool.error instanceof ApiError && updateSpool.error.code === 'WEIGHT_CHANGED';
-  // A spool can hold more than its label says.
-  const maxG = Math.max(spool.netWeightG, spool.remainingWeightG);
+  // More than a full spool can't be saved.
+  const maxG = spool.netWeightG;
   const percent = spool.netWeightG > 0 ? Math.round((shownG / spool.netWeightG) * 100) : 0;
   const { weightUnit } = preferences;
   const formatShown = adjusting ? formatExactWeight : formatWeight;
@@ -74,7 +74,7 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
   function startAdjusting() {
     updateSpool.reset();
     setStartG(spool.remainingWeightG);
-    setDraftG(spool.remainingWeightG);
+    setDraftG(Math.min(maxG, spool.remainingWeightG));
   }
 
   function step(grams: number) {

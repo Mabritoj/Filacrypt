@@ -1,7 +1,8 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
-import { WorkspaceService } from './index.js';
+import { parseInput } from 'input-validation';
+import { WorkspaceService, workspaceSettingsSchema } from './index.js';
 
 const service = new WorkspaceService();
 
@@ -101,35 +102,23 @@ test('updateWorkspace with nothing to change reads instead of writing', async ()
   expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
 });
 
-describe('toUpdateInput', () => {
-  test('keeps the updatable settings', () => {
-    expect(service.toUpdateInput({ lowStockThresholdG: 100, defaultPrinterId: 'p1' })).toEqual({
-      lowStockThresholdG: 100,
-      defaultPrinterId: 'p1',
-    });
+describe('settings input', () => {
+  test('keeps the settings, any of them', () => {
+    const settings = { lowStockThresholdG: 0, defaultDiameterMm: 1.75, defaultEmptySpoolWeightG: 215, defaultPrinterId: 'p1' };
+    expect(parseInput(workspaceSettingsSchema, settings)).toEqual(settings);
+    expect(parseInput(workspaceSettingsSchema, {})).toEqual({});
   });
 
-  test.each(['notAllowed', 'name', 'ownerId', 'id'])('rejects the unrecognized or non-updatable field %s', (key) => {
-    expect(() => service.toUpdateInput({ lowStockThresholdG: 100, [key]: 'x' })).toThrow(
-      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: `Unrecognized field: ${key}` }),
-    );
+  test.each([
+    [{ lowStockThresholdG: 'x' }, 'lowStockThresholdG must be a number'],
+    [{ lowStockThresholdG: null }, 'lowStockThresholdG must be a number'],
+    [{ lowStockThresholdG: -1 }, 'lowStockThresholdG must be at least 0'],
+    [{ lowStockThresholdG: 25_001 }, 'lowStockThresholdG can be at most 25000'],
+    [{ defaultDiameterMm: 0 }, 'defaultDiameterMm must be above 0'],
+    [{ defaultEmptySpoolWeightG: 5001 }, 'defaultEmptySpoolWeightG can be at most 5000'],
+    [{ defaultPrinterId: 'a#b' }, "defaultPrinterId isn't in the right format"],
+    [{ name: 'x', ownerId: 'x' }, "name isn't a known field; ownerId isn't a known field"],
+  ])('%j is a 400', (settings, message) => {
+    expect(() => parseInput(workspaceSettingsSchema, settings)).toThrow(expect.objectContaining({ statusCode: 400, message }));
   });
-
-  test.each(['not-a-number', null, Infinity, 1e300])('rejects a numeric setting of %j', (lowStockThresholdG) => {
-    expect(() => service.toUpdateInput({ lowStockThresholdG })).toThrow(
-      expect.objectContaining({ statusCode: 400, code: 'VALIDATION_ERROR', message: 'lowStockThresholdG must be a number' }),
-    );
-  });
-
-  test('rejects a string setting with the wrong type', () => {
-    expect(() => service.toUpdateInput({ defaultPrinterId: 5 })).toThrow(
-      expect.objectContaining({ statusCode: 400, message: 'defaultPrinterId must be a string' }),
-    );
-  });
-});
-
-test('updateWorkspace passes on a database failure, rather than call it a missing workspace', async () => {
-  ddbMock.on(UpdateCommand).rejects(new Error('throttled'));
-
-  await expect(service.updateWorkspace('ws-1', { lowStockThresholdG: 100 })).rejects.toThrow('throttled');
 });

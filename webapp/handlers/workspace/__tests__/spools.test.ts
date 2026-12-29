@@ -105,55 +105,32 @@ describe('POST /workspaces/{workspaceId}/spools', () => {
     error.mockRestore();
   });
 
-  test('ignores client-supplied workspaceId and addedBy, using the path and authorizer instead', async () => {
+  test('saves a tag and the optional fields that are sent', async () => {
     ddbMock.on(PutCommand).resolves({});
+    const tag = { uid: '04A1', standard: 'ISO15693', writeProtection: 'no', healthy: true };
 
-    const result = await create({ ...VALID_BODY, workspaceId: 'ws-attacker', addedBy: 'user-attacker' });
+    await create({ ...VALID_BODY, colorHex: '#000000', tag });
 
-    expect(jsonBody(result).spool).toMatchObject({ workspaceId: 'ws-1', addedBy: 'user-1' });
-    expect(ddbMock.commandCalls(PutCommand)[0].args[0].input.Item).toMatchObject({ workspaceId: 'ws-1', addedBy: 'user-1' });
+    expect(ddbMock.commandCalls(PutCommand)[0].args[0].input.Item).toMatchObject({ colorHex: '#000000', tag });
   });
 
-  test('cannot redirect the write to another workspace by sending table keys in the body', async () => {
-    ddbMock.on(PutCommand).resolves({});
-
-    const result = await create({ ...VALID_BODY, PK: 'WORKSPACE#ws-victim', SK: 'SPOOL#planted', type: 'WORKSPACE' });
-
-    expect(result.statusCode).toBe(201);
-    const item = ddbMock.commandCalls(PutCommand)[0].args[0].input.Item!;
-    expect(item.PK).toBe('WORKSPACE#ws-1');
-    expect(item.SK).toBe(`SPOOL#${jsonBody(result).spool.id}`);
-    expect(item.type).toBe('SPOOL');
-  });
-
-  test('stores only known spool fields, dropping anything else in the body', async () => {
-    ddbMock.on(PutCommand).resolves({});
-    const tag = { uid: '04A1', standard: 'ISO15693', writeProtection: 'none', healthy: true };
-
-    const result = await create({ ...VALID_BODY, colorHex: '#000000', tag, id: 'chosen-id', createdAt: 'then', isAdmin: true });
-
-    const item = ddbMock.commandCalls(PutCommand)[0].args[0].input.Item!;
-    expect(item).toMatchObject({ colorHex: '#000000', tag });
-    expect(item).not.toHaveProperty('isAdmin');
-    expect(item.id).not.toBe('chosen-id');
-    expect(item.createdAt).not.toBe('then');
-    expect(jsonBody(result).spool).not.toHaveProperty('isAdmin');
-  });
-
-  test.each([
-    ['brand', { ...VALID_BODY, brand: undefined }, 'brand is required'],
-    ['materialType', { ...VALID_BODY, materialType: undefined }, 'materialType is required'],
-    ['materialName', { ...VALID_BODY, materialName: undefined }, 'materialName is required'],
-    ['status', { ...VALID_BODY, status: '' }, 'status is required'],
-    ['netWeightG', { ...VALID_BODY, netWeightG: 'not-a-number' }, 'netWeightG is required and must be a number'],
-    ['remainingWeightG', { ...VALID_BODY, remainingWeightG: 'x' }, 'remainingWeightG is required and must be a number'],
-    ['filamentDiameterMm', { ...VALID_BODY, filamentDiameterMm: 'x' }, 'filamentDiameterMm is required and must be a number'],
-    ['tags', { ...VALID_BODY, tags: 'not-an-array' }, 'tags is required and must be an array'],
-  ])('returns 400 without writing when %s is missing or invalid', async (_field, body, message) => {
-    const result = await create(body);
+  test.each(['workspaceId', 'addedBy', 'id', 'createdAt', 'PK', 'SK', 'type'])('refuses %s, which only the server sets', async (field) => {
+    const result = await create({ ...VALID_BODY, [field]: 'chosen-by-caller' });
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+    expect(jsonBody(result).error.message).toBe(`${field} isn't a known field`);
+    expect(ddbMock.commandCalls(PutCommand)).toHaveLength(0);
+  });
+
+  test.each(Object.keys(VALID_BODY))('returns 400 without writing when %s is missing', async (field) => {
+    const result = await create({ ...VALID_BODY, [field]: undefined });
+
+    expect(result.statusCode).toBe(400);
+    expect(jsonBody(result).error).toEqual({
+      code: 'VALIDATION_ERROR',
+      message: `${field} is required`,
+      fields: [{ field, message: 'is required' }],
+    });
     expect(ddbMock.commandCalls(PutCommand)).toHaveLength(0);
   });
 
@@ -273,7 +250,7 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
   test('forwards certifications', async () => {
     ddbMock.on(UpdateCommand).resolves({ Attributes: SPOOL_ITEM });
 
-    await update({ certifications: ['UL'] });
+    await update({ certifications: ['ul_2818'] });
 
     expect(writtenKeys()).toContain('certifications');
   });
@@ -293,13 +270,13 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
 
   test.each([
     [{ netWeightG: 'heavy' }, 'netWeightG must be a number'],
-    [{ brand: 5 }, 'brand must be a string'],
-    [{ tags: 'glitter' }, 'tags must be an array of strings'],
+    [{ brand: 5 }, 'brand must be text'],
+    [{ tags: 'glitter' }, 'tags must be a list'],
   ])('returns 400 without writing for %j', async (body, message) => {
     const result = await update(body);
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+    expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message });
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
@@ -309,7 +286,7 @@ describe('PATCH /workspaces/{workspaceId}/spools/{spoolId}', () => {
       const result = await update({ brand: 'New Brand', [key]: 'x' });
 
       expect(result.statusCode).toBe(400);
-      expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: `Unrecognized field: ${key}` } });
+      expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message: `${key} isn't a known field` });
       expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
     },
   );

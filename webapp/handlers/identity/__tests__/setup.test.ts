@@ -72,12 +72,12 @@ describe('a new user', () => {
   test.each([
     [{ username: 'jmabrito' }, 'name is required'],
     [{ name: 'Jonathan' }, 'username is required'],
-    [{ name: '   ', username: 'jmabrito' }, 'name is required'],
+    [{ name: '   ', username: 'jmabrito' }, "name can't be blank"],
   ])('returns 400 for %j without writing', async (body, message) => {
     const result = await setup(body);
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message } });
+    expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message });
     expect(ddbMock.commandCalls(TransactWriteCommand)).toHaveLength(0);
   });
 
@@ -174,7 +174,7 @@ describe('an already-provisioned user', () => {
     ddbMock.on(QueryCommand, MEMBERSHIPS_BY_USER).resolves({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] });
   });
 
-  test('gets the existing account back as a no-op, whatever the body says', async () => {
+  test('gets the existing account back as a no-op, whatever name was sent', async () => {
     ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolves({ Item: profileItem() });
 
     const result = await setup({ name: 'ignored', username: 'ignored' });
@@ -186,20 +186,20 @@ describe('an already-provisioned user', () => {
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
-  test('ignores even a malformed body', async () => {
+  test('is told about a bad body all the same', async () => {
     ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolves({ Item: profileItem() });
 
     const result = await setup(undefined, { rawBody: '{not json' });
 
-    expect(result.statusCode).toBe(200);
+    expect(result.statusCode).toBe(400);
   });
 
-  test('makes every read of an app-load sign-up in one parallel round', async () => {
+  test('makes every read in one parallel round', async () => {
     const timeline = callTimeline();
     ddbMock.on(GetCommand).callsFake(timeline.timed('profile', () => ({ Item: profileItem() }), true));
     ddbMock.on(QueryCommand).callsFake(timeline.timed('workspaces', () => ({ Items: [{ GSI1SK: 'WORKSPACE#ws-1' }] })));
 
-    const result = await setup({});
+    const result = await setup({ name: 'Jonathan', username: 'jmabrito' });
 
     expect(result.statusCode).toBe(200);
     expect(jsonBody(result)).toEqual({ user: userJson(), workspaceIds: ['ws-1'] });
@@ -215,7 +215,7 @@ describe('an already-provisioned user', () => {
     ddbMock.on(GetCommand, { Key: PROFILE_KEY }).resolves({ Item: older });
     ddbMock.on(UpdateCommand).resolves({});
 
-    const result = await setup({});
+    const result = await setup({ name: 'Jonathan', username: 'jmabrito' });
 
     expect(result.statusCode).toBe(200);
     expect(ddbMock.commandCalls(UpdateCommand)[0].args[0].input).toEqual({

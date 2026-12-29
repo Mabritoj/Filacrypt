@@ -1,7 +1,6 @@
 import { AccountService } from 'account-service';
-import { UserService } from 'user-service';
+import { UserService, type SetupInput } from 'user-service';
 import { success } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import { logger } from '../util/logger.js';
 import type { Response, SignUpClaims } from '../types.js';
 import { traceAsync } from 'logger';
@@ -10,11 +9,11 @@ const accountService = new AccountService();
 const userService = new UserService();
 
 /**
- * POST /user/setup -- first-time sign-up; idempotent, and called on every app load.
+ * POST /user/setup -- first-time sign-up; idempotent.
  *
- * 1. Already provisioned: return the existing account (200), whatever the
- *    body says. The email index is self-healed in the same parallel round.
- * 2. Otherwise validate the name and username, and check the username is free (409).
+ * 1. Already provisioned: return the existing account (200), whatever name
+ *    was sent. The email index is self-healed in the same parallel round.
+ * 2. Otherwise check the username is free (409).
  * 3. Provision the account in one transaction and answer 201 from what it
  *    wrote. Losing a race against a concurrent sign-up of the same user
  *    returns the winner (200), read consistently.
@@ -22,11 +21,11 @@ const userService = new UserService();
 export const handleSetupUser = traceAsync(logger, 'orchestrator', 'handleSetupUser', async (
   correlationId: string,
   claims: SignUpClaims,
-  body: string | undefined,
+  input: SetupInput,
 ): Promise<Response> => {
   const { userId, email, emailVerified } = claims;
 
-  // One parallel round on every app load. The email-index check does nothing
+  // One parallel round. The email-index check does nothing
   // for a user who has no profile yet.
   const [existing] = await Promise.all([
     accountService.getUserAndWorkspaces(userId),
@@ -37,7 +36,6 @@ export const handleSetupUser = traceAsync(logger, 'orchestrator', 'handleSetupUs
     return success(200, existing, correlationId);
   }
 
-  const input = userService.toSetupInput(parseJsonBody(body));
   await userService.assertUsernameAvailable(input.username);
 
   const outcome = await userService.provisionUser({ userId, email, emailVerified, ...input });

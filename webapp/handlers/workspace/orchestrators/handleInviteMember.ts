@@ -1,6 +1,5 @@
 import { MemberService, type WorkspaceMember } from 'member-service';
 import { success, requestError } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { logger } from '../util/logger.js';
@@ -16,9 +15,7 @@ const memberService = new MemberService();
  *    write set -- no listMembers() re-query, since a fresh member wouldn't
  *    reliably show up yet on that eventually-consistent Query.
  */
-export const handleInviteMember = traceAsync(logger, 'orchestrator', 'handleInviteMember', async (correlationId: string, workspaceId: string, body: string | undefined): Promise<Response> => {
-  const email = memberService.toInviteEmail(parseJsonBody(body));
-
+export const handleInviteMember = traceAsync(logger, 'orchestrator', 'handleInviteMember', async (correlationId: string, workspaceId: string, email: string): Promise<Response> => {
   const user = await memberService.findUserByEmail(email);
   if (!user) return requestError(404, 'NOT_FOUND', 'No Filacrypt user with that email', correlationId);
 

@@ -43,15 +43,66 @@ The website doesn't show the bare key but a **connection code** to paste: base64
 { "error": { "code": "NOT_FOUND", "message": "Workspace not found" } }
 ```
 
-`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. On the printer, print and connection routes, `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, not just the first.
+`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, at most 50. It's left out when no field is to blame, such as for a body that isn't JSON.
 
 A `401`, `403` or `429` is the exception: API Gateway sends those itself, as `{ "message": "..." }`.
 
 **Request limit:** the whole API takes 100 requests a second, with bursts of 200. The limit is shared by everyone, not per caller. Anything over it is a `429`: wait a moment, then try again.
 
-**Request bodies:** a body that isn't valid JSON, or is JSON but not an object, is a `400` on every route that reads one. A number has to be one the database can hold (`1e999` is a `400`).
+**What a request sends** is checked before anything is read or saved. Every route has one description of what its path, query and body can hold, and anything else is a `400` that lists all that is wrong at once:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "brand can't be blank; netWeightG must be above 0; colour isn't a known field",
+    "fields": [
+      { "field": "brand", "message": "can't be blank" },
+      { "field": "netWeightG", "message": "must be above 0" },
+      { "field": "colour", "message": "isn't a known field" }
+    ]
+  }
+}
+```
+
+- A field the route doesn't know is wrong, so a typo is never dropped in silence.
+- A route that takes no query or no body doesn't look at one that is sent anyway.
+- Outer spaces of a text are removed, and a required text can't be blank.
+- A body has to be a JSON object.
 
 **Tracing:** every response a handler sends has an `X-Correlation-Id` header, the ID all of that request's log lines carry.
+
+### Limits
+
+| What | Allowed |
+| --- | --- |
+| A request's body | 64 KB |
+| An ID | 100 characters: letters, numbers, `.` `_` `:` `-` |
+| Name of a person, printer or connection | 80 characters |
+| Username | 3 to 30 characters: letters, numbers, `.` `_` `-` |
+| Email | 254 characters |
+| Brand, vendor, storage location, country, name of a tag's standard | 80 characters |
+| Material name | 120 characters |
+| Batch, serial, GTIN, material ID and the other codes | 64 characters |
+| Material type | 1 to 16 capital letters or numbers, such as `PA612` |
+| Tags, certifications | 32 and 16; each up to 64 small letters, numbers or `_` |
+| Color | `#` and six hex digits |
+| Full weight | above 0, up to 25,000 g |
+| Weight left | 0 up to the full weight |
+| Empty spool | 0 to 5,000 g |
+| Diameter | above 0, up to 5 mm |
+| Length | 0 to 15,000,000 mm (15 km) |
+| Density | above 0, up to 20 g/cm³ |
+| Nozzle and preheat temperature | -50 to 500 °C; the minimum can't be above the maximum |
+| Bed, chamber and drying temperature | -50 to 250 °C |
+| Drying time | 0 to 10,080 minutes (7 days) |
+| Max volumetric flow | 0 to 200 mm³/s |
+| Part cooling fan | 0 to 100% |
+| Price | 0 to 10,000,000 cents, whole |
+| Currency | a code that exists, such as `USD` |
+| Dates and times | ISO 8601 with a time zone, from 2000 to a year from now |
+
+They are in one place in the code, [`limits.ts`](../layers/common/src/shared/input-validation/limits.ts), and the website's forms have the same.
 
 ## Authorization model
 
@@ -108,10 +159,10 @@ Request body:
 { "preferences": { "weightUnit": "kg", "theme": "light" } }
 ```
 
-Each present preference key is validated against its fixed set of allowed values: `weightUnit` (`g`/`kg`), `temperatureUnit` (`C`/`F`), `lengthUnit` (`m`/`ft`), `theme` (`dark`/`light`), `defaultEntryMode` (`nfc`/`manual`). `currency` is a free-form string (not enum-validated), matching the frontend's open-ended currency toggle. `materialOrder` is a list of up to 100 distinct material types (`["PETG", "PLA"]`), replaced whole on each update; an empty list means the inventory page orders its sections automatically. Unknown keys are ignored.
+Each present preference key is validated against its fixed set of allowed values: `weightUnit` (`g`/`kg`), `temperatureUnit` (`C`/`F`), `lengthUnit` (`m`/`ft`), `theme` (`dark`/`light`), `defaultEntryMode` (`nfc`/`manual`). `currency` is a currency code that exists, such as `USD`. `materialOrder` is a list of up to 100 distinct material types (`["PETG", "PLA"]`), replaced whole on each update; an empty list means the inventory page orders its sections automatically. A key that isn't one of these is a `400`.
 
 - **200** → `{ "user": {...} }` (the full, merged profile)
-- **400** → `preferences` isn't an object, or a key in it has a value outside its allowed set
+- **400** → `preferences` is missing, or a key in it is unknown or has a value it can't hold
 - **404** → not an error condition in the schema sense, but shouldn't normally happen for a signed-in caller — means the profile row was deleted (e.g. mid-request account deletion) between token issuance and this request
 
 ### `DELETE /me`
@@ -140,7 +191,7 @@ Cascade behavior per workspace the user belongs to:
 Deletion runs as a sequence of batched, idempotent deletes rather than one transaction (spool/usage-event counts are unbounded and DynamoDB transactions cap at 100 items) — safely re-invokable if it's interrupted partway through (e.g. a Lambda timeout). The Cognito user is only removed after all DynamoDB cleanup succeeds; if that last step fails, it's logged but still reported as success, since the account's data is irrecoverably gone either way at that point.
 
 - **204** → deleted, no body
-- **400** → `RESOLUTION_REQUIRED` when a workspace is missing its decision (`error.workspaceIds` lists which), or `VALIDATION_ERROR` when a `newOwnerId` isn't another member of that workspace. Nothing has been deleted.
+- **400** → `RESOLUTION_REQUIRED` when a workspace is missing its decision (`error.workspaceIds` lists which), or `VALIDATION_ERROR` when a decision is neither of the two above, or a `newOwnerId` isn't another member of that workspace. Nothing has been deleted.
 - **404** → the profile was already gone (e.g. a retried request after a successful prior delete)
 - **500** → unexpected failure during DynamoDB cleanup (Cognito user is untouched in this case — safe to retry)
 
@@ -210,9 +261,9 @@ Request body:
 { "name": "Jonathan Mabrito", "username": "jmabrito" }
 ```
 
-- **200** → already provisioned, existing data returned unchanged, whatever the body says
+- **200** → already provisioned, existing data returned unchanged, whatever name was sent
 - **201** → newly provisioned
-- **400** → `name`/`username` missing or blank
+- **400** → `name` or `username` doesn't fit the [limits](#limits), also for someone who already has a profile. Usernames from before these rules keep working
 - **409** → username already taken (case-insensitive — `JMabrito` collides with `jmabrito`)
 
 ### `GET /workspaces/{workspaceId}`
@@ -233,10 +284,10 @@ Request body (all optional, at least one expected):
 { "lowStockThresholdG": 150, "defaultDiameterMm": 1.75, "defaultEmptySpoolWeightG": 200, "defaultPrinterId": "printer-1" }
 ```
 
-The first three must be numbers and `defaultPrinterId` a string. A value of the wrong type, or any key outside this set of four, is a `400` naming the field, and nothing is saved.
+`lowStockThresholdG` is 0 to 25,000, and the default diameter and empty spool have the same [limits](#limits) as a spool's. `defaultPrinterId` is an ID.
 
 - **200** → `{ "workspace": {...} }` (the full, merged workspace, in the same shape as `GET`)
-- **400** → a field is unknown or has the wrong type
+- **400** → a field is unknown or has a value it can't hold
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no such workspace
 
@@ -249,14 +300,14 @@ List every spool in the workspace.
 
 ### `POST /workspaces/{workspaceId}/spools`
 
-Add a spool. Required fields: `brand`, `materialType`, `materialName`, `status` (non-empty strings), `netWeightG`, `remainingWeightG`, `filamentDiameterMm` (numbers), `tags` (an array of strings). `status` is one of `in_use`, `stored`, `empty` or `archived`. Every other `Spool` field (see [`openapi.yaml`](../openapi.yaml) for the full ~40-field list — print temperatures, drying profile, OpenPrintTag identifiers, NFC tag status, purchase info, etc.) is optional.
+Add a spool. Required fields: `brand`, `materialType`, `materialName`, `status`, `netWeightG`, `remainingWeightG`, `filamentDiameterMm` and `tags` (a list, which may be empty). See [Limits](#limits) for what each can hold. `status` is one of `in_use`, `stored`, `empty` or `archived`. Every other `Spool` field (see [`openapi.yaml`](../openapi.yaml) for the full ~40-field list — print temperatures, drying profile, OpenPrintTag identifiers, NFC tag status, purchase info, etc.) is optional.
 
-`id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt`, `weighedAt`, `loadedInPrinterId` and `loadedInSlot` are **always set by the server**. A value sent for one of them is discarded, like any other field that isn't part of a spool.
+`id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt`, `weighedAt`, `loadedInPrinterId` and `loadedInSlot` are **always set by the server**. Sending one of them is a `400`, like any other field that isn't part of a spool.
 
 The starting weight opens the spool's history (see `GET .../usage`). If only that second write fails, the spool is still created and the miss is logged.
 
 - **201** → `{ "spool": {...} }` (the full created spool, including server-assigned `id`/`createdAt`/`updatedAt`)
-- **400** → a required field is missing, or a field has a value it can't hold; `error.message` names which one
+- **400** → a required field is missing, or a field is unknown or has a value it can't hold
 - **403** → see [Authorization model](#authorization-model)
 
 ### `GET /workspaces/{workspaceId}/spools/{spoolId}`
@@ -273,7 +324,9 @@ Update a spool. Partial — send only the fields you want to change.
 
 Every `Spool` field is updatable **except**: `id`, `workspaceId`, `addedBy`, `createdAt`, `updatedAt`, `weighedAt` (server-controlled), `loadedInPrinterId` and `loadedInSlot` (set by loading and unloading a printer's slot), and the nested `tag` object (NFC tag hardware state, only set when the spool is created). Sending one of those, or a field that isn't part of a spool, is a `400`.
 
-Each present field is checked as on create: the right type, a known `status`, and only strings in `tags` and `certifications`.
+Each field that is sent is checked as on create. Fields that aren't sent aren't checked, so a spool saved before a limit existed can still be changed and put right.
+
+Two rules compare two fields: `remainingWeightG` can't be more than `netWeightG`, nor `minNozzleTempC` more than `maxNozzleTempC`. A request with only one of the two is compared with the other as it is saved, in the same write, so two people who change one each can't break the rule together.
 
 Send `null` to clear an optional field. Required ones (`brand`, `materialType`, `materialName`, `status`, `tags`, `netWeightG`, `remainingWeightG`, `filamentDiameterMm`) can change but not be cleared, so `null` there is a `400`.
 
@@ -284,7 +337,7 @@ Setting `remainingWeightG` counts as weighing the spool and sets `weighedAt`. A 
 When `remainingWeightG` changes, the new weight is also added to the spool's history (see `GET .../usage`). If only that second write fails, the update still succeeds and the miss is logged.
 
 - **200** → `{ "spool": {...} }` (the full, merged spool)
-- **400** → a field is unknown, or has a value it can't hold; `error.message` names which one
+- **400** → a field is unknown, or has a value it can't hold
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no spool with this ID in this workspace
 - **409** `WEIGHT_CHANGED` → the spool no longer weighs `expectedRemainingWeightG`
@@ -555,7 +608,7 @@ Request body:
 ```
 
 - **201** → `{ "member": {...} }`
-- **400** → `email` is missing
+- **400** → `email` is missing or isn't an email address
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no Filacrypt user has that email
 - **409** → `ALREADY_MEMBER`

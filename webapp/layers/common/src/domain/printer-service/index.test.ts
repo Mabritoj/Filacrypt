@@ -1,5 +1,6 @@
+import { parseInput } from 'input-validation';
 import { createFakeTable, type FakeTable } from '../../../test/fakeTable.js';
-import { PrinterService } from './index.js';
+import { PrinterService, loadSchema, printerSchema, printerUpdateSchema, slotNumberSchema } from './index.js';
 
 const WS = 'WORKSPACE#ws-1';
 let table: FakeTable;
@@ -270,21 +271,21 @@ describe('input', () => {
     [{ name: 'x'.repeat(81), slotCount: 0, slotWord: 'bay' }, 'name can be at most 80 characters; slotCount must be at least 1; slotWord must be one of: slot, tool'],
     [{ name: 'A', slotCount: 1, slotWord: 'slot', id: 'x' }, "id isn't a known field"],
   ])('a printer: %j', (body, message) => {
-    expect(() => service.toPrinterInput(body)).toThrow(expect.objectContaining({ statusCode: 400, message }));
+    expect(() => parseInput(printerSchema, body)).toThrow(expect.objectContaining({ statusCode: 400, message }));
   });
 
   test('a change may leave fields out, but not clear them', () => {
-    expect(service.toPrinterUpdate({ slotCount: 5 })).toEqual({ slotCount: 5 });
-    expect(() => service.toPrinterUpdate({ name: null })).toThrow('name must be text');
+    expect(parseInput(printerUpdateSchema, { slotCount: 5 })).toEqual({ slotCount: 5 });
+    expect(() => parseInput(printerUpdateSchema, { name: null })).toThrow('name must be text');
   });
 
   test('a load: the spool, and what the slot should hold', () => {
-    expect(service.toLoadInput({ spoolId: 'a', expectedSpoolId: null })).toEqual({ spoolId: 'a', expectedSpoolId: null });
-    expect(() => service.toLoadInput({ spoolId: 'a#b' })).toThrow("spoolId isn't in the right format");
+    expect(parseInput(loadSchema, { spoolId: 'a', expectedSpoolId: null })).toEqual({ spoolId: 'a', expectedSpoolId: null });
+    expect(() => parseInput(loadSchema, { spoolId: 'a#b' })).toThrow("spoolId isn't in the right format");
   });
 
   test.each(['0', '17', '1.5', 'x', '', '-1', '001'])('slot %j is refused', (value) => {
-    expect(() => service.toSlotNumber(value)).toThrow(expect.objectContaining({ statusCode: 400 }));
+    expect(() => parseInput(slotNumberSchema, value)).toThrow(expect.objectContaining({ statusCode: 400 }));
   });
 });
 

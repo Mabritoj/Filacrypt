@@ -1,5 +1,7 @@
+import { splitError } from '../../api/client';
 import type { NewSpool, SpoolUpdates } from '../../api/spools';
 import type { MaterialTag, Spool, SpoolStatus, UserPreferences } from '../../api/types';
+import { LIMITS } from '../../utils/limits';
 import { withFinish } from './finish';
 
 /** The facts a form can ask for. The finish is the spool's first tag. */
@@ -83,6 +85,38 @@ const REQUIRED_FIELDS: readonly SpoolField[] = [
   'remainingWeightG',
 ];
 
+/** The most each number can be, as stored. */
+const MOST: Record<NumberField, number> = {
+  filamentDiameterMm: LIMITS.diameterMm,
+  minNozzleTempC: LIMITS.nozzleTempC,
+  maxNozzleTempC: LIMITS.nozzleTempC,
+  minBedTempC: LIMITS.bedTempC,
+  idealChamberTempC: LIMITS.bedTempC,
+  dryingTempC: LIMITS.bedTempC,
+  maxVolumetricFlowMm3s: LIMITS.flowMm3s,
+  partCoolingFanPct: LIMITS.fanPct,
+  purchasePriceCents: LIMITS.priceCents,
+  dryingTimeMin: LIMITS.dryingTimeMin,
+  netWeightG: LIMITS.weightG,
+  remainingWeightG: LIMITS.weightG,
+  emptyContainerWeightG: LIMITS.emptySpoolG,
+  totalLengthMm: LIMITS.lengthMm,
+  densityGCm3: LIMITS.densityGCm3,
+};
+/** Zero makes no sense for these. */
+const ABOVE_ZERO: readonly SpoolField[] = ['filamentDiameterMm', 'netWeightG', 'densityGCm3'];
+
+/** The most characters each text can have. */
+const LONGEST: Partial<Record<SpoolField, number>> = {
+  brand: LIMITS.name,
+  materialName: LIMITS.materialName,
+  storageLocation: LIMITS.name,
+  vendor: LIMITS.name,
+  batchLot: LIMITS.code,
+  serial: LIMITS.code,
+  materialUuid: LIMITS.code,
+};
+
 const FEET_PER_METER = 3.28084;
 /** Two decimals at most, without trailing zeros. */
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -148,37 +182,95 @@ export function toFormValues(spool: SpoolDraft, preferences: UserPreferences): S
   };
 }
 
-/** What's wrong with the values, by field. Empty when they can be saved. */
+const YEAR_MS = 366 * 24 * 60 * 60 * 1000;
+
+/** Whether the API takes a date: from 2000 to a year from now. */
+export function isPlausibleDate(date: string): boolean {
+  return date >= '2000' && Date.parse(date) <= Date.now() + YEAR_MS;
+}
+
+function numberProblem(field: NumberField, value: number, unit: Unit): string | undefined {
+  if (Number.isNaN(value)) return 'Enter a number.';
+  const stored = unit.store(value);
+  const shown = (limit: number) => `${round(unit.show(limit)).toLocaleString()} ${unit.label}`;
+  if (stored > MOST[field]) return `Can be at most ${shown(MOST[field])}.`;
+  if (field.endsWith('TempC')) {
+    return stored < LIMITS.tempMinC ? `Must be at least ${shown(LIMITS.tempMinC)}.` : undefined;
+  }
+  if (value < 0) return "Can't be below zero.";
+  return stored === 0 && ABOVE_ZERO.includes(field) ? 'Must be above zero.' : undefined;
+}
+
+/**
+ * What's wrong with the values, by field, going by the API's own rules. Empty
+ * when they can be saved. `saved` is what a spool already has: only what was
+ * changed is checked, so an old value past a limit doesn't stop other edits.
+ */
 export function validateSpoolForm(
   values: SpoolFormValues,
   preferences: UserPreferences,
+  saved?: SpoolFormValues,
 ): SpoolFormErrors {
   const errors: SpoolFormErrors = {};
+  const isChecked = (...fields: SpoolField[]) =>
+    !saved || fields.some((field) => values[field] !== saved[field]);
   const number = (field: NumberField) =>
     values[field].trim() === '' ? undefined : Number(values[field]);
 
-  for (const field of Object.keys(numberUnits(preferences)) as NumberField[]) {
-    const value = number(field);
-    if (value === undefined) continue;
-    if (Number.isNaN(value)) errors[field] = 'Enter a number.';
-    else if (value < 0 && !field.endsWith('TempC')) errors[field] = "Can't be below zero.";
+  const units = numberUnits(preferences);
+  for (const field of (Object.keys(values) as SpoolField[]).filter((name) => isChecked(name))) {
+    const value = values[field].trim();
+    if (value === '') continue;
+    const longest = LONGEST[field] ?? Infinity;
+    if (isNumberField(field, units)) {
+      const problem = numberProblem(field, Number(value), units[field]);
+      if (problem) errors[field] = problem;
+    } else if (isDateField(field) && !isPlausibleDate(value)) {
+      errors[field] = 'Must be between the year 2000 and a year from now.';
+    } else if (value.length > longest) {
+      errors[field] = `Can be at most ${longest} characters.`;
+    }
   }
   for (const field of REQUIRED_FIELDS) {
     if (values[field].trim() === '') errors[field] = 'Every spool needs this.';
   }
-  if (values.colorHex !== '' && !/^#[0-9a-f]{6}$/i.test(values.colorHex)) {
+  if (isChecked('colorHex') && values.colorHex !== '' && !/^#[0-9a-f]{6}$/i.test(values.colorHex)) {
     errors.colorHex = 'Use a code like #cf9161.';
   }
 
   const [full, left] = [number('netWeightG'), number('remainingWeightG')];
-  if (!errors.netWeightG && full !== undefined && left !== undefined && full < left) {
+  if (
+    isChecked('netWeightG', 'remainingWeightG') &&
+    !errors.netWeightG &&
+    !errors.remainingWeightG &&
+    full !== undefined &&
+    left !== undefined &&
+    full < left
+  ) {
     errors.netWeightG = `There are still ${Math.round(left)} g left on it.`;
   }
   const [from, to] = [number('minNozzleTempC'), number('maxNozzleTempC')];
-  if (from !== undefined && to !== undefined && from > to) {
+  if (
+    isChecked('minNozzleTempC', 'maxNozzleTempC') &&
+    !errors.maxNozzleTempC &&
+    from !== undefined &&
+    to !== undefined &&
+    from > to
+  ) {
     errors.maxNozzleTempC = 'Lower than nozzle from.';
   }
   return errors;
+}
+
+/**
+ * A failed save of a form that shows these fields: what the API said about
+ * each, and a message for anything else. The finish is one of the tags.
+ */
+export function splitSpoolError(error: Error | null, shown: readonly SpoolField[]) {
+  const { fields, message } = splitError(error, [...shown, 'tags']);
+  const { tags, ...errors } = fields;
+  if (tags) errors.finish = tags;
+  return { errors: errors as SpoolFormErrors, message };
 }
 
 /**
@@ -217,9 +309,9 @@ export function toSpoolUpdates(
 export function toNewSpool(
   draft: SpoolDraft,
   updates: SpoolUpdates,
-  { workspaceId, addedBy, tag }: Pick<NewSpool, 'workspaceId' | 'addedBy' | 'tag'>,
+  tag?: NewSpool['tag'],
 ): NewSpool {
-  const facts = { status: 'in_use', ...draft, ...updates, workspaceId, addedBy, tag };
+  const facts = { status: 'in_use', ...draft, ...updates, tag };
   // On a new spool, a fact that was emptied is one that isn't known.
   const known = Object.entries(facts).filter(([, value]) => value !== null && value !== undefined);
   // The form insists on everything a spool can't do without.

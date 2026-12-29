@@ -3,7 +3,15 @@ import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
 
 import { fetchAuthSession } from 'aws-amplify/auth';
-import { apiFetch, apiFind, apiRequest, parseApiError, PERMISSION_DENIED_MESSAGE } from './client';
+import {
+  ApiError,
+  apiFetch,
+  apiFind,
+  apiRequest,
+  parseApiError,
+  PERMISSION_DENIED_MESSAGE,
+  splitError,
+} from './client';
 import { onSessionEnded } from './session';
 
 const mockFetchAuthSession = vi.mocked(fetchAuthSession);
@@ -126,6 +134,37 @@ describe('parseApiError', () => {
     const error = await parseApiError(response, 'Failed to do the thing: 500');
 
     expect(error.message).toBe('Failed to do the thing: 500');
+  });
+});
+
+describe('splitError', () => {
+  const refused = async () => {
+    const fields = [
+      { field: 'name', message: "can't be blank" },
+      { field: 'name', message: "isn't in the right format" },
+      { field: 'slots.0', message: 'must be a number' },
+    ];
+    const body = { error: { code: 'VALIDATION_ERROR', message: 'All of it', fields } };
+    return parseApiError(new Response(JSON.stringify(body), { status: 400 }), 'fallback');
+  };
+
+  it('has nothing to say without an error', () => {
+    expect(splitError(null, ['name'])).toEqual({ fields: {} });
+  });
+
+  it('puts the first problem of each field beside it, as a sentence', async () => {
+    expect(splitError(await refused(), ['name', 'slots', 'size'])).toEqual({
+      fields: { name: "Can't be blank.", slots: 'Must be a number.' },
+    });
+  });
+
+  it('keeps the message when it is about something the form does not show', async () => {
+    expect(splitError(await refused(), ['name'])).toEqual({
+      fields: { name: "Can't be blank." },
+      message: 'All of it',
+    });
+    expect(splitError(new ApiError('Taken', 409), ['name']).message).toBe('Taken');
+    expect(splitError(new Error('Offline'), ['name']).message).toBe('Offline');
   });
 });
 

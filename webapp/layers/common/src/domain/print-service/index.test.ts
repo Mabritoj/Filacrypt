@@ -1,6 +1,7 @@
+import { parseInput } from 'input-validation';
 import { createFakeTable, type FakeTable } from '../../../test/fakeTable.js';
 import { UsageService } from '../usage-service/index.js';
-import { PrintService, type Print, type PrintInput } from './index.js';
+import { PrintService, assignmentSchema, printSchema, type Print, type PrintInput } from './index.js';
 
 const WS = 'WORKSPACE#ws-1';
 const MMU = { id: 'mmu', name: 'MK3.9', slotCount: 5, slotWord: 'slot' as const };
@@ -26,7 +27,7 @@ const history = (id: string) => new UsageService({ table }).listUsageEvents(id);
 const prints = (id: string) => history(id).then((events) => events.filter(({ printId }) => printId));
 
 const input = (used: Record<string, unknown>[], more: Record<string, unknown> = {}): PrintInput =>
-  service.toPrintInput({ printId: 'print-1', printerId: 'mmu', name: 'Benchy.gcode', outcome: 'finished', startedAt: START, endedAt: END, used, ...more });
+  parseInput(printSchema, { printId: 'print-1', printerId: 'mmu', name: 'Benchy.gcode', outcome: 'finished', startedAt: START, endedAt: END, used, ...more });
 const record = (used: Record<string, unknown>[], inSlots: Record<number, string[]> = { 1: ['black'], 2: ['orange'] }, more = {}) =>
   service.recordPrint('ws-1', input(used, more), MMU, new Map(Object.entries(inSlots).map(([slot, ids]) => [Number(slot), ids])), 'user-1');
 const charges = ({ parts }: Print, slot = 1) => parts.find((part) => part.slot === slot)!.charges;
@@ -388,19 +389,13 @@ describe('moving to another spool', () => {
 
     expect([left('black'), left('orange')]).toEqual([500, 450]);
   });
-
-  test('onto the spool it is already on is a 400', async () => {
-    await record([{ slot: 1, grams: 42 }]);
-
-    await expect(move({ spoolId: 'black' })).rejects.toMatchObject({ statusCode: 400 });
-  });
 });
 
 describe('input', () => {
   const body = { printId: 'p', printerId: 'mmu', name: ' Benchy ', outcome: 'finished', startedAt: '2026-12-28T11:00:00+01:00', endedAt: END, used: [] };
 
   test('trims the name and puts times in UTC', () => {
-    expect(service.toPrintInput(body)).toMatchObject({ name: 'Benchy', startedAt: START });
+    expect(parseInput(printSchema, body)).toMatchObject({ name: 'Benchy', startedAt: START });
   });
 
   test.each([
@@ -417,11 +412,12 @@ describe('input', () => {
     ['an ID with a #', { printId: 'a#b' }, "printId isn't in the right format"],
     ['an unknown field', { user: 'x' }, "user isn't a known field"],
   ])('%s is a 400', (_what, change, message) => {
-    expect(() => service.toPrintInput({ ...body, ...change })).toThrow(expect.objectContaining({ statusCode: 400, message }));
+    expect(() => parseInput(printSchema, { ...body, ...change })).toThrow(expect.objectContaining({ statusCode: 400, message }));
   });
 
   test('a move needs a spool, and keeps at least nothing', () => {
-    expect(service.toAssignmentInput({ spoolId: 'a', fromSpoolId: 'b', keepWeightG: 3 })).toEqual({ spoolId: 'a', fromSpoolId: 'b', keepWeightG: 3 });
-    expect(() => service.toAssignmentInput({ keepWeightG: -1 })).toThrow('spoolId is required; keepWeightG must be at least 0');
+    expect(parseInput(assignmentSchema, { spoolId: 'a', fromSpoolId: 'b', keepWeightG: 3 })).toEqual({ spoolId: 'a', fromSpoolId: 'b', keepWeightG: 3 });
+    expect(() => parseInput(assignmentSchema, { keepWeightG: -1 })).toThrow('spoolId is required; keepWeightG must be at least 0');
+    expect(() => parseInput(assignmentSchema, { spoolId: 'a', fromSpoolId: 'a' })).toThrow('spoolId must be another spool than the one it is on');
   });
 });

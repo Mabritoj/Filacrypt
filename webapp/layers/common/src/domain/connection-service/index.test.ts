@@ -1,5 +1,6 @@
+import { parseInput } from 'input-validation';
 import { createFakeTable, type FakeTable } from '../../../test/fakeTable.js';
-import { ConnectionService } from './index.js';
+import { ConnectionService, connectionSchema, connectionUpdateSchema, printerReportSchema } from './index.js';
 
 const CORE = { id: 'core-1', name: 'CORE One', slotCount: 1, slotWord: 'slot' as const };
 const MMU = { id: 'mmu-7', name: 'MK3.9 in the shed', slotCount: 5, slotWord: 'slot' as const };
@@ -138,8 +139,8 @@ test('renames a connection', async () => {
 });
 
 test('checks what is sent', () => {
-  expect(() => service.toConnectionInput({ name: ' ', secretHash: 'x' })).toThrow("name can't be blank; secretHash isn't a known field");
-  expect(() => service.toConnectionUpdate({ printers: [{ id: 'core-1' }] })).toThrow('printers.0.printerId is required');
-  expect(() => service.toPrinterReport({ printers: [CORE, CORE] })).toThrow('printers names a printer more than once');
-  expect(() => service.toPrinterReport({ printers: [{ ...CORE, slotCount: 17 }] })).toThrow('printers.0.slotCount can be at most 16');
+  expect(() => parseInput(connectionSchema, { name: ' ', secretHash: 'x' })).toThrow("name can't be blank; secretHash isn't a known field");
+  expect(() => parseInput(connectionUpdateSchema, { printers: [{ id: 'core-1' }] })).toThrow('printers.0.printerId is required');
+  expect(() => parseInput(printerReportSchema, { printers: [CORE, CORE] })).toThrow('printers names a printer more than once');
+  expect(() => parseInput(printerReportSchema, { printers: [{ ...CORE, slotCount: 17 }] })).toThrow('printers.0.slotCount can be at most 16');
 });

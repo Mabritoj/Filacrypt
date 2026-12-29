@@ -2,19 +2,6 @@ import { randomUUID } from 'crypto';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { httpError } from 'domain-errors';
 
-interface EventWithPathParameters {
-  pathParameters?: Record<string, string | undefined>;
-}
-
-/** A path parameter. Throws when it's missing, rather than let "undefined" into a DynamoDB key. */
-export function getPathParam(event: EventWithPathParameters, name: string): string {
-  const value = event.pathParameters?.[name];
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new Error(`Missing required path parameter: ${name}`);
-  }
-  return value;
-}
-
 /** The signed-in user's ID, from the JWT authorizer's `sub` claim. */
 export function getUserId(event: APIGatewayProxyEventV2WithJWTAuthorizer): string {
   const sub = event.requestContext.authorizer.jwt.claims.sub;

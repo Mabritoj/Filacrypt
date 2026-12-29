@@ -20,16 +20,34 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
 
 export const PERMISSION_DENIED_MESSAGE = "You don't have permission to do that.";
 
+/** Something wrong with one part of what was sent. */
+export interface FieldProblem {
+  /** Where, e.g. `name` or `tags.0`. */
+  field: string;
+  /** What, to follow the field's name, e.g. "can't be blank". */
+  message: string;
+}
+
+/** The `error` in the body of a failure. */
+export interface ErrorBody {
+  code?: string;
+  message?: string;
+  fields?: FieldProblem[];
+}
+
 /** A failure the API answered with. `code` says which one, e.g. `SLOT_CHANGED`. */
 export class ApiError extends Error {
   readonly status: number;
   readonly code?: string;
+  /** What was wrong with the request, when that's why it failed. */
+  readonly fields: FieldProblem[];
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(message: string, status: number, code?: string, fields: FieldProblem[] = []) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.code = code;
+    this.fields = fields;
   }
 }
 
@@ -39,10 +57,30 @@ export async function parseApiError(response: Response, fallback: string): Promi
   }
   try {
     const body = await response.json();
-    return new ApiError(body.error?.message ?? fallback, response.status, body.error?.code);
+    const { message, code, fields }: ErrorBody = body.error ?? {};
+    return new ApiError(message ?? fallback, response.status, code, fields);
   } catch {
     return new ApiError(fallback, response.status);
   }
+}
+
+/**
+ * A failed save, split over its form: what's wrong with each field the form
+ * shows, to put beside it, and a message for anything else.
+ */
+export function splitError<Field extends string>(
+  error: Error | null,
+  shown: readonly Field[],
+): { fields: Partial<Record<Field, string>>; message?: string } {
+  const problems = error instanceof ApiError ? error.fields : [];
+  const fields: Partial<Record<Field, string>> = {};
+  let hidden = problems.length === 0;
+  for (const { field, message } of problems) {
+    const place = shown.find((name) => name === field.split('.')[0]);
+    if (place) fields[place] ??= `${message[0].toUpperCase()}${message.slice(1)}.`;
+    else hidden = true;
+  }
+  return { fields, message: hidden ? error?.message : undefined };
 }
 
 interface ApiRequest {

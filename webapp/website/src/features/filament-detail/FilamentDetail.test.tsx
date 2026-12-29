@@ -4,6 +4,7 @@ import { render } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse, delay } from 'msw';
+import { refusal } from '../../test/helpers';
 import { server } from '../../test/msw/server';
 import { FilamentDetail } from './FilamentDetail';
 import type { Printer, Spool } from '../../api/types';
@@ -286,6 +287,17 @@ describe('FilamentDetail', () => {
       fireEvent(document, new Event('visibilitychange', { bubbles: true }));
 
       expect(await screen.findByText(/It has 678 g now/)).toBeInTheDocument();
+    });
+
+    it('goes up to a full spool, even for one with more on it than that', async () => {
+      mockSpool({ remainingWeightG: 1200 });
+      await openSpool();
+
+      click('Update weight');
+
+      expect(slider()).toHaveValue('1000');
+      expect(slider()).toHaveAttribute('max', '1000');
+      expect(screen.getByText('200 g used')).toBeInTheDocument();
     });
 
     it('keeps the slider where it was when saving fails', async () => {
@@ -594,6 +606,35 @@ describe('FilamentDetail', () => {
 
       expect(await screen.findByText('Could not save changes')).toBeInTheDocument();
       expect(within(editPanel()).getByLabelText('Brand')).toHaveValue('New Brand');
+    });
+  });
+
+  describe('an edit the API refuses', () => {
+    const refuse = (...fields: Parameters<typeof refusal>) =>
+      server.use(http.patch(`${API}/spools/:id`, () => refusal(...fields)));
+
+    it('is explained beside the field, with its group opened', async () => {
+      await openSpool();
+      refuse({ field: 'vendor', message: 'can be at most 80 characters' });
+      click('Edit');
+      type('Brand', 'New Brand');
+      click('Save changes');
+
+      const vendor = within(editPanel()).getByLabelText('Vendor');
+      await waitFor(() => expect(vendor).toHaveFocus());
+      expect(vendor).toHaveAccessibleDescription('Can be at most 80 characters.');
+      expect(vendor).toBeVisible();
+      expect(within(editPanel()).queryByText('Refused')).not.toBeInTheDocument();
+    });
+
+    it('is explained at the bottom when the panel has no such field', async () => {
+      await openSpool();
+      refuse({ field: 'remainingWeightG', message: "can't be more than the full weight" });
+      click('Edit');
+      type('Brand', 'New Brand');
+      click('Save changes');
+
+      expect(await within(editPanel()).findByText('Refused')).toBeInTheDocument();
     });
   });
 

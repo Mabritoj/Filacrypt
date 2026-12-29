@@ -24,11 +24,26 @@ export function useSpoolForm(spool: SpoolDraft) {
   const [values, setValues] = useState(initial);
   const [errors, setErrors] = useState<SpoolFormErrors>({});
 
+  /** Points at what's wrong, with the first of it in focus. */
+  function showErrors(
+    found: SpoolFormErrors,
+    form: HTMLFormElement,
+    onInvalid?: (fields: SpoolField[]) => void,
+  ) {
+    // Rendered right away, so the field can take the focus.
+    flushSync(() => {
+      setErrors(found);
+      onInvalid?.(Object.keys(found) as SpoolField[]);
+    });
+    form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }
+
   return {
     id,
     values,
     errors,
     units: numberUnits(preferences),
+    showErrors,
     changed: JSON.stringify(values) !== JSON.stringify(initial),
     fieldId: (field: SpoolField) => `${id}-${field}`,
 
@@ -55,7 +70,9 @@ export function useSpoolForm(spool: SpoolDraft) {
         onInvalid,
       }: { entered?: SpoolFormValues; onInvalid?: (fields: SpoolField[]) => void } = {},
     ) {
-      const found = validateSpoolForm(entered, preferences);
+      // One that is already saved has an ID.
+      const saved = spool.id ? initial : undefined;
+      const found = validateSpoolForm(entered, preferences, saved);
       // A number input reports half-typed text ("1e") as empty, which would
       // otherwise be saved as leaving the field blank.
       for (const input of form.querySelectorAll('input')) {
@@ -63,15 +80,10 @@ export function useSpoolForm(spool: SpoolDraft) {
           found[input.id.slice(id.length + 1) as SpoolField] = 'Enter a number.';
         }
       }
-      const invalid = Object.keys(found) as SpoolField[];
-      if (invalid.length === 0) return toSpoolUpdates(initial, entered, spool, preferences);
-
-      // Rendered right away, so the field can take the focus.
-      flushSync(() => {
-        setErrors(found);
-        onInvalid?.(invalid);
-      });
-      form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+      if (Object.keys(found).length === 0) {
+        return toSpoolUpdates(initial, entered, spool, preferences);
+      }
+      showErrors(found, form, onInvalid);
       return null;
     },
   };

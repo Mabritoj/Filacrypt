@@ -72,7 +72,7 @@ describe('POST /workspaces/{workspaceId}/members', () => {
     const result = await invite({});
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'email is required' } });
+    expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'email is required' });
     expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
   });
 
@@ -129,7 +129,7 @@ describe('PATCH /workspaces/{workspaceId}/members/{userId}/role', () => {
     const result = await setRole({ role });
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: "role must be 'admin' or 'member'" } });
+    expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'role must be one of: admin, member' });
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
@@ -180,9 +180,9 @@ describe('PATCH /workspaces/{workspaceId}/members/{userId}/permissions', () => {
   });
 
   test.each([
-    [{ filamentPermissions: { read: 'yes' } }, 'read must be a boolean'],
-    [{ filamentPermissions: { archive: true } }, 'Unrecognized permission key: archive'],
-    [{}, 'filamentPermissions is required and must be an object'],
+    [{ filamentPermissions: { read: 'yes' } }, 'filamentPermissions.read must be true or false'],
+    [{ filamentPermissions: { archive: true } }, "filamentPermissions.archive isn't a known field"],
+    [{}, 'filamentPermissions is required'],
   ])('returns 400 without writing for %j', async (body, message) => {
     const result = await setPermissions(body);
 

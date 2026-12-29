@@ -50,6 +50,28 @@ const printSlot = { workspaceId: 'ws-1', printId: 'print-1', slot: '3' };
 const connection = { workspaceId: 'ws-1', connectionId: 'connection-1' };
 const member = { workspaceId: 'ws-1', userId: 'user-2' };
 
+/** A body each route that takes one accepts. */
+const BODIES: Record<string, object> = {
+  'PATCH /workspaces/ws-1': { lowStockThresholdG: 100 },
+  'POST /workspaces/ws-1/spools': {
+    brand: 'Prusament', materialType: 'PLA', materialName: 'Galaxy Black', tags: [], netWeightG: 1000, remainingWeightG: 1000, filamentDiameterMm: 1.75, status: 'stored',
+  },
+  'PATCH /workspaces/ws-1/spools/spool-1': { brand: 'Prusament' },
+  'POST /workspaces/ws-1/members': { email: 'ada@example.com' },
+  'PATCH /workspaces/ws-1/members/user-2/role': { role: 'admin' },
+  'PATCH /workspaces/ws-1/members/user-2/permissions': { filamentPermissions: { read: true } },
+  'POST /workspaces/ws-1/printers': { name: 'MK4', slotCount: 5, slotWord: 'slot' },
+  'PATCH /workspaces/ws-1/printers/printer-1': { name: 'MK4' },
+  'PUT /workspaces/ws-1/printers/printer-1/slots/3': { spoolId: 'spool-1' },
+  'POST /workspaces/ws-1/prints': {
+    printId: 'print-1', printerId: 'printer-1', name: 'Benchy', outcome: 'finished', startedAt: '2026-12-28T10:00:00.000Z', endedAt: '2026-12-28T11:00:00.000Z', used: [],
+  },
+  'PUT /workspaces/ws-1/prints/print-1/slots/3/spool': { spoolId: 'spool-1' },
+  'POST /workspaces/ws-1/connections': { name: 'Workshop' },
+  'PATCH /workspaces/ws-1/connections/connection-1': { name: 'Workshop' },
+  'PUT /workspaces/ws-1/connections/connection-1/printers': { printers: [] },
+};
+
 /** [method, path, expectedOrchestrator, pathParameters] */
 const ROUTES: [string, string, string, Record<string, string>][] = [
   ['GET', '/workspaces/ws-1', 'handleGetWorkspace', ws],
@@ -83,7 +105,7 @@ const ROUTES: [string, string, string, Record<string, string>][] = [
 ];
 
 const send = (method: string, url: string, pathParameters?: Record<string, string>, headers?: Record<string, string>) =>
-  handler(workspaceEvent(method, url, { pathParameters, body: {}, headers }));
+  handler(workspaceEvent(method, url, { pathParameters, body: BODIES[`${method} ${url}`], headers }));
 
 describe('route dispatch', () => {
   it.each(ROUTES)('%s %s -> %s', async (method, url, expected, pathParameters) => {
@@ -108,7 +130,7 @@ describe('route dispatch', () => {
     expect(ROUTES.map(([method, url]) => `${method} ${pattern(url)}`).sort()).toEqual(routesTo('workspace'));
   });
 
-  it("passes API Gateway's request ID as the correlation id, with the caller, path ids and raw body", async () => {
+  it("passes API Gateway's request ID as the correlation id, with the caller and the checked path and body", async () => {
     await handler(
       workspaceEvent('PATCH', '/workspaces/ws-1/members/user-2/role', {
         pathParameters: member,
@@ -116,11 +138,44 @@ describe('route dispatch', () => {
         requestId: 'req-test',
       }),
     );
-    expect(calls).toEqual([{ name: 'handleUpdateMemberRole', args: ['req-test', 'ws-1', 'user-2', '{"role":"admin"}'] }]);
+    expect(calls).toEqual([{ name: 'handleUpdateMemberRole', args: ['req-test', 'ws-1', 'user-2', 'admin'] }]);
 
     calls.length = 0;
-    await handler(workspaceEvent('POST', '/workspaces/ws-1/spools', { pathParameters: ws, body: {}, requestId: 'req-test' }));
-    expect(calls[0].args.slice(0, 3)).toEqual(['req-test', { userId: 'user-1', role: 'owner' }, 'ws-1']);
+    const spoolBody = BODIES['POST /workspaces/ws-1/spools'];
+    await handler(workspaceEvent('POST', '/workspaces/ws-1/spools', { pathParameters: ws, body: spoolBody, requestId: 'req-test' }));
+    expect(calls[0].args).toEqual(['req-test', { userId: 'user-1', role: 'owner' }, 'ws-1', spoolBody]);
+  });
+
+  it('passes a slot on as a number, with what it should hold', async () => {
+    const event = workspaceEvent('DELETE', '/workspaces/ws-1/printers/printer-1/slots/3', { pathParameters: slot });
+    await handler({ ...event, queryStringParameters: { expectedSpoolId: 'spool-1' } });
+    expect(calls[0].args.slice(2)).toEqual(['ws-1', 'printer-1', 3, 'spool-1']);
+  });
+});
+
+describe('input', () => {
+  it.each(Object.keys(BODIES))('%s refuses a field it does not know, and does nothing', async (route) => {
+    const [method, url] = route.split(' ');
+    const pathParameters = ROUTES.find((row) => row[0] === method && row[1] === url)![3];
+    const res = await handler(workspaceEvent(method, url, { pathParameters, body: { ...BODIES[route], extra: 1 } }));
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body as string).error.message).toContain("extra isn't a known field");
+    expect(calls).toEqual([]);
+  });
+
+  it('lists what is wrong with the path and the body in one answer', async () => {
+    const res = await handler(
+      workspaceEvent('PUT', '/workspaces/ws-1/printers/a%23b/slots/17', { pathParameters: { workspaceId: 'ws-1', printerId: 'a#b', slot: '17' }, body: { spoolId: 5 } }),
+    );
+    expect(JSON.parse(res.body as string).error).toEqual({
+      code: 'VALIDATION_ERROR',
+      message: "printerId isn't in the right format; slot must be a whole number from 1 to 16; spoolId must be text",
+      fields: [
+        { field: 'printerId', message: "isn't in the right format" },
+        { field: 'slot', message: 'must be a whole number from 1 to 16' },
+        { field: 'spoolId', message: 'must be text' },
+      ],
+    });
   });
 });
 
@@ -236,14 +291,14 @@ describe('web layer concerns', () => {
   });
 
   it('never lets a connection act as a person, whatever the authorizer said', async () => {
-    const res = await handler(workspaceEvent('POST', '/workspaces/ws-1/connections', { pathParameters: ws, body: {}, connection: 'connection-1' }));
+    const res = await handler(workspaceEvent('POST', '/workspaces/ws-1/connections', { pathParameters: ws, body: BODIES['POST /workspaces/ws-1/connections'], connection: 'connection-1' }));
     expect(res.statusCode).toBe(500);
     expect(calls).toEqual([]);
   });
 
-  it('maps a missing path parameter to a 500 rather than crashing', async () => {
+  it('refuses a missing path parameter rather than crashing', async () => {
     const res = await send('GET', '/workspaces/ws-1/spools', {});
-    expect(res.statusCode).toBe(500);
+    expect(res.statusCode).toBe(400);
     expect(calls).toEqual([]);
   });
 });

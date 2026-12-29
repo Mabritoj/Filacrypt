@@ -66,9 +66,16 @@ async function updateSpoolList(
   if (reading) void queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
+/** What adding a spool sends. The API knows the rest, and refuses it. */
 export type NewSpool = Omit<
   Spool,
-  'id' | 'createdAt' | 'updatedAt' | 'loadedInPrinterId' | 'loadedInSlot'
+  | 'id'
+  | 'workspaceId'
+  | 'addedBy'
+  | 'createdAt'
+  | 'updatedAt'
+  | 'loadedInPrinterId'
+  | 'loadedInSlot'
 >;
 
 /** The fields to change. `null` clears an optional one. */

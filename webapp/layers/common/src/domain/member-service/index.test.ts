@@ -1,7 +1,8 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, BatchGetCommand, GetCommand, PutCommand, QueryCommand, DeleteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { config } from 'env-config';
-import { MemberService, canRemoveMember, hasFilamentPermission, isOwnerOrAdmin, type Member } from './index.js';
+import { parseInput } from 'input-validation';
+import { MemberService, canRemoveMember, hasFilamentPermission, inviteSchema, isOwnerOrAdmin, permissionsSchema, roleSchema, type Member } from './index.js';
 
 const service = new MemberService();
 
@@ -285,33 +286,27 @@ describe('updateMemberRole owner guard', () => {
   });
 });
 
-describe('request parsing', () => {
-  test('toInviteEmail trims and requires an email', () => {
-    expect(service.toInviteEmail({ email: '  ada@example.com ' })).toBe('ada@example.com');
-    expect(() => service.toInviteEmail({})).toThrow(expect.objectContaining({ statusCode: 400, message: 'email is required' }));
-    expect(() => service.toInviteEmail({ email: '   ' })).toThrow(expect.objectContaining({ statusCode: 400 }));
-  });
-
-  test("toAssignableRole accepts only 'admin' or 'member'", () => {
-    expect(service.toAssignableRole({ role: 'admin' })).toBe('admin');
-    for (const role of ['owner', 'superuser', 5, undefined]) {
-      expect(() => service.toAssignableRole({ role })).toThrow(
-        expect.objectContaining({ statusCode: 400, message: "role must be 'admin' or 'member'" }),
-      );
+describe('input', () => {
+  test('an invite needs an email address', () => {
+    expect(parseInput(inviteSchema, { email: '  ada@example.com ' })).toEqual({ email: 'ada@example.com' });
+    expect(() => parseInput(inviteSchema, { role: 'admin' })).toThrow("email is required; role isn't a known field");
+    for (const email of ['   ', 'ada', 'ada@example', 'a da@example.com']) {
+      expect(() => parseInput(inviteSchema, { email })).toThrow('email must be an email address');
     }
+    expect(() => parseInput(inviteSchema, { email: `${'x'.repeat(250)}@example.com` })).toThrow('email can be at most 254 characters');
   });
 
-  test('toPermissionUpdates validates the object, its keys and value types', () => {
-    expect(service.toPermissionUpdates({ filamentPermissions: { read: true, delete: false } })).toEqual({ read: true, delete: false });
-    expect(() => service.toPermissionUpdates({})).toThrow(
-      expect.objectContaining({ message: 'filamentPermissions is required and must be an object' }),
-    );
-    expect(() => service.toPermissionUpdates({ filamentPermissions: [] })).toThrow(expect.objectContaining({ statusCode: 400 }));
-    expect(() => service.toPermissionUpdates({ filamentPermissions: { admin: true } })).toThrow(
-      expect.objectContaining({ message: 'Unrecognized permission key: admin' }),
-    );
-    expect(() => service.toPermissionUpdates({ filamentPermissions: { read: 'yes' } })).toThrow(
-      expect.objectContaining({ message: 'read must be a boolean' }),
+  test('a role is admin or member, never owner', () => {
+    expect(parseInput(roleSchema, { role: 'admin' })).toEqual({ role: 'admin' });
+    expect(() => parseInput(roleSchema, { role: 'owner' })).toThrow('role must be one of: admin, member');
+    expect(() => parseInput(roleSchema, {})).toThrow('role is required');
+  });
+
+  test('permissions are any of the four, each on or off', () => {
+    expect(parseInput(permissionsSchema, { filamentPermissions: { read: true, delete: false } })).toEqual({ filamentPermissions: { read: true, delete: false } });
+    expect(() => parseInput(permissionsSchema, {})).toThrow('filamentPermissions is required');
+    expect(() => parseInput(permissionsSchema, { filamentPermissions: { admin: true, read: 'yes' } })).toThrow(
+      "filamentPermissions.read must be true or false; filamentPermissions.admin isn't a known field",
     );
   });
 });

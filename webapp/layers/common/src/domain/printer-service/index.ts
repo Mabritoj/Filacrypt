@@ -2,12 +2,11 @@ import { randomUUID } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, isTransactionOutdated, type Table, type TransactOperation } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { omitDynamoKeys } from 'dynamo-utils';
-import { identifier, parseInput, text, z } from 'input-validation';
+import { identifier, LIMITS, text, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 
 const logger = createLogger('printer-service');
 
-export const MAX_SLOTS = 16;
 /** How many earlier spools `getSlot` lists, and how many loads it looks back through for them. */
 const RECENT_SPOOLS = 10;
 const RECENT_LOADS = 50;
@@ -45,13 +44,16 @@ export interface SlotDetails {
   recentSpoolIds: string[];
 }
 
-const printerSchema = z.strictObject({
-  name: text(80),
-  slotCount: z.int().min(1).max(MAX_SLOTS),
+/** What adding a printer takes. */
+export const printerSchema = z.strictObject({
+  name: text(LIMITS.name),
+  slotCount: z.int().min(1).max(LIMITS.slots),
   slotWord: z.enum(SLOT_WORDS),
 });
-const printerUpdateSchema = printerSchema.partial();
-const loadSchema = z
+/** What changing one takes: any of the same. */
+export const printerUpdateSchema = printerSchema.partial();
+/** What loading a slot takes: a spool, or the tag a printer read. */
+export const loadSchema = z
   .strictObject({
     spoolId: identifier().optional(),
     expectedSpoolId: identifier().nullable().optional(),
@@ -61,7 +63,14 @@ const loadSchema = z
   .refine(({ tagInstanceUuid, expectedSpoolId }) => tagInstanceUuid === undefined || expectedSpoolId === undefined, {
     error: "can't go with tagInstanceUuid",
     path: ['expectedSpoolId'],
-  });
+  })
+  .transform((input) => input as LoadInput | TagInput);
+
+/** The slot number in a path. */
+export const slotNumberSchema = z
+  .string()
+  .refine((value) => /^\d{1,2}$/.test(value) && Number(value) >= 1 && Number(value) <= LIMITS.slots, { error: `must be a whole number from 1 to ${LIMITS.slots}` })
+  .transform(Number);
 
 export type PrinterInput = z.output<typeof printerSchema>;
 export type PrinterUpdate = z.output<typeof printerUpdateSchema>;
@@ -186,27 +195,6 @@ export class PrinterService {
 
   constructor({ table }: { table?: Table } = {}) {
     this.table = table ?? getMainTable();
-  }
-
-  toPrinterInput(body: Record<string, unknown>): PrinterInput {
-    return parseInput(printerSchema, body);
-  }
-
-  toPrinterUpdate(body: Record<string, unknown>): PrinterUpdate {
-    return parseInput(printerUpdateSchema, body);
-  }
-
-  toLoadInput(body: Record<string, unknown>): LoadInput | TagInput {
-    return parseInput(loadSchema, body) as LoadInput | TagInput;
-  }
-
-  /** The slot number in a path. */
-  toSlotNumber(value: string): number {
-    const slot = /^\d{1,2}$/.test(value) ? Number(value) : 0;
-    if (slot < 1 || slot > MAX_SLOTS) {
-      throw httpError(400, 'VALIDATION_ERROR', `The slot must be a whole number from 1 to ${MAX_SLOTS}`);
-    }
-    return slot;
   }
 
   /** Every printer with what is loaded in it, oldest first. */

@@ -21,6 +21,10 @@ info:
     `{ "workspace": ... }`, `{ "spools": [...] }`, etc.) — never a bare array
     or scalar at the top level.
 
+    Every route checks its path, query and body before anything else. A `400`
+    `VALIDATION_ERROR` lists every field that is wrong, and a field that isn't
+    described here is wrong too. A body can be at most 64 KB.
+
     The inventory assistant is not part of this API: it streams its answers from
     `https://filacrypt.com/chat`. See `docs/api.md`.
   contact:
@@ -112,9 +116,7 @@ paths:
       description: >
         Partial update — only the keys present inside `preferences` are
         changed. There's no way to update `name`/`username`/`email` here;
-        Profile is read-only. Each present preference key is validated
-        against its fixed set of allowed values (`currency` is free-form,
-        not enum-validated). Unknown keys are ignored.
+        Profile is read-only. `currency` has to be a code that exists.
       requestBody:
         required: true
         content:
@@ -133,7 +135,7 @@ paths:
                   user:
                     $ref: '#/components/schemas/User'
         '400':
-          description: "`preferences` isn't an object, a key in it has a value outside its allowed set, or the body isn't a JSON object"
+          description: "`preferences` is missing, or a key in it is unknown or has a value it can't hold; or the body isn't a JSON object"
           content:
             application/json:
               schema:
@@ -366,7 +368,7 @@ paths:
         the owner membership record, all in one transaction. Enforces
         case-insensitive username uniqueness. **Idempotent**: calling this
         again for an already-provisioned user returns their existing data
-        with `200`, whatever the body says.
+        with `200`, whatever name is sent.
       requestBody:
         required: true
         content:
@@ -387,7 +389,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/UserAndWorkspaces'
         '400':
-          description: Missing or blank `name`/`username`, or the body isn't a JSON object
+          description: "`name` or `username` is missing, blank or too long, or the username has a character it can't have; or the body isn't a JSON object"
           content:
             application/json:
               schema:
@@ -465,7 +467,7 @@ paths:
                   workspace:
                     $ref: '#/components/schemas/Workspace'
         '400':
-          description: A field is unknown or has a value it can't hold (`error.message` says which), or the body isn't a JSON object
+          description: A field is unknown or has a value it can't hold (`error.fields` lists them all), or the body isn't a JSON object
           content:
             application/json:
               schema:
@@ -516,8 +518,8 @@ paths:
       operationId: createSpool
       description: >
         `id`, `workspaceId`, `addedBy`, `createdAt` and `updatedAt` are always
-        set by the server. A value sent for one of them is ignored, like any
-        other field that isn't in `NewSpool`. The starting weight opens the
+        set by the server. Sending one of them is a `400`, like any other field
+        that isn't in `NewSpool`. The starting weight opens the
         spool's usage history. Needs filament `create`.
       requestBody:
         required: true
@@ -537,7 +539,7 @@ paths:
                   spool:
                     $ref: '#/components/schemas/Spool'
         '400':
-          description: A required field is missing, or a field has a value it can't hold (`error.message` says which), or the body isn't a JSON object
+          description: A required field is missing, or a field has a value it can't hold (`error.fields` lists them all), or the body isn't a JSON object
           content:
             application/json:
               schema:
@@ -606,7 +608,7 @@ paths:
                   spool:
                     $ref: '#/components/schemas/Spool'
         '400':
-          description: A field is unknown or has a value it can't hold (`error.message` says which), or the body isn't a JSON object
+          description: A field is unknown or has a value it can't hold (`error.fields` lists them all), or the body isn't a JSON object
           content:
             application/json:
               schema:
@@ -1685,8 +1687,8 @@ components:
             fields:
               type: array
               description: >
-                With `VALIDATION_ERROR` on the printer routes: every field that is
-                wrong. The other routes name only the first, in `message`.
+                With `VALIDATION_ERROR`: every field that is wrong, at most 50. Not
+                when it isn't about a field, such as a body that isn't JSON.
               items:
                 type: object
                 required: [field, message]
@@ -1745,6 +1747,7 @@ components:
 
     UpdatePreferencesInput:
       type: object
+      additionalProperties: false
       required: [preferences]
       description: >
         Partial update to `preferences` only — every key inside `preferences`
@@ -1754,6 +1757,7 @@ components:
       properties:
         preferences:
           type: object
+          additionalProperties: false
           properties:
             weightUnit:
               type: string
@@ -1766,6 +1770,7 @@ components:
               enum: [m, ft]
             currency:
               type: string
+              description: An ISO 4217 code
               example: USD
             theme:
               type: string
@@ -1903,6 +1908,7 @@ components:
 
     DeleteAccountInput:
       type: object
+      additionalProperties: false
       properties:
         workspaceResolutions:
           type: object
@@ -1959,15 +1965,18 @@ components:
 
     InviteMemberInput:
       type: object
+      additionalProperties: false
       required: [email]
       properties:
         email:
           type: string
+          maxLength: 254
           format: email
           description: Matched case-insensitively
 
     UpdateMemberRoleInput:
       type: object
+      additionalProperties: false
       required: [role]
       properties:
         role:
@@ -1976,6 +1985,7 @@ components:
 
     UpdateMemberPermissionsInput:
       type: object
+      additionalProperties: false
       required: [filamentPermissions]
       properties:
         filamentPermissions:
@@ -1994,12 +2004,18 @@ components:
 
     SetupProfileInput:
       type: object
+      additionalProperties: false
       required: [name, username]
       properties:
         name:
           type: string
+          minLength: 1
+          maxLength: 80
         username:
           type: string
+          minLength: 3
+          maxLength: 30
+          pattern: '^[\w.-]*$'
           description: Checked case-insensitively against every existing username
 
     Workspace:
@@ -2036,16 +2052,25 @@ components:
 
     UpdateWorkspaceInput:
       type: object
+      additionalProperties: false
       description: Every field optional — send only what you want to change
       properties:
         lowStockThresholdG:
           type: number
+          minimum: 0
+          maximum: 25000
         defaultDiameterMm:
           type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 5
         defaultEmptySpoolWeightG:
           type: number
+          minimum: 0
+          maximum: 5000
         defaultPrinterId:
           type: string
+          pattern: '^[\w.:-]{1,100}$'
 
     SpoolNfcTagStatus:
       type: object
@@ -2053,9 +2078,12 @@ components:
       properties:
         uid:
           type: string
-          description: NFC tag hardware UID
+          maxLength: 64
+          description: NFC tag hardware UID; blank when the phone couldn't tell
         standard:
           type: string
+          minLength: 1
+          maxLength: 80
           example: NFC-V (ISO 15693) · ICODE SLIX2
         writeProtection:
           type: string
@@ -2070,88 +2098,157 @@ components:
           format: date-time
         memoryUsedBytes:
           type: integer
+          minimum: 0
         memoryTotalBytes:
           type: integer
+          minimum: 0
 
     SpoolFields:
       type: object
-      description: The facts about a spool that a request can set
+      description: >
+        The facts about a spool that a request can set. `remainingWeightG` can't be
+        more than `netWeightG`, nor `minNozzleTempC` more than `maxNozzleTempC`,
+        also when a request sends only one of the two. Dates are from the year
+        2000 to a year from now.
       properties:
         brand:
           type: string
+          minLength: 1
+          maxLength: 80
         materialType:
           type: string
-          description: OpenPrintTag material code
-          enum:
-            [PLA, PETG, TPU, ABS, ASA, PC, PCTG, PP, PA6, PA11, PA12, PA612, PA66, CPE, TPE, HIPS, PHA, PET, PEI, PBT, PVB, PVA, PEKK, PEEK, BVOH, TPC, PPS, PPSU, PVC, PEBA, PVDF, PPA, PCL, PES, PMMA, POM, PPE, PS, PSU, TPI, SBS, OBC, EVA]
+          pattern: '^[A-Z0-9]{1,16}$'
+          description: >
+            An OpenPrintTag material abbreviation. The API takes any that looks
+            like one. Today they are:
+            PLA, PETG, TPU, ABS, ASA, PC, PCTG, PP, PA6, PA11, PA12,
+            PA612, PA66, CPE, TPE, HIPS, PHA, PET, PEI, PBT, PVB, PVA,
+            PEKK, PEEK, BVOH, TPC, PPS, PPSU, PVC, PEBA, PVDF, PPA,
+            PCL, PES, PMMA, POM, PPE, PS, PSU, TPI, SBS, OBC, EVA.
         materialName:
           type: string
+          minLength: 1
+          maxLength: 120
           example: Galaxy Black
         tags:
           type: array
+          maxItems: 32
           description: OpenPrintTag material tags (biological/physical/electrical/chemical/visual/additive attributes)
           items:
             type: string
+            pattern: '^[a-z0-9_]{1,64}$'
         certifications:
           type: array
+          maxItems: 16
           items:
             type: string
-            enum: [ul_2818, ul_94_v0, ul_2904]
+            pattern: '^[a-z0-9_]{1,64}$'
+            example: ul_2818
         colorHex:
           type: string
+          pattern: '^#[0-9a-fA-F]{6}$'
           example: '#26272f'
         netWeightG:
           type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 25000
           description: Nominal filament weight as sold (excludes spool/container)
         actualNetWeightG:
           type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 25000
         emptyContainerWeightG:
           type: number
+          minimum: 0
+          maximum: 5000
         remainingWeightG:
           type: number
+          minimum: 0
+          maximum: 25000
         filamentDiameterMm:
           type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 5
           example: 1.75
         densityGCm3:
           type: number
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 20
         totalLengthMm:
           type: number
+          minimum: 0
+          maximum: 15000000
         minNozzleTempC:
           type: number
+          minimum: -50
+          maximum: 500
         maxNozzleTempC:
           type: number
+          minimum: -50
+          maximum: 500
         preheatTempC:
           type: number
+          minimum: -50
+          maximum: 500
         minBedTempC:
           type: number
+          minimum: -50
+          maximum: 250
         maxBedTempC:
           type: number
+          minimum: -50
+          maximum: 250
         minChamberTempC:
           type: number
+          minimum: -50
+          maximum: 250
         maxChamberTempC:
           type: number
+          minimum: -50
+          maximum: 250
         idealChamberTempC:
           type: number
+          minimum: -50
+          maximum: 250
         maxVolumetricFlowMm3s:
           type: number
+          minimum: 0
+          maximum: 200
         partCoolingFanPct:
           type: number
+          minimum: 0
+          maximum: 100
         dryingTempC:
           type: number
+          minimum: -50
+          maximum: 250
         dryingTimeMin:
           type: number
+          minimum: 0
+          maximum: 10080
         purchasePriceCents:
           type: integer
+          minimum: 0
+          maximum: 10000000
         purchaseCurrency:
           type: string
+          description: An ISO 4217 code
           example: USD
         purchasedAt:
           type: string
           format: date-time
         vendor:
           type: string
+          minLength: 1
+          maxLength: 80
         storageLocation:
           type: string
+          minLength: 1
+          maxLength: 80
         status:
           type: string
           enum: [in_use, stored, empty, archived]
@@ -2160,23 +2257,39 @@ components:
           format: date-time
         brandUuid:
           type: string
+          minLength: 1
+          maxLength: 64
         materialUuid:
           type: string
+          minLength: 1
+          maxLength: 64
         packageUuid:
           type: string
+          minLength: 1
+          maxLength: 64
         instanceUuid:
           type: string
+          minLength: 1
+          maxLength: 64
         gtin:
           type: string
+          minLength: 1
+          maxLength: 64
         batchLot:
           type: string
+          minLength: 1
+          maxLength: 64
         serial:
           type: string
+          minLength: 1
+          maxLength: 64
         manufacturedAt:
           type: string
           format: date-time
         countryOfOrigin:
           type: string
+          minLength: 1
+          maxLength: 80
 
     Spool:
       allOf:

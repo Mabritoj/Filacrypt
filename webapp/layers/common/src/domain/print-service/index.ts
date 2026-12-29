@@ -1,15 +1,12 @@
 import { getMainTable, isTransactionOutdated, type Table, type TransactOperation } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { omitDynamoKeys } from 'dynamo-utils';
-import { identifier, moment, parseInput, text, z } from 'input-validation';
+import { amount, identifier, isDistinct, LIMITS, moment, text, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 import { isOtherMaterial, lengthToGrams, roundGrams } from './filament.js';
 
 const logger = createLogger('print-service');
 
-const MAX_SLOT = 16;
-const MAX_GRAMS = 25_000;
-const MAX_LENGTH_MM = 15_000_000;
 /** How often to try again when a spool's weight moves while a print is being saved. */
 const MAX_ATTEMPTS = 5;
 
@@ -97,16 +94,17 @@ export interface PrintedOn {
 
 const usedSchema = z
   .strictObject({
-    slot: z.int().min(1).max(MAX_SLOT),
-    grams: z.number().min(0).max(MAX_GRAMS).optional(),
-    lengthMm: z.number().min(0).max(MAX_LENGTH_MM).optional(),
+    slot: z.int().min(1).max(LIMITS.slots),
+    grams: amount(LIMITS.weightG).optional(),
+    lengthMm: amount(LIMITS.lengthMm).optional(),
     materialType: text(40).optional(),
     spoolId: identifier().optional(),
     tagInstanceUuid: identifier().optional(),
   })
   .refine(({ grams, lengthMm }) => (grams === undefined) !== (lengthMm === undefined), { error: 'needs either grams or lengthMm' });
 
-const printSchema = z
+/** What recording a print takes. */
+export const printSchema = z
   .strictObject({
     printId: identifier(),
     printerId: identifier(),
@@ -117,16 +115,19 @@ const printSchema = z
     restarted: z.boolean().optional(),
     used: z
       .array(usedSchema)
-      .max(MAX_SLOT)
-      .refine((used) => new Set(used.map(({ slot }) => slot)).size === used.length, { error: 'names a slot more than once' }),
+      .max(LIMITS.slots)
+      .refine((used) => isDistinct(used.map(({ slot }) => slot)), { error: 'names a slot more than once' }),
   })
   .refine(({ startedAt, endedAt }) => startedAt === undefined || startedAt <= endedAt, { error: "can't be before startedAt", path: ['endedAt'] });
 
-const assignmentSchema = z.strictObject({
-  spoolId: identifier(),
-  fromSpoolId: identifier().optional(),
-  keepWeightG: z.number().min(0).max(MAX_GRAMS).optional(),
-});
+/** What choosing a spool for part of a print takes. */
+export const assignmentSchema = z
+  .strictObject({
+    spoolId: identifier(),
+    fromSpoolId: identifier().optional(),
+    keepWeightG: amount(LIMITS.weightG).optional(),
+  })
+  .refine(({ spoolId, fromSpoolId }) => spoolId !== fromSpoolId, { error: 'must be another spool than the one it is on', path: ['spoolId'] });
 
 export type PrintInput = z.output<typeof printSchema>;
 export type SlotUse = PrintInput['used'][number];
@@ -323,14 +324,6 @@ export class PrintService {
     this.table = table ?? getMainTable();
   }
 
-  toPrintInput(body: Record<string, unknown>): PrintInput {
-    return parseInput(printSchema, body);
-  }
-
-  toAssignmentInput(body: Record<string, unknown>): AssignmentInput {
-    return parseInput(assignmentSchema, body);
-  }
-
   async getPrint(workspaceId: string, printId: string): Promise<Print | null> {
     const item = await this.readPrint(workspaceId, printId);
     return item ? toPrint(item as unknown as Record<string, unknown>) : null;
@@ -445,8 +438,6 @@ export class PrintService {
    * asking for the same thing twice changes nothing the second time.
    */
   async assignSpool(workspaceId: string, printId: string, slot: number, { spoolId, fromSpoolId, keepWeightG = 0 }: AssignmentInput): Promise<{ print: Print; changes: SpoolChange[] }> {
-    if (spoolId === fromSpoolId) throw httpError(400, 'VALIDATION_ERROR', 'Choose another spool than the one it is on');
-
     for (let attempt = 1; ; attempt++) {
       const [print, spools] = await Promise.all([
         this.readPrint(workspaceId, printId),

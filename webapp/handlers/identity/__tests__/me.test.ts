@@ -59,10 +59,10 @@ describe('GET /me', () => {
 describe('PATCH /me', () => {
   const patch = (body: unknown, opts = {}) => handler(identityEvent('PATCH', '/me', { body, ...opts }));
 
-  test('writes only the preferences fields and returns the updated user', async () => {
+  test('writes only the preferences that are sent and returns the updated user', async () => {
     ddbMock.on(UpdateCommand).resolves({ Attributes: profileItem('user-1', { preferences: { ...PREFERENCES, weightUnit: 'kg' } }) });
 
-    const result = await patch({ preferences: { weightUnit: 'kg', unknown: 'x' }, name: 'not a preference' });
+    const result = await patch({ preferences: { weightUnit: 'kg' } });
 
     expect(result.statusCode).toBe(200);
     expect(jsonBody(result)).toEqual({ user: { ...userJson(), preferences: { ...PREFERENCES, weightUnit: 'kg' } } });
@@ -86,7 +86,7 @@ describe('PATCH /me', () => {
     const result = await patch({ preferences: { weightUnit: 'lb' } });
 
     expect(result.statusCode).toBe(400);
-    expect(jsonBody(result)).toEqual({ error: { code: 'VALIDATION_ERROR', message: 'weightUnit must be one of: g, kg' } });
+    expect(jsonBody(result).error).toMatchObject({ code: 'VALIDATION_ERROR', message: 'preferences.weightUnit must be one of: g, kg' });
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 

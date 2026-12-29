@@ -1,8 +1,7 @@
 import { ConnectionService } from 'connection-service';
-import { PrinterService } from 'printer-service';
+import { PrinterService, type LoadInput, type TagInput } from 'printer-service';
 import { SpoolService } from 'spool-service';
 import { success } from 'http-response';
-import { parseJsonBody } from 'event-utils';
 import type { AnyCaller, Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { actorId, isConnection } from '../util/callers.js';
@@ -30,12 +29,9 @@ export const handleLoadSlot = traceAsync(logger, 'orchestrator', 'handleLoadSlot
   caller: AnyCaller,
   workspaceId: string,
   printerId: string,
-  slot: string,
-  body: string | undefined,
+  slot: number,
+  input: LoadInput | TagInput,
 ): Promise<Response> => {
-  const slotNumber = printerService.toSlotNumber(slot);
-  const input = printerService.toLoadInput(parseJsonBody(body));
-
   let target = printerId;
   if (isConnection(caller)) {
     const match = await connectionService.matchPrinter(workspaceId, caller.connectionId, printerId);
@@ -46,8 +42,8 @@ export const handleLoadSlot = traceAsync(logger, 'orchestrator', 'handleLoadSlot
 
   const { loaded, movedSpoolIds } =
     'spoolId' in input
-      ? await printerService.loadSpool(workspaceId, target, slotNumber, input, actorId(caller))
-      : await printerService.loadByTag(workspaceId, target, slotNumber, input.tagInstanceUuid, await spoolWithTag(workspaceId, input.tagInstanceUuid), actorId(caller));
+      ? await printerService.loadSpool(workspaceId, target, slot, input, actorId(caller))
+      : await printerService.loadByTag(workspaceId, target, slot, input.tagInstanceUuid, await spoolWithTag(workspaceId, input.tagInstanceUuid), actorId(caller));
   // A printer may read the same tag over and over.
   if (movedSpoolIds.length > 0) await announce(workspaceId, { type: 'printer.changed', spoolIds: movedSpoolIds });
   return success(200, { loaded }, correlationId);

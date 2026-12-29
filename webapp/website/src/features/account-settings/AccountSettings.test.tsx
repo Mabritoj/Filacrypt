@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse, delay } from 'msw';
+import { refusal } from '../../test/helpers';
 import { server } from '../../test/msw/server';
 import { AccountSettings } from './AccountSettings';
 import { mockUser } from '../../api/mock/user';
@@ -134,6 +135,25 @@ describe('AccountSettings', () => {
     expect(await screen.findByText('Could not save preferences')).toBeInTheDocument();
     // Still there to try again.
     expect(screen.getByRole('radio', { name: 'Kilograms' })).toBeChecked();
+  });
+
+  it('shows a setting the API refuses beside it, until it is changed', async () => {
+    renderAccountSettings();
+    await screen.findByText(mockUser.name);
+    const fields = [{ field: 'defaultDiameterMm', message: 'must be above 0' }];
+    server.use(
+      http.patch(`${import.meta.env.VITE_API_URL}/workspaces/ws-1`, () => refusal(...fields)),
+    );
+    const diameter = screen.getByLabelText('Default diameter');
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    fireEvent.change(diameter, { target: { value: '0' } });
+    save();
+    await waitFor(() => expect(diameter).toHaveAccessibleDescription('Must be above 0.'));
+    expect(screen.queryByText('Refused')).not.toBeInTheDocument();
+
+    fireEvent.change(diameter, { target: { value: '2.85' } });
+    await waitFor(() => expect(diameter).not.toHaveAccessibleDescription());
   });
 
   it('saves only what was edited, so a theme changed from the menu stays changed', async () => {

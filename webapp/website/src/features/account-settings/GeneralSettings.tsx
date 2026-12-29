@@ -45,7 +45,7 @@ export function GeneralSettings({ user, workspace, form }: GeneralSettingsProps)
     step?: number,
   ) {
     return (
-      <Field label={label}>
+      <Field label={label} error={form.workspaceErrors[key]}>
         <NumberInput
           unit={unit}
           step={step}
@@ -118,7 +118,7 @@ export function GeneralSettings({ user, workspace, form }: GeneralSettingsProps)
         </div>
       </SettingsCard>
 
-      {form.error && <ErrorMessage message={form.error.message} />}
+      {form.error && <ErrorMessage message={form.error} />}
       <div className={styles.saveBar}>
         <Button variant="ghost" onClick={form.cancel}>
           Cancel
