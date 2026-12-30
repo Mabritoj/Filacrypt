@@ -174,7 +174,7 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 - Picking a spool changes nothing on the spool. A deleted spool is left out when a project is read, so deleting one doesn't have to touch projects.
 - A project change and its files are saved together or not at all. If two people pick for the same filament, the last one counts, and the other sees it at once.
 - Nothing changes in IAM, the table or the pipeline until the 3D view. That needs a bucket (section 7) and new permissions in the policies that are published by hand.
-- The 3D view probably needs a library, such as three.js. That is decided when its story starts, and it would load only on the project page.
+- How the 3D view is made is in section 8.
 
 ## 7. Storing models
 
@@ -214,7 +214,44 @@ These can be added later without moving any files:
 - Credentials that only work for one workspace's folder, made per request. A second lock, in case a bug ever builds the wrong key.
 - A malware scan of uploads, and an encryption key per customer, if a customer asks for it.
 
-## 8. Phases
+## 8. Showing a model in 3D
+
+For phase 5. **Proposed: write both the reading and the drawing ourselves.** Not decided yet.
+
+Two jobs that can be chosen separately: getting the shapes and colors out of the 3MF, and drawing them.
+
+### Reading
+
+No library found does this job. three.js has a 3MF loader, but slicers keep their colors in files of their own that it doesn't look at. A two-color PrusaSlicer file comes out all white. Filacrypt already reads those colors, and painted ones.
+
+Measured in Chromium on a computer, with models made for the test, painted in two colors:
+
+| Triangles | three.js loader | Our own (trial version) |
+|---|---|---|
+| 200,000 | 0.9 s, all white | 0.1 s, in color |
+| 1,000,000 (86 MB unpacked) | 5.2 s, all white, page frozen meanwhile | 0.4 s, in color |
+
+### Drawing
+
+Download size of a minimal viewer that turns and zooms, packed:
+
+| Option | Size | License | Notes |
+|---|---|---|---|
+| **Our own, on WebGL 2** | 2 kB in the trial, perhaps 5 kB finished | ours | Does only what we need. We look after it |
+| OGL | 16 kB | Unlicense | Small, but few people maintain it |
+| three.js | 141 kB | MIT | The standard. Worth it for clicking parts, shadows or measuring |
+| react-three-fiber with drei | 258 kB | MIT | three.js, written as React components |
+| model-viewer | 324 kB | Apache 2.0 | Shows only glTF files, so every model would have to be converted |
+| Babylon.js | 374 kB | Apache 2.0 | A game engine |
+
+The view needs few things: turn, zoom, one light, and a color per filament that changes when a spool is chosen. The trial version does all of it in about 60 lines.
+
+- **What we'd take on:** touch gestures, keyboard control, and the browser taking the graphics memory back.
+- **If it turns out to be too little,** three.js can take over the drawing. The reading gives plain lists of numbers, which it accepts as they are.
+- **Work that no option saves:** parts placed and turned on a bed, and triangles that are painted in several colors, which have to be cut up first.
+- **Not tried yet:** a real phone or tablet. That is the first thing to do in IRB-67, before anything is built on it.
+
+## 9. Phases
 
 | Phase | What you can do after it | Points | Stories |
 |---|---|---|---|
@@ -226,7 +263,7 @@ These can be added later without moving any files:
 
 The 3D view is the least certain estimate, because painted models are harder to color than separate parts.
 
-## 9. Decisions
+## 10. Decisions
 
 Settled on 2026-12-30:
 
