@@ -134,8 +134,10 @@ One module per format, all giving the same result:
 ```ts
 interface ParsedFile {
   name: string;
-  slicer?: string;
-  filaments: { index: number; colorHex?: string; materialType?: MaterialType; name?: string; grams?: number; parts: string[] }[];
+  kind: 'model' | 'sliced';
+  /** How many beds it takes to print. */
+  bedCount: number;
+  filaments: { index: number; colorHex?: string; materialType?: string; grams?: number; parts: string[] }[];
   picture?: Blob;
 }
 ```

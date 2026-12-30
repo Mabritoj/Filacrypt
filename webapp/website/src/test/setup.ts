@@ -2,9 +2,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, vi } from 'vitest';
 import { useThemeStore } from '../stores/themeStore';
+import { installBlobShim } from './blobShim';
 import { installDialogShim } from './dialogShim';
 import { server } from './msw/server';
 
+installBlobShim();
 installDialogShim();
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
