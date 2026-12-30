@@ -10,8 +10,13 @@ const READERS: [ending: string, read: (file: File) => Promise<ParsedFile>][] = [
   ['.gco', readGcode],
 ];
 
-/** For a file input's `accept`. */
-export const PRINT_FILES = READERS.map(([ending]) => ending).join(',');
+/**
+ * For a file input's `accept`. The last one is for phones and tablets, which
+ * may not know the endings and then let nobody pick a file.
+ */
+export const PRINT_FILES = [...READERS.map(([ending]) => ending), 'application/octet-stream'].join(
+  ',',
+);
 
 /**
  * Reads which filaments a print file needs, here in the browser: the file

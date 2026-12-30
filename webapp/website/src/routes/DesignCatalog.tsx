@@ -12,6 +12,7 @@ import { ColorInput } from '../components/ColorInput';
 import { ColorSwatch } from '../components/ColorSwatch';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field } from '../components/Field';
+import { FileButton } from '../components/FileButton';
 import { IconButton } from '../components/IconButton';
 import {
   ChevronDownIcon,
@@ -316,6 +317,9 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <Button href="#top" variant="ghost">
             Anchor
           </Button>
+          <FileButton variant="secondary" onFiles={() => {}}>
+            Choose files
+          </FileButton>
         </div>
       </Section>
 

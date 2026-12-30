@@ -3067,7 +3067,8 @@ components:
                 description: The `index` of one of the file's filaments
               grams:
                 type: number
-                exclusiveMinimum: 0
+                minimum: 0
+                exclusiveMinimum: true
                 maximum: 25000
         printed:
           type: integer
@@ -3175,10 +3176,12 @@ components:
       required: [colorHex, materialType]
       properties:
         colorHex:
-          type: [string, 'null']
+          type: string
+          nullable: true
           pattern: '^#[0-9a-fA-F]{6}$'
         materialType:
-          type: [string, 'null']
+          type: string
+          nullable: true
           pattern: '^[A-Z0-9]{1,16}$'
 
     ChangeProjectFilamentInput:

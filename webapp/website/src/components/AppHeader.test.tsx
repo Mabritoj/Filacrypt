@@ -45,6 +45,7 @@ describe('AppHeader', () => {
     expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
       ['Inventory', '/inventory'],
       ['Printers', '/printers'],
+      ['Projects', '/projects'],
     ]);
     expect(
       links.filter((link) => link.hasAttribute('aria-current')).map((link) => link.textContent),

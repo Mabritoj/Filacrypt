@@ -90,24 +90,40 @@
   }
 }
 
-/* Phones have room for the brand mark alone, which keeps its name as a label. */
-@media (max-width: 640px) {
-  .topBar,
-  .left {
-    gap: 8px;
-  }
-
-  .brandName {
+/* On a tablet, the search box gets the room of the name. */
+@media (min-width: 641px) and (max-width: 860px) {
+  .hasSearch .brandName {
     display: none;
   }
 
+  .hasSearch .navLink {
+    padding-inline: 8px;
+  }
+}
+
+/* Phones have the pages on a line of their own, the width of the screen. */
+@media (max-width: 640px) {
+  .topBar {
+    flex-wrap: wrap;
+    padding: 12px 0 8px;
+    margin-bottom: 16px;
+    gap: 8px;
+  }
+
+  .left {
+    display: contents;
+  }
+
   .nav {
-    gap: 0;
+    order: 1;
+    flex: 1 0 100%;
   }
 
   .navLink,
   .navLink:hover {
-    padding: 12px 8px;
+    flex: 1;
+    padding: 10px 4px;
+    text-align: center;
   }
 
   .right {
@@ -117,19 +133,5 @@
   /* Scoped to outrank Button's own padding: only the icon shows here. */
   .right .addSpool {
     padding-inline: 10px;
-  }
-}
-
-/* The narrowest phones: every control still fits, closer together. */
-@media (max-width: 360px) {
-  .topBar,
-  .left,
-  .right {
-    gap: 4px;
-  }
-
-  .navLink,
-  .navLink:hover {
-    padding-inline: 5px;
   }
 }

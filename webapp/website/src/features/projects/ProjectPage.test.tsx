@@ -1,0 +1,466 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { mockPrinters } from '../../api/mock/printers';
+import { mockModel, mockProject } from '../../api/mock/projects';
+import { mockSpools } from '../../api/mock/spools';
+import { mockUser } from '../../api/mock/user';
+import { mockWorkspace } from '../../api/mock/workspace';
+import type { Project, Spool, SpoolsForFilament } from '../../api/types';
+import { chooseFiles, refusal } from '../../test/helpers';
+import { server } from '../../test/msw/server';
+import { gcodeFile, projectFile } from '../../test/printFiles';
+import { ProjectPage } from './ProjectPage';
+
+const API = `${import.meta.env.VITE_API_URL}/workspaces/ws-1`;
+const LAMP = `${API}/projects/project-lamp`;
+
+const [galaxyBlack, orange] = mockSpools;
+const jetBlack: Spool = {
+  ...galaxyBlack,
+  id: 'spool-jet-black',
+  brand: 'Overture',
+  materialName: 'Jet Black',
+  colorHex: '#17171a',
+  remainingWeightG: 210,
+  storageLocation: undefined,
+  loadedInPrinterId: undefined,
+  loadedInSlot: undefined,
+};
+
+/** What the API holds, and the changes it was asked for. */
+let project: Project | null;
+let spools: Spool[];
+let sent: { method: string; path: string; body?: Record<string, unknown> }[];
+
+beforeEach(() => {
+  project = mockProject;
+  spools = [...mockSpools, jetBlack];
+  sent = [];
+  const change =
+    (apply: (body: never, id: string, current: Project) => Partial<Project>) =>
+    async ({ request, params }: { request: Request; params: Record<string, unknown> }) => {
+      const text = await request.text();
+      const body = text ? JSON.parse(text) : undefined;
+      const { pathname } = new URL(request.url);
+      sent.push({
+        method: request.method,
+        path: pathname.replace('/workspaces/ws-1/projects/project-lamp', ''),
+        ...(body && { body }),
+      });
+      project = { ...project!, ...apply(body as never, String(params.fileId), project!) };
+      return HttpResponse.json({ project });
+    };
+  server.use(
+    http.get(`${import.meta.env.VITE_API_URL}/me`, () =>
+      HttpResponse.json({ user: mockUser, workspaceIds: ['ws-1'] }),
+    ),
+    http.get(API, () => HttpResponse.json({ workspace: mockWorkspace })),
+    http.get(`${API}/spools`, () => HttpResponse.json({ spools })),
+    http.get(`${API}/printers`, () => HttpResponse.json({ printers: mockPrinters })),
+    http.get(`${API}/projects`, () => HttpResponse.json({ projects: project ? [project] : [] })),
+    http.get(LAMP, () =>
+      project
+        ? HttpResponse.json({ project })
+        : HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'Gone' } }, { status: 404 }),
+    ),
+    http.patch(
+      LAMP,
+      change(({ name }: { name: string }) => ({ name })),
+    ),
+    http.delete(LAMP, () => {
+      sent.push({ method: 'DELETE', path: '' });
+      project = null;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post(
+      `${LAMP}/files`,
+      change((file: { replaces: string[] }, _id, { files }) => ({
+        files: [
+          ...files.filter(({ id }) => !file.replaces.includes(id)),
+          { ...mockModel, ...file, id: `file-${files.length}` },
+        ],
+      })),
+    ),
+    http.patch(
+      `${LAMP}/files/:fileId`,
+      change((updates: object, fileId, { files }) => ({
+        files: files.map((file) => (file.id === fileId ? { ...file, ...updates } : file)),
+      })),
+    ),
+    http.delete(
+      `${LAMP}/files/:fileId`,
+      change((_body, fileId, { files }) => ({ files: files.filter(({ id }) => id !== fileId) })),
+    ),
+    http.put(
+      `${LAMP}/filament`,
+      change(({ colorHex, materialType, spoolIds }: SpoolsForFilament, _id, { choices }) => {
+        return spoolIds
+          ? {
+              choices: [
+                ...choices.filter((choice) => choice.colorHex !== colorHex),
+                { colorHex, materialType, spoolIds },
+              ],
+            }
+          : {};
+      }),
+    ),
+  );
+});
+
+async function openPage() {
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter initialEntries={['/projects/project-lamp']}>
+        <Routes>
+          <Route path="/projects" element={<p>Every project</p>} />
+          <Route path="/projects/:id" element={<ProjectPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole('heading', { level: 1 });
+}
+
+const black = { colorHex: '#000000', materialType: 'PLA' as const };
+const choose = (...spoolIds: string[]) => {
+  project = { ...mockProject, choices: [{ ...black, spoolIds }] };
+};
+const need = (name: RegExp) => within(screen.getByRole('region', { name }));
+const dialog = () => within(screen.getByRole('dialog'));
+type Area = Pick<typeof screen, 'getByRole'>;
+const click = (name: string | RegExp, area: Area = screen) =>
+  fireEvent.click(area.getByRole('button', { name }));
+async function chooseInMenu(menu: string, item: string) {
+  click(menu);
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+describe('filament', () => {
+  it('shows what each one is for, and how much of it', async () => {
+    await openPage();
+    const blacks = need(/Black PLA, 300 g/);
+    expect(blacks.getByText('Base, Arm, clips.gcode')).toBeInTheDocument();
+    expect(blacks.getByText('Choose a spool')).toBeInTheDocument();
+    expect(blacks.getByText(/isn’t sliced yet: 1 bed of lamp.3mf/)).toBeInTheDocument();
+
+    // No grams, so none are mentioned.
+    const oranges = need(/^Orange PETG$/);
+    expect(oranges.queryByText(/ g\b/)).not.toBeInTheDocument();
+    expect(oranges.getByRole('button', { name: 'Choose a spool, 1 close match' })).toBeEnabled();
+  });
+
+  it('says what to look for when no spool is close', async () => {
+    spools = [orange];
+    await openPage();
+    expect(
+      need(/Black PLA/).getByText('None of your spools is close. You need 300 g of black PLA.'),
+    ).toBeInTheDocument();
+  });
+
+  it('adds spools until they are enough', async () => {
+    await openPage();
+    click('Choose a spool, 2 close matches', need(/Black PLA/));
+    const panel = dialog();
+    expect(panel.getByRole('heading', { name: 'Close matches' })).toBeInTheDocument();
+
+    fireEvent.click(panel.getByRole('button', { name: /Jet Black/ }));
+    expect(await panel.findByText('Jet Black chosen, 90 g to go.')).toBeInTheDocument();
+    expect(panel.queryByRole('button', { name: /Jet Black/ })).not.toBeInTheDocument();
+
+    fireEvent.click(panel.getByRole('button', { name: /Galaxy Black/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent.map(({ body }) => body)).toEqual([
+      { ...black, spoolIds: ['spool-jet-black'] },
+      { ...black, spoolIds: ['spool-jet-black', 'spool-galaxy-black'] },
+    ]);
+
+    const list = within(screen.getByRole('list', { name: 'Spools for Black PLA' }));
+    expect(list.getByText('For lamp_base.bgcode')).toBeInTheDocument();
+    expect(list.getByText('For clips.gcode ×2')).toBeInTheDocument();
+    expect(list.getByText('of 210 g left')).toBeInTheDocument();
+    expect(list.getByRole('link', { name: 'Galaxy Black' })).toHaveAttribute(
+      'href',
+      '/inventory/spool-galaxy-black',
+    );
+  });
+
+  it('is done after one spool when the grams aren’t known', async () => {
+    await openPage();
+    click('Choose a spool, 1 close match', need(/Orange PETG/));
+    fireEvent.click(dialog().getByRole('button', { name: /Signal Orange/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(need(/Orange PETG/).getByText('Spool chosen')).toBeInTheDocument();
+  });
+
+  it('shows how much is missing, and takes a spool off', async () => {
+    choose('spool-jet-black');
+    await openPage();
+    const blacks = need(/Black PLA/);
+    expect(blacks.getByText('90 g short')).toBeInTheDocument();
+    expect(
+      blacks.getByRole('button', { name: 'Add another spool for the last 90 g' }),
+    ).toBeEnabled();
+
+    click('Don’t use Jet Black', blacks);
+    await waitFor(() => expect(blacks.queryByText('90 g short')).not.toBeInTheDocument());
+    expect(sent).toEqual([{ method: 'PUT', path: '/filament', body: { ...black, spoolIds: [] } }]);
+  });
+
+  it('names a print that has to change spools partway', async () => {
+    choose('spool-jet-black', 'spool-galaxy-black');
+    spools = [{ ...galaxyBlack, remainingWeightG: 220 }, jetBlack];
+    await openPage();
+    expect(
+      need(/Black PLA/).getByText(
+        /lamp_base.bgcode needs a change of spool partway: .+ and .+ Black\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('corrects a color, and says when that makes two of them one', async () => {
+    await openPage();
+    await chooseInMenu('Orange PETG options', 'Correct color or material');
+    fireEvent.change(dialog().getByLabelText('Color hex code'), { target: { value: '#zz' } });
+    expect(dialog().getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    fireEvent.change(dialog().getByLabelText('Color hex code'), { target: { value: '#000000' } });
+    fireEvent.change(dialog().getByLabelText('Material'), { target: { value: 'PLA' } });
+    expect(dialog().getByText(/They become one/)).toBeInTheDocument();
+
+    click('Save changes', dialog());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent[0].body).toEqual({
+      colorHex: '#e8621d',
+      materialType: 'PETG',
+      correction: black,
+    });
+  });
+
+  it('says so on the page when a change isn’t saved', async () => {
+    choose('spool-jet-black');
+    server.use(http.put(`${LAMP}/filament`, () => refusal()));
+    await openPage();
+    click('Don’t use Jet Black');
+    expect(await screen.findByText('Refused')).toBeInTheDocument();
+  });
+});
+
+describe('files', () => {
+  const add = (...files: File[]) =>
+    chooseFiles(screen.getByRole('button', { name: 'Add files' }), ...files);
+
+  it('adds the first ones, and shows what they need', async () => {
+    project = { ...mockProject, files: [] };
+    await openPage();
+    add(await projectFile('vase.3mf'), gcodeFile('hook.gcode', '10.85, 5.52'));
+
+    expect(await screen.findByRole('heading', { name: 'vase.3mf' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'hook.gcode' })).toBeInTheDocument();
+    expect(sent.map(({ path }) => path)).toEqual(['/files', '/files']);
+    expect(sent[1].body).toMatchObject({
+      name: 'hook.gcode',
+      kind: 'sliced',
+      beds: [
+        {
+          name: 'hook.gcode',
+          grams: [
+            { index: 1, grams: 10.85 },
+            { index: 2, grams: 5.52 },
+          ],
+        },
+      ],
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('asks whether a sliced file was made from a model', async () => {
+    project = { ...mockProject, files: [] };
+    await openPage();
+    add(await projectFile('vase.3mf'), gcodeFile('vase_0.2mm.gcode'));
+
+    const question = await screen.findByRole('group', {
+      name: 'Was vase_0.2mm.gcode sliced from vase.3mf?',
+    });
+    expect(within(question).getByRole('radio', { name: /^Yes/ })).toBeChecked();
+    expect(sent).toEqual([]);
+    click('Add 2 files', dialog());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toMatchObject({
+      name: 'vase.3mf',
+      beds: [{ name: 'vase_0.2mm.gcode' }],
+    });
+    expect(screen.getByText('16 g · Grams from vase_0.2mm.gcode')).toBeInTheDocument();
+  });
+
+  it('keeps both of the same name when asked to', async () => {
+    await openPage();
+    add(gcodeFile('clips.gcode'));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Keep both' }));
+    click('Add 1 file', dialog());
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].body).toMatchObject({ name: 'clips.gcode', replaces: [] });
+  });
+
+  it('says which files it can’t read and why, and adds the others', async () => {
+    await openPage();
+    add(new File(['no'], 'photo.jpg'), gcodeFile('hook.gcode'));
+    expect(await screen.findByText('photo.jpg')).toBeInTheDocument();
+    click('Add 1 file', dialog());
+    await waitFor(() => expect(sent).toHaveLength(1));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    add(new File(['no'], 'photo.jpg'));
+    expect(await screen.findByRole('dialog', { name: 'Nothing to add' })).toBeInTheDocument();
+    click('Close', dialog());
+    expect(sent).toHaveLength(1);
+  });
+
+  it('keeps the files at hand when they can’t be saved', async () => {
+    await openPage();
+    server.use(http.post(`${LAMP}/files`, () => refusal(), { once: true }));
+    add(gcodeFile('hook.gcode'));
+    expect(await dialogText('Refused')).toBeInTheDocument();
+    click('Add 1 file', dialog());
+    expect(await screen.findByRole('heading', { name: 'hook.gcode' })).toBeInTheDocument();
+  });
+  const dialogText = async (text: string) =>
+    within(await screen.findByRole('dialog')).findByText(text);
+
+  it('takes a sliced file for a model, if it fits', async () => {
+    await openPage();
+    const button = screen.getByRole('button', { name: 'Add sliced file' });
+    chooseFiles(button, gcodeFile('shade.gcode', '0, 5.52'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      method: 'PATCH',
+      path: '/files/file-lamp',
+      body: { beds: [mockModel.beds[0], { name: 'shade.gcode', printed: 0 }] },
+    });
+    // Both beds have one now.
+    await waitFor(() => expect(button).not.toBeInTheDocument());
+  });
+
+  it('refuses a sliced file with filament the model doesn’t have', async () => {
+    await openPage();
+    chooseFiles(
+      screen.getByRole('button', { name: 'Add sliced file' }),
+      gcodeFile('other.gcode', '1, 0, 4'),
+    );
+    expect(await dialogText('other.gcode')).toBeInTheDocument();
+    expect(dialog().getByText(/It uses filament 3, and lamp.3mf doesn’t\./)).toBeInTheDocument();
+    expect(sent).toEqual([]);
+  });
+
+  it('marks one copy as printed, and takes it back', async () => {
+    await openPage();
+    expect(screen.getByText('1 of 3 printed')).toBeInTheDocument();
+    click('Mark one printed, clips.gcode');
+    expect(await screen.findByText('2 of 3 printed')).toBeInTheDocument();
+    expect(sent[0]).toMatchObject({ path: '/files/file-clips', body: { beds: [{ printed: 2 }] } });
+    // Less to print, so less to choose spools for.
+    expect(screen.getByRole('region', { name: /Black PLA, 280 g/ })).toBeInTheDocument();
+
+    click('Undo printed, clips.gcode');
+    expect(await screen.findByText('1 of 3 printed')).toBeInTheDocument();
+  });
+
+  it('marks a bed that isn’t sliced as printed too', async () => {
+    await openPage();
+    click('Mark printed, 1 bed of lamp.3mf');
+    await waitFor(() =>
+      expect(sent).toEqual([{ method: 'PATCH', path: '/files/file-lamp', body: { printed: 1 } }]),
+    );
+    expect(await screen.findByText('Printed', { selector: 'section *' })).toBeInTheDocument();
+  });
+
+  it('sets how many copies to print', async () => {
+    await openPage();
+    await chooseInMenu('lamp.3mf options', 'Set copies');
+    fireEvent.change(dialog().getByRole('spinbutton'), { target: { value: '2' } });
+    click('Save', dialog());
+    expect(await screen.findByRole('region', { name: /Black PLA, 560 g/ })).toBeInTheDocument();
+  });
+
+  it('takes a sliced file off, or a whole file out', async () => {
+    await openPage();
+    await chooseInMenu('lamp.3mf options', 'Take off lamp_base.bgcode');
+    await waitFor(() => expect(sent[0]?.body).toEqual({ beds: [] }));
+
+    await chooseInMenu('clips.gcode options', 'Remove file');
+    click('Remove file', dialog());
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'clips.gcode' })).not.toBeInTheDocument(),
+    );
+    expect(sent.at(-1)).toMatchObject({ method: 'DELETE', path: '/files/file-clips' });
+  });
+});
+
+describe('the project itself', () => {
+  it('is renamed', async () => {
+    await openPage();
+    await chooseInMenu('Project options', 'Rename project');
+    fireEvent.change(dialog().getByLabelText('Name'), { target: { value: 'Floor lamp' } });
+    click('Save', dialog());
+    expect(await screen.findByRole('heading', { level: 1, name: 'Floor lamp' })).toBeVisible();
+  });
+
+  it('is deleted, and the list is next', async () => {
+    await openPage();
+    await chooseInMenu('Project options', 'Delete project');
+    click('Delete project', dialog());
+    expect(await screen.findByText('Every project')).toBeInTheDocument();
+  });
+
+  it('may be gone', async () => {
+    project = null;
+    await openPage();
+    expect(screen.getByRole('heading', { name: 'Project not found.' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to projects' })).toBeInTheDocument();
+  });
+
+  it('can’t be changed by someone who may only look', async () => {
+    choose('spool-jet-black');
+    server.use(
+      http.get(API, () =>
+        HttpResponse.json({
+          workspace: {
+            ...mockWorkspace,
+            callerRole: 'member',
+            callerFilamentPermissions: { create: false, read: true, update: false, delete: false },
+          },
+        }),
+      ),
+    );
+    await openPage();
+    expect(screen.getByRole('link', { name: 'Jet Black' })).toBeInTheDocument();
+    const main = screen.getByRole('region', { name: /Black PLA/ });
+    expect(within(main).queryByRole('button')).not.toBeInTheDocument();
+    for (const name of [/Add/, /options/, /Mark/, /Undo/]) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('says so when it can’t be loaded', async () => {
+    server.use(http.get(LAMP, () => new HttpResponse(null, { status: 500 })));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter initialEntries={['/projects/project-lamp']}>
+          <Routes>
+            <Route path="/projects/:id" element={<ProjectPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(
+      await screen.findByText('Something went wrong loading this project.'),
+    ).toBeInTheDocument();
+  });
+});

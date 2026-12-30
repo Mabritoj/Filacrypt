@@ -1,5 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
-import { render, type RenderOptions } from '@testing-library/react';
+import { fireEvent, render, type RenderOptions } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { HttpResponse } from 'msw';
 import type { ErrorBody, FieldProblem } from '../api/client';
@@ -24,4 +24,10 @@ function refusal(...fields: FieldProblem[]) {
   return HttpResponse.json({ error }, { status: 400 });
 }
 
-export { refusal, renderWithProviders };
+/** Chooses files in the picker that a `FileButton` opens. */
+function chooseFiles(button: HTMLElement, ...files: File[]) {
+  const input = button.parentElement!.querySelector('input[type="file"]')!;
+  fireEvent.change(input, { target: { files } });
+}
+
+export { chooseFiles, refusal, renderWithProviders };

@@ -1,6 +1,6 @@
 # Projects plan
 
-Status: agreed, nothing built · Jira: IRB-58 · Date: 2026-12-30 · Scope: `website/`, `handlers/projects/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
+Status: phases 1 to 3 built · Jira: IRB-58 · Date: 2026-12-30 · Scope: `website/`, `handlers/projects/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
 
 ## 1. Summary
 
@@ -50,7 +50,7 @@ How sure this is:
 
 - **Tested:** a two-color print sliced with PrusaSlicer 2.7.2. Colors, materials and grams were read from both `.gcode` and `.bgcode`, using only what a browser has built in. The color change was tested the same way.
 - **Read in PrusaSlicer 2.9.2's source, and tested with a 3MF whose settings were added by hand:** the PrusaSlicer 3MF.
-- **Read in the slicers' source only:** Bambu Studio and OrcaSlicer files, painted models, several beds, and preview pictures. These need a real file before their story is done.
+- **Read in the slicers' source only:** Bambu Studio and OrcaSlicer files, painted models, several beds, and preview pictures. These need a real file before their story is done. Painted PrusaSlicer models are read already.
 
 ## 3. What it looks like
 
@@ -58,9 +58,9 @@ How sure this is:
 
 | Desktop | Phone |
 |---|---|
-| <img src="images/projects/project-desktop.webp" width="520" alt="A project called Desk lamp. Four filaments, each with its color, the parts that use it and the spools chosen for it. One is 50 g short. Below them, the project's three files"> | <img src="images/projects/project-phone.webp" width="200" alt="The same project on a phone, with the spools under each filament"> |
+| <img src="images/projects/project-desktop.webp" width="520" alt="A project called Desk lamp. Four filaments, each with its color, the parts that use it and the spools chosen for it. Two have enough, and two still need a spool. Below them, the project's two files"> | <img src="images/projects/project-phone.webp" width="200" alt="The same project on a phone, with the spools under each filament"> |
 
-These are mockups made with the app's own components. The project and its spools are made up.
+The project and its spools are made up.
 
 - **One row per filament, added up over all files.** Black PLA in three files is one row with one total.
 - **The parts are named** when the file has them, otherwise the files are.
@@ -73,7 +73,6 @@ These are mockups made with the app's own components. The project and its spools
 
 - **Picture:** if a file has a preview picture, it is shown on the file and on its project. A file without one shows its colors instead. The browser shrinks the picture before sending it, so it fits in the file's own row.
 - **3D view, in the last phase:** a model you can turn, with each part in the color of the spool you picked for it. Before a spool is picked, the part has the color from the file. Only for a 3MF.
-- The mockups were made before pictures were added, so they don't show one.
 
 ## 4. Finding a spool
 

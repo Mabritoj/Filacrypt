@@ -14,6 +14,14 @@ export const PrintersPage = lazyPage(
   () => import('../features/printers/PrintersPage'),
   'PrintersPage',
 );
+export const ProjectsPage = lazyPage(
+  () => import('../features/projects/ProjectsPage'),
+  'ProjectsPage',
+);
+export const ProjectPage = lazyPage(
+  () => import('../features/projects/ProjectPage'),
+  'ProjectPage',
+);
 export const AccountSettings = lazyPage(
   () => import('../features/account-settings/AccountSettings'),
   'AccountSettings',

@@ -18,24 +18,38 @@ export interface SpoolGroup {
 export interface SpoolChoicesOptions {
   spools: Spool[];
   printers: Printer[];
-  /** Spools to list first, most likely one first, under `firstTitle`. */
-  firstIds: string[];
-  firstTitle: string;
+  /** Puts the ones that match the search in groups. One without choices isn't shown. */
+  group: (matching: SpoolChoice[]) => SpoolGroup[];
   /** A spool to leave out, such as the one that is there already. */
   exceptId?: string;
   /** Offer empty ones too, for something that was printed before they ran out. */
   withEmpty?: boolean;
 }
 
+/** These spools, in this order. */
+export const pick = (choices: SpoolChoice[], ids: string[]): SpoolChoice[] =>
+  ids.flatMap((id) => choices.find(({ spool }) => spool.id === id) ?? []);
+
+/** The most likely ones first, under a title of their own, then the ones that aren't loaded. */
+export const groupByPlace =
+  (firstTitle: string, firstIds: string[]) =>
+  (matching: SpoolChoice[]): SpoolGroup[] => {
+    const first = pick(matching, firstIds);
+    const rest = matching.filter((choice) => !first.includes(choice));
+    return [
+      { title: firstTitle, choices: first },
+      { title: 'Not loaded', choices: rest.filter(({ isLoaded }) => !isLoaded) },
+      { title: 'In another slot', choices: rest.filter(({ isLoaded }) => isLoaded) },
+    ];
+  };
+
 /**
- * The spools someone can choose from, searchable and grouped by how likely
- * each is. Archived ones are left out, and empty ones unless `withEmpty`.
+ * The spools someone can choose from, searchable and in groups. Archived ones are left out, and empty ones unless `withEmpty`.
  */
 export function useSpoolChoices({
   spools,
   printers,
-  firstIds,
-  firstTitle,
+  group,
   exceptId,
   withEmpty = false,
 }: SpoolChoicesOptions) {
@@ -75,14 +89,6 @@ export function useSpoolChoices({
     );
   });
 
-  const first = firstIds.flatMap((id) => matching.find(({ spool }) => spool.id === id) ?? []);
-  const rest = matching.filter((choice) => !first.includes(choice));
-  const groups: SpoolGroup[] = [
-    { title: firstTitle, choices: first },
-    { title: 'Not loaded', choices: rest.filter(({ isLoaded }) => !isLoaded) },
-    { title: 'In another slot', choices: rest.filter(({ isLoaded }) => isLoaded) },
-  ].filter((group) => group.choices.length > 0);
-
   return {
     search,
     setSearch,
@@ -96,7 +102,7 @@ export function useSpoolChoices({
     availableMaterials: [...new Set(choices.map(({ spool }) => spool.materialType))].sort(),
     /** False when there is nothing to choose from, whatever the search. */
     hasChoices: choices.length > 0,
-    groups,
+    groups: group(matching).filter(({ choices: shown }) => shown.length > 0),
   };
 }
 
