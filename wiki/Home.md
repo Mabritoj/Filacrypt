@@ -16,6 +16,7 @@ This wiki explains how it works today. Each page answers one question and takes 
 |---|---|
 | [Live updates](Live-updates.md) | How does an open page change by itself? |
 | [Notifications](Notifications.md) | What does the bell tell me about, and when? |
+| [Projects](Projects.md) | Which of my spools do I need for this print? |
 
 ## Under the hood
 

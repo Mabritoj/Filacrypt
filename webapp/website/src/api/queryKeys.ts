@@ -13,6 +13,8 @@ export const queryKeys = {
     printerId,
     slot,
   ],
+  projects: (workspaceId: string) => ['projects', workspaceId],
+  project: (workspaceId: string, projectId: string) => ['projects', workspaceId, projectId],
   /** Every spool's history. */
   histories: (workspaceId: string) => ['usageEvents', workspaceId],
   usageEvents: (workspaceId: string, spoolId: string) => ['usageEvents', workspaceId, spoolId],

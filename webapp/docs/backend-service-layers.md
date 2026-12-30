@@ -59,6 +59,8 @@ All DynamoDB data is in one table (`TABLE_NAME`). The services below each own pa
 | Part of a print that needs a spool | `WORKSPACE#{workspaceId}` | `NEEDSPOOL#{printId}#{slot}` | print-service |
 | The tag last read in a slot | `WORKSPACE#{workspaceId}` | `SLOTTAG#{printerId}#{slot}` | printer-service |
 | Connection | `WORKSPACE#{workspaceId}` | `CONNECTION#{connectionId}` | connection-service |
+| Project | `WORKSPACE#{workspaceId}` | `PROJECT#{projectId}` | project-service |
+| A project's file | `WORKSPACE#{workspaceId}` | `PROJECTFILE#{projectId}#{fileId}` | project-service |
 | Usage event | `SPOOL#{spoolId}` | `EVENT#{occurredAt}#{id}` | usage-service; print-service writes the ones for prints |
 | User profile | `USER#{userId}` | `PROFILE` | user-service |
 | Notification | `USER#{userId}` | `NOTIFICATION#{createdAt}-{hash}` | notification-service |
@@ -106,7 +108,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
     - colour, brand, name, location and diameter are filtered in code;
     - low stock means strictly below the threshold.
   - `summarizeSpools(workspaceId, lowStockThresholdG)`: spool count, grams remaining, brand count, low-stock count, and a count per material.
-- **Used by:** workspace (spool routes), chat (the `search_spools`, `get_spool_details` and `get_workspace_summary` tools).
+- **Used by:** workspace (spool routes), projects (`findExisting`), chat (the `search_spools`, `get_spool_details` and `get_workspace_summary` tools).
 
 ### printer-service
 
@@ -152,6 +154,17 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Main methods:** `verifyKey`; `createConnection`, `listConnections`, `updateConnection`, `deleteConnection`; `reportPrinters`, `matchPrinter`, `markUsed`, which also write down when it was last used.
 - **Used by:** permission-authorizer (`verifyKey`), workspace (connection routes; GET printers, PUT and DELETE slot, POST print).
 
+### project-service
+
+**Print files, what they need, and the spools chosen for it.**
+
+- **Owns:** `PROJECT#` and `PROJECTFILE#` items. A file is what the browser read from it; the file itself is never sent.
+- **A project and its files change together.** The project has a `version`, and every change is one transaction that only goes through if it is still what was read. Otherwise it starts over from what is there now, and after a few times it answers 409 `PROJECT_CHANGED`. So two people changing one project both get their change, and a filament that is corrected changes in every file or in none.
+- **A filament is its color and material**, not its number in a file: files that need the same one share its spools. Correcting one into another makes them one, and a choice goes when the last file that needs it does.
+- **Main methods:** `listProjects` (without the pictures of files), `getProject`, `createProject`, `renameProject`, `deleteProject`; `addFile`, `updateFile`, `deleteFile`; `changeFilament`.
+- **What to print and which spool is enough** is worked out on the website, from these numbers and the spools.
+- **Used by:** projects. Its orchestrators check through spool-service that a chosen spool exists.
+
 ### live-update-service
 
 **Tells people's open pages that something changed**, so they can read it again.
@@ -159,9 +172,9 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Owns:** no items. It sends through live-channel.
 - **Only a doorbell.** A message says what kind of change it was and the IDs it touched, never a name or a weight. The page reads the change through the API, which checks who may see it.
 - **`tell(userIds, workspaceId, change)`** sends one message to each person's own channel, with the request's ID so the page that made the change can skip it. It never throws: the change is already saved, so what couldn't be sent is logged.
-- **Who hears it** is up to the caller. The workspace handler's `announce(workspaceId, change)` (`util/announce.ts`) reads the members each time, so someone who was removed hears nothing more. Every orchestrator that changes a spool, printer, slot or print calls it once, after saving.
-- **Changes:** `spool.changed`, `printer.changed` (also what is in its slots) and `print.changed`, which says in `waitingChanged` whether the list of prints that need a spool changed too. `notification.changed` goes only to the people whose own list changed.
-- **Used by:** workspace.
+- **Who hears it** is up to the caller. `announce` in the workspace and projects handlers (`util/announce.ts`) reads the members each time, so someone who was removed hears nothing more. Every orchestrator that changes a spool, printer, slot, print or project calls it once, after saving.
+- **Changes:** `spool.changed`, `printer.changed` (also what is in its slots) and `print.changed`, which says in `waitingChanged` whether the list of prints that need a spool changed too, and `project.changed`. `notification.changed` goes only to the people whose own list changed.
+- **Used by:** workspace, projects.
 
 ### notification-service
 

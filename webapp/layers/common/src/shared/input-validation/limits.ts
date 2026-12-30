@@ -6,6 +6,10 @@ export const LIMITS = {
   // Characters. `name` is for people, printers, connections, brands, vendors and storage locations.
   name: 80,
   materialName: 120,
+  /** Slicers put the settings in a file's name. */
+  fileName: 200,
+  /** A small picture, as text. */
+  picture: 24_000,
   /** A batch, a serial number, a material ID and the like. */
   code: 64,
   usernameMin: 3,
@@ -15,6 +19,13 @@ export const LIMITS = {
   tags: 32,
   certifications: 16,
   slots: 16,
+  // In a project.
+  projectFiles: 50,
+  fileFilaments: 32,
+  filamentParts: 20,
+  beds: 16,
+  copies: 99,
+  filamentSpools: 10,
   // How much.
   weightG: 25_000,
   emptySpoolG: 5_000,

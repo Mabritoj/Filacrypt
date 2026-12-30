@@ -597,6 +597,122 @@ Resources:
           - usage-service
           - input-validation
 
+  ProjectsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: filacrypt-projects
+      CodeUri: handlers/projects/
+      Handler: index.handler
+      MemorySize: 256
+      Layers:
+        - !Ref CommonLayer
+      Environment:
+        Variables:
+          TABLE_NAME: !GetAtt DynamoDbStack.Outputs.TableName
+          EVENTS_URL: !GetAtt LiveUpdatesStack.Outputs.EventsUrl
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !GetAtt DynamoDbStack.Outputs.TableName
+        - Statement:
+            - Effect: Allow
+              Action: appsync:EventPublish
+              Resource: !GetAtt LiveUpdatesStack.Outputs.UsersNamespaceArn
+      Events:
+        ProjectsGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects
+            Method: get
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectsPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects
+            Method: post
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}
+            Method: get
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectPatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}
+            Method: patch
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectDelete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}
+            Method: delete
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectFilesPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}/files
+            Method: post
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectFilePatch:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}
+            Method: patch
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectFileDelete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}
+            Method: delete
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectFilamentPut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}/filament
+            Method: put
+            Auth:
+              Authorizer: PermissionAuthorizer
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        # See HealthFunction/IdentityFunction for why both of these are required --
+        # esbuild's ESM output crashes at Lambda cold start / invoke time without them.
+        OutExtension:
+          - '.js=.mjs'
+        Banner:
+          - 'js=import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);'
+        # Every shared package the projects handler imports, resolved at
+        # runtime from CommonLayer instead of bundled into the function.
+        External:
+          - domain-errors
+          - event-utils
+          - http-response
+          - input-validation
+          - live-update-service
+          - logger
+          - member-service
+          - project-service
+          - spool-service
+
   PermissionAuthorizerFunction:
     Type: AWS::Serverless::Function
     Properties:

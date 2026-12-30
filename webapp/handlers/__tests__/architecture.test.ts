@@ -34,11 +34,11 @@ const domainSources = inTier('domain').flatMap(({ sources }) => sources);
 
 it('finds the handlers, orchestrators and packages it checks', () => {
   expect(handlers.map(({ name }) => name)).toEqual([
-    'chat', 'cognito-triggers', 'health', 'identity', 'permission-authorizer', 'workspace',
+    'chat', 'cognito-triggers', 'health', 'identity', 'permission-authorizer', 'projects', 'workspace',
   ]);
   expect(handlers.filter((handler) => handler.orchestrators.length === 0)).toEqual([]);
   expect(packages.filter(({ sources }) => sources.length === 0)).toEqual([]);
-  expect(SERVICES).toHaveLength(12);
+  expect(SERVICES).toHaveLength(13);
 });
 
 describe('web layer', () => {

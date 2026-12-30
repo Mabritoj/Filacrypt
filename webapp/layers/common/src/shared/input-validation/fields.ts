@@ -16,6 +16,9 @@ export const temperature = (max: number) => z.number().min(LIMITS.tempMinC).max(
 /** An OpenPrintTag material abbreviation, such as PLA or PA612. The website has the full list, and a newer one is fine. */
 export const materialType = () => z.string().max(16).regex(/^[A-Z0-9]+$/);
 
+/** A color, such as #cf9161. */
+export const color = () => z.string().regex(/^#[0-9a-f]{6}$/i, { error: 'must be a color, such as #cf9161' });
+
 const CURRENCIES = new Set(Intl.supportedValuesOf('currency'));
 
 /** A currency that exists, by its three-letter code. */
