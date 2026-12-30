@@ -19,8 +19,9 @@ A project is something you want to print, made of one or more files. Filacrypt r
 ### Not in this version
 
 - Estimating grams from the size of a model.
-- Printing a file more than once in a project. Until then, add it again.
 - Holding filament back: a spool picked in one project can be picked in another.
+- Marking a file printed by itself when a printer reports it.
+- The inventory assistant answering questions about projects.
 - Changing colors inside a file, slicing it, or sending it to a printer.
 - Keeping the files, until the 3D view (phase 5). Before that, Filacrypt saves what it read, not the file.
 
@@ -37,11 +38,19 @@ Most can hold a preview picture too. The 3D shapes are only in the 3MF: a sliced
 
 So a PrusaSlicer project and its sliced file each hold half of the answer. You can add either one alone, or both: the 3MF gives the parts and the sliced file fills in the grams. They count as one file, never twice.
 
+**Several beds.** A PrusaSlicer project can hold several beds, and each is sliced into its own file. So a 3MF can take several sliced files, and their grams are added up. The 3MF says how many beds it has, so the page can tell when some are missing.
+
+**Pairing is asked, never assumed.** When the names and filaments fit, the page asks "Is this the sliced version of `lamp.3mf`?".
+
+**A color change partway through a print** (one nozzle, filament swapped by hand) has one total for both colors in the sliced file. A test print that was half black and half orange said "12 g of black". The 3MF lists the change, so both colors are shown, without grams. A sliced file added alone doesn't mention it in its summary, so there its total goes to the first color.
+
+**An incomplete total says so.** If a filament has grams from some files but not from others, or a bed is missing, the row names what isn't counted.
+
 How sure this is:
 
-- **Tested:** a two-color print sliced with PrusaSlicer 2.7.2. Colors, materials and grams were read from both `.gcode` and `.bgcode`, using only what a browser has built in.
+- **Tested:** a two-color print sliced with PrusaSlicer 2.7.2. Colors, materials and grams were read from both `.gcode` and `.bgcode`, using only what a browser has built in. The color change was tested the same way.
 - **Read in PrusaSlicer 2.9.2's source, and tested with a 3MF whose settings were added by hand:** the PrusaSlicer 3MF.
-- **Read in the slicers' source only:** Bambu Studio and OrcaSlicer files, painted models, and preview pictures. These need a real file before their story is done.
+- **Read in the slicers' source only:** Bambu Studio and OrcaSlicer files, painted models, several beds, and preview pictures. These need a real file before their story is done.
 
 ## 3. What it looks like
 
@@ -55,9 +64,10 @@ These are mockups made with the app's own components. The project and its spools
 
 - **One row per filament, added up over all files.** Black PLA in three files is one row with one total.
 - **The parts are named** when the file has them, otherwise the files are.
-- **A row says where it stands:** "Choose a spool", "50 g short", or "Ready". Without grams it says "Spool chosen", and nothing about an amount.
-- **The color or material can be corrected.** People often slice with whatever color the slicer had set.
-- **"Mark printed" on a file** takes it out of the totals. Its grams have already come off the spools by then, so counting them again would make the project look short.
+- **A row says where it stands:** "Choose a spool", "50 g short", or "Ready". If you own nothing close, it says what to get: "You need 140 g of orange PETG". Without grams it says "Spool chosen", and nothing about an amount.
+- **The color or material can be corrected.** People often slice with whatever color the slicer had set. Two rows corrected to the same color and material become one, and keep the spools picked for both.
+- **A file has a number of copies**, 1 unless changed, and its grams are multiplied by it.
+- **"Mark printed" on a file**, a bed or one copy takes it out of the totals. Its grams have already come off the spools by then, so counting them again would make the project look short.
 
 ### Pictures and 3D
 
@@ -96,9 +106,22 @@ Only for a filament with grams:
 2. If that is too little, the row says how much is missing and suggests the next one: the same filament first, then the color nearest to what you picked, so the join shows least.
 3. Repeat until it adds up. You can stop earlier, and the row stays "short".
 
-Among spools of the same filament, the fullest use of what's open comes first: the smallest one that still covers the amount.
+Among spools of the same filament, the one with the least left that still covers the amount comes first, so opened spools are used up.
+
+A spool that would end up nearly empty gets a "Cutting it close" note, because weights are never exact.
 
 A spool picked for two rows of a project counts once, so its grams aren't promised twice. The numbers use what's on the spool now, so they follow every print and weigh-in.
+
+### Which print gets which spool
+
+"180 g and 80 g" sounds like a swap in the middle of a print, but often it isn't one. Each file, bed and copy is a print of its own:
+
+| Print | Black PLA | Spool |
+|---|---|---|
+| Bed 1 | 150 g | Galaxy Black, 180 g left |
+| Bed 2 | 110 g | Jet Black, 640 g left |
+
+So whole prints are fitted onto a spool first. Only when a print can't be done from one spool does the page say that it needs a swap partway through, and which print that is. That can happen even when the spools hold enough together.
 
 ## 5. Reading a file
 
@@ -119,7 +142,7 @@ interface ParsedFile {
 
 - Only filaments that are used are kept. A project set up for five colors that uses two shows two.
 - Supports, infill and painted areas can use another filament than the part itself, so those are read too.
-- An unknown material is left blank and you choose it. It is never guessed.
+- Material names are translated only where there's no doubt: `FLEX` is TPU. `PA` and `NYLON` don't say which nylon, so those, and unknown ones, are left blank and you choose.
 - A file that can't be read says why, and the others are still added.
 
 ## 6. Data and API
@@ -128,8 +151,8 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 
 | Item | SK | What it holds |
 |---|---|---|
-| Project | `PROJECT#{projectId}` | Name, and the spools picked for each filament |
-| File in a project | `PROJECTFILE#{projectId}#{fileId}` | Its name, what it needs, corrections, its picture, and whether it's printed |
+| Project | `PROJECT#{projectId}` | Name, one picture for the list, and the spools picked for each filament |
+| File in a project | `PROJECTFILE#{projectId}#{fileId}` | Its name, what it needs, the grams per bed, corrections, its picture, copies, and what is printed |
 
 | Route | What it does |
 |---|---|
@@ -139,15 +162,16 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 | `PATCH /workspaces/{workspaceId}/projects/{projectId}` | Rename |
 | `DELETE /workspaces/{workspaceId}/projects/{projectId}` | Delete it and its files |
 | `POST /workspaces/{workspaceId}/projects/{projectId}/files` | Add what was read from a file |
-| `PATCH /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}` | Add grams, correct a color, mark printed |
+| `PATCH /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}` | Add or remove a bed's grams, set copies, mark printed |
 | `DELETE /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}` | Remove a file |
-| `PUT /workspaces/{workspaceId}/projects/{projectId}/spools` | Set the spools for one filament |
+| `PUT /workspaces/{workspaceId}/projects/{projectId}/filament` | Set the spools for one filament, or correct its color or material |
 
 - Anyone who can see filament can see projects. Anyone who can update filament can change them.
 - **Its own Lambda, `filacrypt-projects`** (`handlers/projects/`). The workspace function already serves 28 routes, and this way only Projects will ever have access to the stored models. It uses the same API, table, authorizer and shared layer.
 - A new `project-service` package owns the data. Every field gets a limit, like all other input.
 - A new live message, `project.changed`, keeps open pages current.
-- Picking a spool changes nothing on the spool. Deleting a spool takes it out of the projects that use it.
+- Picking a spool changes nothing on the spool. A deleted spool is left out when a project is read, so deleting one doesn't have to touch projects.
+- A project change and its files are saved together or not at all. If two people pick for the same filament, the last one counts, and the other sees it at once.
 - Nothing changes in IAM, the table or the pipeline until the 3D view. That needs a bucket (section 7) and new permissions in the policies that are published by hand.
 - The 3D view probably needs a library, such as three.js. That is decided when its story starts, and it would load only on the project page.
 
@@ -169,7 +193,7 @@ Not a bucket per workspace: that adds infrastructure for every sign-up, and make
 2. The Projects function builds the key itself from the checked workspace ID and the saved file. It never accepts a key or path from the browser.
 3. It returns a link that works for that one file, for a few minutes. The browser uploads to or downloads from S3 directly.
 
-The bucket blocks all public access, allows HTTPS only and encrypts what it holds. Only the Projects function's role can read or write it.
+The bucket blocks all public access, allows HTTPS only and encrypts what it holds. Only the Projects function's role can read or write files. One other function, which clears up after a deleted workspace, can only list and delete.
 
 ### Limits and cleanup
 
@@ -178,7 +202,7 @@ The bucket blocks all public access, allows HTTPS only and encrypts what it hold
 | Size of one file | Part of the signed upload, so S3 refuses a larger one |
 | Space per workspace | A total kept in the table, checked before a link is given out and corrected after the upload |
 | Uploads nobody finished | They land in a `pending/` folder first, which S3 empties by itself after a day |
-| Deleted files, projects, workspaces and accounts | Their files are deleted too. A whole workspace is deleted by its folder, in the background, because it can be many files |
+| Deleted files, projects, workspaces and accounts | Their files are deleted too. Accounts and their workspaces are deleted by the identity function, which can't touch the bucket. It hands the folder over to be deleted in the background, together with the asynchronous account deletion in IRB-20 |
 | Files that aren't what they claim | Only ever read in the browser as data. Served from S3's own address and never from the website's, so a file can't run as part of Filacrypt |
 
 ### When there are many users
@@ -194,10 +218,12 @@ These can be added later without moving any files:
 | Phase | What you can do after it | Points | Stories |
 |---|---|---|---|
 | **1. Read files** | Read PrusaSlicer projects and sliced files, tested on real ones. Nothing to see yet | 5 | IRB-59 |
-| **2. Projects** | Add projects and files, and see the filament they need. API (5), pages (5), pictures (2) | 12 | IRB-60 to IRB-62 |
-| **3. Matching** | Get spools suggested by color and material, and pick them until they add up. Color distance (2), picking (5) | 7 | IRB-63, IRB-64 |
+| **2. Projects** | Add projects and files, and see the filament they need. API (5), pages (5), pictures (2), sliced files and copies (2) | 14 | IRB-60 to IRB-62, IRB-68 |
+| **3. Matching** | Get spools suggested by color and material, and pick them until they add up. Color distance (2), picking (5), which print gets which spool (2) | 9 | IRB-63, IRB-64, IRB-69 |
 | **4. More files** | Bambu Studio, OrcaSlicer and painted models | 5 | IRB-65 |
 | **5. 3D view** | Turn the model around in the colors of your spools. Storing models (5), showing them (5) | 10 | IRB-66, IRB-67 |
+
+The 3D view is the least certain estimate, because painted models are harder to color than separate parts.
 
 ## 9. Decisions
 
@@ -210,3 +236,5 @@ Settled on 2026-12-30:
 5. What the file can show is shown: its picture now, the model in 3D later.
 6. Projects has its own Lambda.
 7. "Mark printed", correcting a color, and not holding filament back between projects.
+8. A 3MF takes one sliced file per bed, and a file can be printed several times.
+9. Whole prints are fitted onto a spool before suggesting a swap.
