@@ -244,7 +244,7 @@ Download size of a minimal viewer that turns and zooms, packed:
 | model-viewer | 324 kB | Apache 2.0 | Shows only glTF files, so every model would have to be converted |
 | Babylon.js | 374 kB | Apache 2.0 | A game engine |
 
-The view needs few things: turn, zoom, one light, and a color per filament that changes when a spool is chosen. The trial version does all of it in about 60 lines.
+The view needs few things: turn, zoom, one light, and a color per filament that changes when a spool is chosen. The trial version does all of it, reading included, in about 145 lines.
 
 - **What we'd take on:** touch gestures, keyboard control, and the browser taking the graphics memory back.
 - **If it turns out to be too little,** three.js can take over the drawing. The reading gives plain lists of numbers, which it accepts as they are.
