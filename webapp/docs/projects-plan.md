@@ -1,6 +1,6 @@
 # Projects plan
 
-Status: agreed, nothing built · Jira: IRB-58 · Date: 2026-12-30 · Scope: `website/`, `handlers/workspace/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
+Status: agreed, nothing built · Jira: IRB-58 · Date: 2026-12-30 · Scope: `website/`, `handlers/projects/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
 
 ## 1. Summary
 
@@ -144,13 +144,52 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 | `PUT /workspaces/{workspaceId}/projects/{projectId}/spools` | Set the spools for one filament |
 
 - Anyone who can see filament can see projects. Anyone who can update filament can change them.
+- **Its own Lambda, `filacrypt-projects`** (`handlers/projects/`). The workspace function already serves 28 routes, and this way only Projects will ever have access to the stored models. It uses the same API, table, authorizer and shared layer.
 - A new `project-service` package owns the data. Every field gets a limit, like all other input.
 - A new live message, `project.changed`, keeps open pages current.
 - Picking a spool changes nothing on the spool. Deleting a spool takes it out of the projects that use it.
-- Nothing changes in IAM, the table or the pipeline until the 3D view. That needs a private bucket for the models, uploads straight to it, cleanup when a file, project, workspace or account is deleted, and new permissions in the policies that are published by hand.
+- Nothing changes in IAM, the table or the pipeline until the 3D view. That needs a bucket (section 7) and new permissions in the policies that are published by hand.
 - The 3D view probably needs a library, such as three.js. That is decided when its story starts, and it would load only on the project page.
 
-## 7. Phases
+## 7. Storing models
+
+For phase 5. Built so that it still holds if Filacrypt opens to the public, with many workspaces that must never see each other's files.
+
+**One private bucket, with a folder per workspace:**
+
+```
+workspaces/{workspaceId}/projects/{projectId}/{fileId}
+```
+
+Not a bucket per workspace: that adds infrastructure for every sign-up, and makes nothing safer when every request is checked anyway. S3 has no practical limit on how much one bucket holds.
+
+### Who can reach a file
+
+1. The browser asks the API for a file. The permission authorizer checks that the person is in that workspace, like for every other route.
+2. The Projects function builds the key itself from the checked workspace ID and the saved file. It never accepts a key or path from the browser.
+3. It returns a link that works for that one file, for a few minutes. The browser uploads to or downloads from S3 directly.
+
+The bucket blocks all public access, allows HTTPS only and encrypts what it holds. Only the Projects function's role can read or write it.
+
+### Limits and cleanup
+
+| What | How |
+|---|---|
+| Size of one file | Part of the signed upload, so S3 refuses a larger one |
+| Space per workspace | A total kept in the table, checked before a link is given out and corrected after the upload |
+| Uploads nobody finished | They land in a `pending/` folder first, which S3 empties by itself after a day |
+| Deleted files, projects, workspaces and accounts | Their files are deleted too. A whole workspace is deleted by its folder, in the background, because it can be many files |
+| Files that aren't what they claim | Only ever read in the browser as data. Served from S3's own address and never from the website's, so a file can't run as part of Filacrypt |
+
+### When there are many users
+
+These can be added later without moving any files:
+
+- CloudFront in front of the bucket, with signed links, if downloads get large.
+- Credentials that only work for one workspace's folder, made per request. A second lock, in case a bug ever builds the wrong key.
+- A malware scan of uploads, and an encryption key per customer, if a customer asks for it.
+
+## 8. Phases
 
 | Phase | What you can do after it | Points | Stories |
 |---|---|---|---|
@@ -160,7 +199,7 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 | **4. More files** | Bambu Studio, OrcaSlicer and painted models | 5 | IRB-65 |
 | **5. 3D view** | Turn the model around in the colors of your spools. Storing models (5), showing them (5) | 10 | IRB-66, IRB-67 |
 
-## 8. Decisions
+## 9. Decisions
 
 Settled on 2026-12-30:
 
@@ -169,4 +208,5 @@ Settled on 2026-12-30:
 3. When a spool doesn't have enough, more are suggested until they add up.
 4. A project holds several files.
 5. What the file can show is shown: its picture now, the model in 3D later.
-6. "Mark printed", correcting a color, and not holding filament back between projects.
+6. Projects has its own Lambda.
+7. "Mark printed", correcting a color, and not holding filament back between projects.
