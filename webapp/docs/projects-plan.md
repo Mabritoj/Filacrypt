@@ -1,6 +1,6 @@
 # Projects plan
 
-Status: for review, nothing built · Date: 2026-12-30 · Scope: `website/`, `handlers/workspace/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
+Status: agreed, nothing built · Jira: IRB-58 · Date: 2026-12-30 · Scope: `website/`, `handlers/workspace/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
 
 ## 1. Summary
 
@@ -14,6 +14,7 @@ A project is something you want to print, made of one or more files. Filacrypt r
 - For each filament, offer the spools you own: right material first, then the nearest color.
 - When a file says how many grams it needs, keep suggesting spools until they add up.
 - When it doesn't, say nothing about grams and match on color alone.
+- Show what is being printed, when the file has it: its picture first, and later the model in 3D.
 
 ### Not in this version
 
@@ -21,7 +22,7 @@ A project is something you want to print, made of one or more files. Filacrypt r
 - Printing a file more than once in a project. Until then, add it again.
 - Holding filament back: a spool picked in one project can be picked in another.
 - Changing colors inside a file, slicing it, or sending it to a printer.
-- Keeping the files. Filacrypt saves what it read, not the file.
+- Keeping the files, until the 3D view (phase 5). Before that, Filacrypt saves what it read, not the file.
 
 ## 2. What the files say
 
@@ -32,13 +33,15 @@ A project is something you want to print, made of one or more files. Filacrypt r
 | Bambu Studio or OrcaSlicer project, `.3mf` | Yes | Yes | Only once sliced |
 | Plain model, `.3mf` | Sometimes | Yes | No |
 
+Most can hold a preview picture too. The 3D shapes are only in the 3MF: a sliced file has the printer's movements, not the model.
+
 So a PrusaSlicer project and its sliced file each hold half of the answer. You can add either one alone, or both: the 3MF gives the parts and the sliced file fills in the grams. They count as one file, never twice.
 
 How sure this is:
 
 - **Tested:** a two-color print sliced with PrusaSlicer 2.7.2. Colors, materials and grams were read from both `.gcode` and `.bgcode`, using only what a browser has built in.
 - **Read in PrusaSlicer 2.9.2's source, and tested with a 3MF whose settings were added by hand:** the PrusaSlicer 3MF.
-- **Read in the slicers' source only:** Bambu Studio and OrcaSlicer files, and painted models. These need a real file before their story is done.
+- **Read in the slicers' source only:** Bambu Studio and OrcaSlicer files, painted models, and preview pictures. These need a real file before their story is done.
 
 ## 3. What it looks like
 
@@ -55,6 +58,12 @@ These are mockups made with the app's own components. The project and its spools
 - **A row says where it stands:** "Choose a spool", "50 g short", or "Ready". Without grams it says "Spool chosen", and nothing about an amount.
 - **The color or material can be corrected.** People often slice with whatever color the slicer had set.
 - **"Mark printed" on a file** takes it out of the totals. Its grams have already come off the spools by then, so counting them again would make the project look short.
+
+### Pictures and 3D
+
+- **Picture:** if a file has a preview picture, it is shown on the file and on its project. A file without one shows its colors instead. The browser shrinks the picture before sending it, so it fits in the file's own row.
+- **3D view, in the last phase:** a model you can turn, with each part in the color of the spool you picked for it. Before a spool is picked, the part has the color from the file. Only for a 3MF.
+- The mockups were made before pictures were added, so they don't show one.
 
 ## 4. Finding a spool
 
@@ -93,7 +102,7 @@ A spool picked for two rows of a project counts once, so its grams aren't promis
 
 ## 5. Reading a file
 
-**In the browser, not on the server.** Files can be over 100 MB and a request may be at most 64 KB. This way there's no upload, no file storage to pay for or clean up, and your models never leave your computer. Only the result is sent: names, colors, materials and grams.
+**In the browser, not on the server.** Files can be over 100 MB and a request may be at most 64 KB. This way there's no file storage to pay for or clean up, and models stay on your computer until the 3D view needs them. Only the result is sent: names, colors, materials, grams and a small picture.
 
 No new dependency: a 3MF is a zip, which browsers can unpack with `DecompressionStream`. Sliced files are read only at the start or the end, where the summary is, so a large one is as fast as a small one.
 
@@ -104,6 +113,7 @@ interface ParsedFile {
   name: string;
   slicer?: string;
   filaments: { index: number; colorHex?: string; materialType?: MaterialType; name?: string; grams?: number; parts: string[] }[];
+  picture?: Blob;
 }
 ```
 
@@ -119,7 +129,7 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 | Item | SK | What it holds |
 |---|---|---|
 | Project | `PROJECT#{projectId}` | Name, and the spools picked for each filament |
-| File in a project | `PROJECTFILE#{projectId}#{fileId}` | Its name, what it needs, corrections, and whether it's printed |
+| File in a project | `PROJECTFILE#{projectId}#{fileId}` | Its name, what it needs, corrections, its picture, and whether it's printed |
 
 | Route | What it does |
 |---|---|
@@ -137,16 +147,18 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 - A new `project-service` package owns the data. Every field gets a limit, like all other input.
 - A new live message, `project.changed`, keeps open pages current.
 - Picking a spool changes nothing on the spool. Deleting a spool takes it out of the projects that use it.
-- Nothing changes in IAM, the table or the pipeline.
+- Nothing changes in IAM, the table or the pipeline until the 3D view. That needs a private bucket for the models, uploads straight to it, cleanup when a file, project, workspace or account is deleted, and new permissions in the policies that are published by hand.
+- The 3D view probably needs a library, such as three.js. That is decided when its story starts, and it would load only on the project page.
 
 ## 7. Phases
 
-| Phase | What you can do after it | Points |
-|---|---|---|
-| **1. Read files** | Read PrusaSlicer projects and sliced files, tested on real ones. Nothing to see yet | 5 |
-| **2. Projects** | Add projects and files, and see the filament they need. API (5), pages (5) | 10 |
-| **3. Matching** | Get spools suggested by color and material, and pick them until they add up. Color distance (3), picking (5) | 8 |
-| **4. More files** | Bambu Studio, OrcaSlicer and painted models | 3 |
+| Phase | What you can do after it | Points | Stories |
+|---|---|---|---|
+| **1. Read files** | Read PrusaSlicer projects and sliced files, tested on real ones. Nothing to see yet | 5 | IRB-59 |
+| **2. Projects** | Add projects and files, and see the filament they need. API (5), pages (5), pictures (2) | 12 | IRB-60 to IRB-62 |
+| **3. Matching** | Get spools suggested by color and material, and pick them until they add up. Color distance (2), picking (5) | 7 | IRB-63, IRB-64 |
+| **4. More files** | Bambu Studio, OrcaSlicer and painted models | 5 | IRB-65 |
+| **5. 3D view** | Turn the model around in the colors of your spools. Storing models (5), showing them (5) | 10 | IRB-66, IRB-67 |
 
 ## 8. Decisions
 
@@ -156,5 +168,5 @@ Settled on 2026-12-30:
 2. A file without grams is matched on color, and grams aren't mentioned.
 3. When a spool doesn't have enough, more are suggested until they add up.
 4. A project holds several files.
-
-Proposed here, open to change: "Mark printed", correcting a color, and not holding filament back between projects.
+5. What the file can show is shown: its picture now, the model in 3D later.
+6. "Mark printed", correcting a color, and not holding filament back between projects.
