@@ -14,6 +14,7 @@
       ],
       "Resource": [
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild-agents",
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild-deploy",
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-pipeline"
       ],
@@ -40,6 +41,7 @@
       ],
       "Resource": [
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild-agents",
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild-deploy",
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-pipeline"
       ]
@@ -50,6 +52,7 @@
       "Action": "iam:PassRole",
       "Resource": [
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild",
+        "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild-agents",
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-codebuild-deploy",
         "arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-*-pipeline"
       ],

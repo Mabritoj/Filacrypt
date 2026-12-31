@@ -16,6 +16,7 @@ backend() {
   cfn-lint infrastructure/*.yaml "$ROOT/codepipeline/template.yaml"
   npm run typecheck
   npm test
+  npm run build --prefix agents # only the bundles; the images are built when they're deployed
   sam build --parallel
 }
 

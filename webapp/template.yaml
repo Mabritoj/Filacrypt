@@ -18,6 +18,20 @@ Parameters:
   HostedZoneId:
     Type: String
     Description: Route53 hosted zone ID for DomainName
+  # The pipeline passes both, and `none` when its DeployAgents is off, which
+  # removes AgentsStack. A deploy from your own machine that leaves them out keeps
+  # what is there.
+  AgentRepository:
+    Type: String
+    Default: none
+    Description: ECR repository with the print agents' images
+  AgentImageTag:
+    Type: String
+    Default: none
+    Description: Commit the print agents' images were built from
+
+Conditions:
+  HasAgents: !Not [!Equals [!Ref AgentImageTag, none]]
 
 Resources:
   CommonLayer:
@@ -79,6 +93,17 @@ Resources:
       Parameters:
         UserPoolId: !GetAtt CognitoStack.Outputs.UserPoolId
         UserPoolClientId: !GetAtt CognitoStack.Outputs.UserPoolClientId
+
+  # Nothing else here uses the agents yet: people reach them with agents/'s own
+  # command-line client.
+  AgentsStack:
+    Type: AWS::CloudFormation::Stack
+    Condition: HasAgents
+    Properties:
+      TemplateURL: infrastructure/agents.yaml
+      Parameters:
+        Repository: !Ref AgentRepository
+        ImageTag: !Ref AgentImageTag
 
   # One JSON line per API call, including calls no Lambda ever saw (a 401 from
   # the JWT authorizer, a 403 from PermissionAuthorizer, throttling).
@@ -753,3 +778,7 @@ Outputs:
   SesConfigurationSetName:
     Description: SES configuration set that tracks Cognito's email
     Value: !GetAtt SesStack.Outputs.SesConfigurationSetName
+  PrintdeskRuntimeArn:
+    Condition: HasAgents
+    Description: The print agent to talk to, for agents/'s command-line client
+    Value: !GetAtt AgentsStack.Outputs.PrintdeskRuntimeArn

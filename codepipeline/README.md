@@ -5,6 +5,7 @@ React website. Deploy one copy of this stack per environment.
 
 ```
 Source (GitHub) -> Verify -> Approve -> Deploy
+                                          Build_Agents            print agent images -> ECR (only with DeployAgents=true)
                                           Deploy_App_And_Website  sam deploy + website build/sync/invalidate
 ```
 
@@ -17,6 +18,11 @@ Source (GitHub) -> Verify -> Approve -> Deploy
   (`ApiUrl`, `UserPoolId`, `UserPoolClientId`, `WebsiteBucketName`, `CloudFrontDistributionId`), builds
   `webapp/website/` with them as `VITE_*` values, syncs the build to the website bucket (hashed `assets/` cached for good, the rest checked on every visit) and
   invalidates CloudFront.
+
+- **Build_Agents** (`infrastructure/buildspec/build-agents.yml`) is there only with `DeployAgents=true`. It builds the
+  print agents' arm64 images (`webapp/agents/`), starts each one to check that it answers, and pushes them to
+  `<ProjectShortName>-agents` as `<agent>-<commit>`. The deploy then passes that commit to the app stack, which
+  creates `AgentsStack`. See [Turning on the print agents](#turning-on-the-print-agents).
 
 `infrastructure/scripts/install-deps.sh` is shared by both buildspecs. It installs Node 24 (matching the Lambda
 runtime), global `esbuild` (needed by `sam build`) and runs `npm ci` in every `webapp/` project that has a
@@ -74,6 +80,27 @@ aws logs tail /aws/codebuild/filacrypt-dev --follow --region us-east-1
 A first deploy into an empty account creates the ACM certificate and the CloudFront distribution, which takes
 15 to 25 minutes. The deploy project's timeout is 60 minutes.
 
+## Turning on the print agents
+
+They are off until you do this, and a deploy without them needs none of it.
+
+1. Render the policies again ([`iam/README.md`](iam/README.md), Step 1), then follow its
+   [Step 4](iam/README.md#step-4-allow-the-print-agents).
+2. Make sure the account may use Claude Haiku 5.5 on Bedrock. Filacrypt's chat uses 4.5, which is a separate model:
+
+   ```bash
+   echo '{"anthropic_version":"bedrock-2023-05-31","max_tokens":200,"messages":[{"role":"user","content":"Say hi"}]}' > hi.local
+   aws bedrock-runtime invoke-model --model-id us.anthropic.claude-haiku-5-5 --region us-east-1 \
+     --cli-binary-format raw-in-base64-out --body file://hi.local /dev/stdout
+   ```
+
+3. Set `DeployAgents=true` in `samconfig.toml` and run `sam deploy --config-env <env>` here.
+4. Start the pipeline. `PrintdeskRuntimeArn` in the app stack's outputs is the agent to talk to
+   ([`webapp/agents/README.md`](../webapp/agents/README.md)).
+
+To turn them off, set it back to `false`, deploy this stack, and start the pipeline once more. The first step deletes
+the images, the second the agents.
+
 ## Day-2 operations
 
 - To change pipeline stages, compute, IAM or parameters, edit `template.yaml` and run
@@ -81,6 +108,8 @@ A first deploy into an empty account creates the ACM certificate and the CloudFr
 - Buildspecs and `install-deps.sh` need no redeploy: CodeBuild reads them from the source artifact at run time.
 - A **new app-stack parameter** goes in three places: a parameter plus a `DeployProject` environment variable
   in `template.yaml`, the `--parameter-overrides` in `deploy.yml`, and `samconfig.toml.example`.
+- `AgentRepository` and `AgentImageTag` are the exception: the pipeline works them out, so they aren't in
+  `samconfig.toml.example`.
 - A **new nested stack** in `webapp/template.yaml` must be added to `CodeBuildDeployRole`'s CloudFormation
   resources, and to `NestedStacks` in `iam/webapp-backend-policy.json` and `DeployAppStack` in
   `iam/codepipeline-boundary-policy.json` (then publish new policy versions). They are listed by logical ID, never as a prefix wildcard.

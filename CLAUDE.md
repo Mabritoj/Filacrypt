@@ -4,7 +4,7 @@ React 19 + TypeScript 5.x single-page application (`webapp/website/`) backed by 
 
 ## Repo layout
 
-- `webapp/` — the whole application: backend (`handlers/`, `layers/`, `infrastructure/`, `template.yaml`, `openapi.yaml`), `website/`, and `docs/`. Every path below is relative to `webapp/` unless it says otherwise.
+- `webapp/` — the whole application: backend (`handlers/`, `layers/`, `infrastructure/`, `template.yaml`, `openapi.yaml`), `agents/` (see **Print agents**), `website/`, and `docs/`. Every path below is relative to `webapp/` unless it says otherwise.
 - `codepipeline/` — AWS CodePipeline stack (plain CloudFormation, deployed with `sam deploy`).
 - `wiki/` — how Filacrypt works, in plain words; the pages of the GitHub wiki (see **Wiki** below).
 - Root keeps only repo-level files: `README.md`, `LICENSE`, `CLAUDE.md`, `.gitignore`, `.gitattributes`.
@@ -145,8 +145,8 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 ### Commands (run from `webapp/`)
 
 - `npm install` — install `webapp/` devDependencies (shared across `handlers/`/`layers/common/` for typechecking and testing; each handler folder and `layers/common/` also get their own independent `npm install` for their own runtime/build deps)
-- `npm run typecheck` — `tsc --noEmit` over `handlers/` and `layers/common/src/`
-- `npm test` — Jest, over every `*.test.ts` under `handlers/` and `layers/common/`
+- `npm run typecheck` — `tsc --noEmit` over `handlers/`, `layers/common/src/` and `agents/`
+- `npm test` — Jest, over every `*.test.ts` under `handlers/`, `layers/common/` and `agents/`
 - `sam build` — bundles every handler with esbuild and builds `layers/common/` via its `Makefile`
 - `sam local invoke <FunctionLogicalId> -e handlers/<service>/<path>/<name>.event.json` — test a function locally against a sample event
 - `sam deploy --config-env dev` / `sam deploy --config-env prd` — deploy; `samconfig.toml` is gitignored (holds real account ID/role ARN/domain/hosted-zone-ID) — copy it from `samconfig.toml.example` and fill in your own values first
@@ -170,6 +170,17 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 
 Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls are mocked with `aws-sdk-client-mock`, never hit against real AWS resources in unit tests. Five files in `handlers/__tests__/` check what no single handler can: `wiki.test.ts` (see **Wiki**), `inputs.test.ts` (every route says what it takes, with limits), `infrastructure.test.ts` (`template.yaml` and the pipeline provide what the code needs), `website-contract.test.ts` (types, word lists and events written down on both sides still match) and `api-docs.test.ts` (`openapi.yaml` and `docs/api.md` have every route, error code and spool field; a new one goes in both in the same commit).
 
+## Print agents (`agents/`)
+
+Two agents on Bedrock AgentCore that talk over A2A 1.0: `printdesk` (people talk to it) asks `filament` (picks a spool). Plan: `docs/print-agents-plan.md`; running and calling them: `agents/README.md`. Not Lambdas, so the four tiers, the layer and the correlation-ID rules above don't apply: an npm project of its own, bundled by esbuild into one container image per agent (`agents/Dockerfile`, arm64), deployed by `infrastructure/agents.yaml` (`AgentsStack`) only when the pipeline's `DeployAgents` is on.
+
+- `src/<agent>/agent.ts` holds an agent's prompt, tools and card; everything both need is in `src/common/`. A new agent also goes in `build.mjs`, `agents.yaml`, `build-agents.yml` and the IAM files.
+- **The model chooses, code decides.** Weights, margins, IDs and verdicts are worked out or checked in the tools, never taken from the model. A tool's mistake goes back to it as `problem(...)`.
+- **What one agent sends another is checked on arrival** with the schemas in `src/common/contracts.ts`, and travels as a data part. The caller sends the spools: agents have no access to the database.
+- From the layer, import only pure code (`logger`, `color-family.ts`, types). Anything that reaches `env-config` or an AWS client asks for a Lambda's settings at start-up.
+- Tests run real agents over HTTP with a scripted model (`src/__tests__/helpers.ts`); none calls Bedrock.
+- Another model or permission means changing `agents.yaml` and `codepipeline/iam/agents-boundary-policy.json` together.
+
 ## Wiki (`wiki/`)
 
 The GitHub wiki is a copy of `wiki/`: `.github/workflows/wiki.yml` publishes it when `main` changes, and overwrites edits made in the wiki itself. A change to how something works updates its page in the same commit.
@@ -185,9 +196,10 @@ The GitHub wiki is a copy of `wiki/`: `.github/workflows/wiki.yml` publishes it 
 One pipeline stack per environment, from the same `codepipeline/template.yaml` (plain CloudFormation, modelled on ironbear-agentcore's): Source (GitHub via CodeConnections) → Verify → Approve → Deploy. Runbook: `codepipeline/README.md`.
 
 - **Verify** (`infrastructure/scripts/verify.sh`, which also runs locally): template linting, backend typecheck + Jest + `sam build`, and website lint + Vitest + production build, side by side.
+- **Build agents** (`infrastructure/buildspec/build-agents.yml`, only with `DeployAgents=true`): builds, tries and pushes the print agents' images, tagged with the commit.
 - **Deploy** (`infrastructure/buildspec/deploy.yml`): `sam build` + `sam deploy` of `webapp/template.yaml` (passing `--role-arn` the out-of-band CloudFormation execution role), then builds `webapp/website/` with `VITE_*` values read from the app stack's outputs, syncs it to the website bucket and invalidates CloudFront.
 - `webapp/samconfig.toml` is gitignored, so the deploy buildspec passes every `sam deploy` setting explicitly from the pipeline stack's parameters — a new app-stack parameter must be added in three places: `codepipeline/template.yaml` (parameter + CodeBuild env var), `deploy.yml` (`--parameter-overrides`), and `codepipeline/samconfig.toml.example`.
 - Buildspecs are read from the source artifact at run time — editing them needs no pipeline redeploy. Changing stages, IAM or parameters does: `cd codepipeline && sam deploy --config-env dev|prd` (`codepipeline/samconfig.toml` is gitignored; copy it from the `.example`).
 - A new nested stack in `webapp/template.yaml` must also be added to `CodeBuildDeployRole`'s CloudFormation resource list, to `NestedStacks` in `codepipeline/iam/webapp-backend-policy.json` and to `DeployAppStack` in `codepipeline/iam/codepipeline-boundary-policy.json` (nested stacks are scoped by logical ID, never a prefix wildcard).
 - `codepipeline/iam/` holds the hand-created policies for the two CloudFormation execution roles: `filacrypt-cfn-deployment` (deploys `webapp/template.yaml`) and `filacrypt-codepipeline-cfn-deployment` (deploys `codepipeline/template.yaml`). A new resource type in either template needs its actions added there.
-- Every IAM role in both templates carries a permissions boundary (`codepipeline/iam/webapp-boundary-policy.json`, `codepipeline-boundary-policy.json`), and the deploy roles can't create one without it. A new permission on a Lambda, CodeBuild or pipeline role must be added to its boundary too, or it has no effect. Both are published by hand, so tell the user when one changes.
+- Every IAM role in these templates carries a permissions boundary (`codepipeline/iam/webapp-boundary-policy.json`, `codepipeline-boundary-policy.json`, `agents-boundary-policy.json`), and the deploy roles can't create one without it. A new permission on a Lambda, CodeBuild or pipeline role must be added to its boundary too, or it has no effect. All are published by hand, so tell the user when one changes.

@@ -40,7 +40,8 @@ parameter_overrides = [
   "SamArtifactsBucketName=<YOUR_SAM_DEPLOYMENTS_BUCKET>",
   "SamArtifactsPrefix=filacrypt-dev",
   "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-cfn-deployment",
-  "EnableManualApproval=false"
+  "EnableManualApproval=false",
+  "DeployAgents=false"
 ]
 tags = "BACKUP=\"filacrypt-dev-pipeline\""
 
@@ -71,6 +72,7 @@ parameter_overrides = [
   "SamArtifactsBucketName=<YOUR_SAM_DEPLOYMENTS_BUCKET>",
   "SamArtifactsPrefix=filacrypt-prd",
   "CfnDeployRoleArn=arn:aws:iam::<YOUR_ACCOUNT_ID>:role/filacrypt-cfn-deployment",
-  "EnableManualApproval=true"
+  "EnableManualApproval=true",
+  "DeployAgents=false"
 ]
 tags = "BACKUP=\"filacrypt-prd-pipeline\""

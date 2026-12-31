@@ -37,7 +37,9 @@ phases:
           --no-fail-on-empty-changeset \
           --parameter-overrides \
             "DomainName=$DOMAIN_NAME" \
-            "HostedZoneId=$HOSTED_ZONE_ID"
+            "HostedZoneId=$HOSTED_ZONE_ID" \
+            "AgentRepository=${AGENT_REPOSITORY:-none}" \
+            "AgentImageTag=${AGENT_IMAGE_TAG:-none}"
       - |
         set -euo pipefail
         cd "$CODEBUILD_SRC_DIR/webapp/website"

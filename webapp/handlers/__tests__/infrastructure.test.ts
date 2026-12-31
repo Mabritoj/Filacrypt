@@ -113,6 +113,46 @@ describe('live updates', () => {
   });
 });
 
+describe('the print agents', () => {
+  const stack = read(WEBAPP, 'infrastructure', 'agents.yaml');
+  const boundary = read(PIPELINE, 'iam', 'agents-boundary-policy.json');
+  const model = read(WEBAPP, 'agents', 'src', 'common', 'model.ts');
+
+  it.each([
+    ['their roles', stack],
+    ['their permissions boundary', boundary],
+  ])('may call their model, according to %s', (_where, policy) => {
+    const [, id] = /MODEL_ID = '(us\.[^']+)'/.exec(model)!;
+    expect(policy).toContain(`inference-profile/${id}`);
+    expect(policy).toContain(`foundation-model/${id.replace(/^us\./, '')}`);
+  });
+
+  it('may do nothing their boundary forbids', () => {
+    const actions = [...stack.matchAll(/(?:Action: |- )((?:ecr|logs|bedrock|bedrock-agentcore):\w+)/g)].map((match) => match[1]);
+    expect(actions).toContain('bedrock-agentcore:InvokeAgentRuntime');
+    expect(actions.filter((action) => !boundary.includes(`"${action}"`))).toEqual([]);
+    expect(stack.match(/Type: AWS::IAM::Role$/gm)).toHaveLength(stack.match(/PermissionsBoundary: .*filacrypt-agents-boundary-policy/g)!.length);
+  });
+
+  // Without the version header every call is refused, and only on AgentCore.
+  it('get the A2A headers their callers send', () => {
+    const runtimes = stack.split(/\n(?=  \w+:\n)/).filter((block) => block.includes('Type: AWS::BedrockAgentCore::Runtime'));
+    expect(runtimes).toHaveLength(2);
+    for (const runtime of runtimes) {
+      expect(runtime).toContain('ProtocolConfiguration: A2A');
+      expect(runtime).toMatch(/RequestHeaderAllowlist:\n\s+- A2A-Version\n\s+- A2A-Extensions/);
+    }
+  });
+
+  it('are built under the names their images are deployed by', () => {
+    const build = read(PIPELINE, 'infrastructure', 'buildspec', 'build-agents.yml');
+    const images = [...stack.matchAll(/\$\{Repository\}:(\w+)-\$\{ImageTag\}/g)].map((match) => match[1]);
+    expect(images.sort()).toEqual(['filament', 'printdesk']);
+    expect([...build.matchAll(/for agent in (.+); do/g)].map((match) => match[1].split(' ').sort())).toEqual([images, images]);
+    expect(images.filter((name) => !fs.existsSync(path.join(WEBAPP, 'agents', 'src', name, 'main.ts')))).toEqual([]);
+  });
+});
+
 describe('the pipeline', () => {
   const pipeline = read(PIPELINE, 'template.yaml');
   const deploy = read(PIPELINE, 'infrastructure', 'buildspec', 'deploy.yml');
@@ -131,10 +171,19 @@ describe('the pipeline', () => {
 
   it('passes every parameter of template.yaml on to the deploy', () => {
     const example = read(PIPELINE, 'samconfig.toml.example');
-    expect(parameters.length).toBeGreaterThan(0);
+    // The pipeline works these out itself: the repository it made, and the commit it's deploying.
+    const own = ['AgentRepository', 'AgentImageTag'];
+    expect(parameters.length).toBeGreaterThan(own.length);
     expect(parameters.filter((name) => !deploy.includes(`"${name}=$`))).toEqual([]);
-    expect(parameters.filter((name) => !pipeline.includes(`!Ref ${name}`))).toEqual([]);
-    expect(parameters.filter((name) => example.split(`"${name}=`).length !== 3)).toEqual([]); // dev and prd
+    const given = parameters.filter((name) => !own.includes(name));
+    expect(given.filter((name) => !pipeline.includes(`!Ref ${name}`))).toEqual([]);
+    expect(given.filter((name) => example.split(`"${name}=`).length !== 3)).toEqual([]); // dev and prd
+  });
+
+  it('sets every variable the deploy build reads', () => {
+    const used = [...deploy.matchAll(/=\$\{?([A-Z_]+)(?::-none\})?"/g)].map((match) => match[1]);
+    expect(used).toEqual(expect.arrayContaining(['DOMAIN_NAME', 'AGENT_REPOSITORY', 'AGENT_IMAGE_TAG']));
+    expect(used.filter((name) => !pipeline.includes(`- Name: ${name}\n`))).toEqual([]);
   });
 
   it('builds the website with every setting it has', () => {

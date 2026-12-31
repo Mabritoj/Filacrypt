@@ -74,7 +74,8 @@
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-CloudFrontStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-ApiDomainStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-SesStack-*/*",
-        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-LiveUpdatesStack-*/*"
+        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-LiveUpdatesStack-*/*",
+        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-AgentsStack-*/*"
       ]
     },
     {
@@ -120,6 +121,26 @@
         "codebuild:StartBuild"
       ],
       "Resource": "arn:aws:codebuild:us-east-1:<YOUR_ACCOUNT_ID>:project/filacrypt-*"
+    },
+    {
+      "Sid": "EcrAuthToken",
+      "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PushAgentImages",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:CompleteLayerUpload",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:InitiateLayerUpload",
+        "ecr:PutImage",
+        "ecr:UploadLayerPart"
+      ],
+      "Resource": "arn:aws:ecr:us-east-1:<YOUR_ACCOUNT_ID>:repository/filacrypt-*-agents"
     }
   ]
 }

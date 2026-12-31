@@ -77,6 +77,25 @@
         "codeconnections:PassConnection"
       ],
       "Resource": "<CODECONNECTIONS_ARN>"
+    },
+    {
+      "Sid": "AgentImageRepository",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:CreateRepository",
+        "ecr:DeleteRepository",
+        "ecr:BatchDeleteImage",
+        "ecr:DescribeRepositories",
+        "ecr:GetLifecyclePolicy",
+        "ecr:PutLifecyclePolicy",
+        "ecr:DeleteLifecyclePolicy",
+        "ecr:GetRepositoryPolicy",
+        "ecr:ListImages",
+        "ecr:ListTagsForResource",
+        "ecr:TagResource",
+        "ecr:UntagResource"
+      ],
+      "Resource": "arn:aws:ecr:us-east-1:<YOUR_ACCOUNT_ID>:repository/filacrypt-*-agents"
     }
   ]
 }

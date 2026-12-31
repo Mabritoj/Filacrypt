@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  CodePipeline and CodeBuild projects (verify, deploy) for Filacrypt (webapp/). The pipeline
+  CodePipeline and CodeBuild projects (verify, build agents, deploy) for Filacrypt (webapp/). The pipeline
   verifies the backend and website, then deploys the SAM app stack (webapp/template.yaml) and
   publishes the website build to S3 + CloudFront. Deploy one copy per environment with
   codepipeline/samconfig.toml (see samconfig.toml.example).
@@ -63,15 +63,28 @@ Parameters:
     Type: String
     AllowedValues: ["true", "false"]
     Default: "false"
+  DeployAgents:
+    Type: String
+    AllowedValues: ["true", "false"]
+    Default: "false"
+    Description: >-
+      When true, builds the print agents' images (webapp/agents/) and deploys them as the app
+      stack's AgentsStack. Needs the agent policies in iam/ to be published first. Setting it
+      back to false deletes the images now and the agents with the next deploy.
 
 Conditions:
   ManualApproval: !Equals [!Ref EnableManualApproval, "true"]
+  WithAgents: !Equals [!Ref DeployAgents, "true"]
 
 Mappings:
   BuildCompute:
     Standard:
       Type: BUILD_GENERAL1_MEDIUM
       Image: aws/codebuild/standard:7.0
+    # AgentCore only runs arm64 images. An arm64 machine builds and tries them without emulation.
+    Arm:
+      Type: BUILD_GENERAL1_SMALL
+      Image: aws/codebuild/amazonlinux-aarch64-standard:3.0
 
 Resources:
   ArtifactBucket:
@@ -105,6 +118,27 @@ Resources:
     Properties:
       LogGroupName: !Sub "/aws/codebuild/${ProjectShortName}"
       RetentionInDays: 30
+
+  # The print agents' images, tagged <agent>-<commit>. They can always be built again, so nothing is
+  # kept when the repository goes.
+  AgentRepository:
+    Type: AWS::ECR::Repository
+    Condition: WithAgents
+    Properties:
+      RepositoryName: !Sub "${ProjectShortName}-agents"
+      EmptyOnDelete: true
+      LifecyclePolicy:
+        # Two images per deploy, so this keeps the last 20 deploys.
+        LifecyclePolicyText: |
+          {
+            "rules": [
+              {
+                "rulePriority": 1,
+                "selection": { "tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 40 },
+                "action": { "type": "expire" }
+              }
+            ]
+          }
 
   # Every role here carries the filacrypt-codepipeline-boundary-policy permissions boundary, created by
   # hand from iam/codepipeline-boundary-policy.json. A permission added to a role below has no effect
@@ -146,6 +180,56 @@ Resources:
                 Resource:
                   - !GetAtt ArtifactBucket.Arn
                   - !Sub "${ArtifactBucket.Arn}/*"
+
+  CodeBuildAgentsRole:
+    Type: AWS::IAM::Role
+    Condition: WithAgents
+    Properties:
+      RoleName: !Sub "${ProjectShortName}-codebuild-agents"
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-codepipeline-boundary-policy"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: codebuild-agents
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource:
+                  - !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/${ProjectShortName}*"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                  - s3:PutObject
+                  - s3:GetBucketAcl
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt ArtifactBucket.Arn
+                  - !Sub "${ArtifactBucket.Arn}/*"
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*" # this action does not support resource-level permissions
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt AgentRepository.Arn
 
   CodeBuildDeployRole:
     Type: AWS::IAM::Role
@@ -224,6 +308,7 @@ Resources:
                   - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-ApiDomainStack-*/*"
                   - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-SesStack-*/*"
                   - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-LiveUpdatesStack-*/*"
+                  - !Sub "arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${StackName}-AgentsStack-*/*"
               - Effect: Allow
                 Action:
                   - cloudformation:CreateChangeSet
@@ -292,6 +377,7 @@ Resources:
                   - !GetAtt VerifyProject.Arn
                   - !GetAtt DeployProject.Arn
                   - !GetAtt AutoApproveProject.Arn
+                  - !If [WithAgents, !GetAtt BuildAgentsProject.Arn, !Ref AWS::NoValue]
 
   VerifyProject:
     Type: AWS::CodeBuild::Project
@@ -309,6 +395,32 @@ Resources:
       Source:
         Type: CODEPIPELINE
         BuildSpec: codepipeline/infrastructure/buildspec/verify.yml
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref CodeBuildLogGroup
+
+  BuildAgentsProject:
+    Type: AWS::CodeBuild::Project
+    Condition: WithAgents
+    Properties:
+      Name: !Sub "${ProjectShortName}-build-agents"
+      ServiceRole: !GetAtt CodeBuildAgentsRole.Arn
+      TimeoutInMinutes: 30
+      Artifacts:
+        Type: CODEPIPELINE
+      Environment:
+        Type: ARM_CONTAINER
+        ComputeType: !FindInMap [BuildCompute, Arm, Type]
+        Image: !FindInMap [BuildCompute, Arm, Image]
+        PrivilegedMode: true # needed to run Docker
+        EnvironmentVariables:
+          - Name: REPOSITORY_URI
+            Value: !GetAtt AgentRepository.RepositoryUri
+          # IMAGE_TAG (the commit) is set per run by the pipeline action
+      Source:
+        Type: CODEPIPELINE
+        BuildSpec: codepipeline/infrastructure/buildspec/build-agents.yml
       LogsConfig:
         CloudWatchLogs:
           Status: ENABLED
@@ -340,6 +452,11 @@ Resources:
             Value: !Ref DomainName
           - Name: HOSTED_ZONE_ID
             Value: !Ref HostedZoneId
+          - Name: AGENT_REPOSITORY
+            Value: !If [WithAgents, !Ref AgentRepository, none]
+          # The pipeline action replaces this with the commit when there are agents to deploy
+          - Name: AGENT_IMAGE_TAG
+            Value: none
       Source:
         Type: CODEPIPELINE
         BuildSpec: codepipeline/infrastructure/buildspec/deploy.yml
@@ -387,6 +504,7 @@ Resources:
         - Name: Source
           Actions:
             - Name: GitHub_Source
+              Namespace: SourceVariables
               ActionTypeId:
                 Category: Source
                 Owner: AWS
@@ -439,7 +557,23 @@ Resources:
 
         - Name: Deploy
           Actions:
+            - !If
+              - WithAgents
+              - Name: Build_Agents
+                RunOrder: 1
+                ActionTypeId:
+                  Category: Build
+                  Owner: AWS
+                  Provider: CodeBuild
+                  Version: "1"
+                Configuration:
+                  ProjectName: !Ref BuildAgentsProject
+                  EnvironmentVariables: '[{"name":"IMAGE_TAG","value":"#{SourceVariables.CommitId}","type":"PLAINTEXT"}]'
+                InputArtifacts:
+                  - Name: SourceOutput
+              - !Ref AWS::NoValue
             - Name: Deploy_App_And_Website
+              RunOrder: 2
               ActionTypeId:
                 Category: Build
                 Owner: AWS
@@ -447,6 +581,10 @@ Resources:
                 Version: "1"
               Configuration:
                 ProjectName: !Ref DeployProject
+                EnvironmentVariables: !If
+                  - WithAgents
+                  - '[{"name":"AGENT_IMAGE_TAG","value":"#{SourceVariables.CommitId}","type":"PLAINTEXT"}]'
+                  - !Ref AWS::NoValue
               InputArtifacts:
                 - Name: SourceOutput
 

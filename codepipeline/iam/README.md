@@ -6,7 +6,7 @@ files replace `AdministratorAccess`.
 
 | Role                                    | Deploys                                                              | Policies to attach                                                                                            |
 | --------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `filacrypt-cfn-deployment`              | `webapp/template.yaml`: the backend and the website's infrastructure | `filacrypt-webapp-backend-policy`, `filacrypt-webapp-frontend-policy`, `filacrypt-webapp-backend-role-policy` |
+| `filacrypt-cfn-deployment`              | `webapp/template.yaml`: the backend and the website's infrastructure | `filacrypt-webapp-backend-policy`, `filacrypt-webapp-frontend-policy`, `filacrypt-webapp-backend-role-policy`, and `filacrypt-webapp-agents-policy` for the print agents |
 | `filacrypt-codepipeline-cfn-deployment` | `codepipeline/template.yaml`: the pipeline                           | `filacrypt-codepipeline-policy`, `filacrypt-codepipeline-role-policy`                                         |
 
 They are separate so that an app deploy can't change the pipeline. `filacrypt-codepipeline-cfn-deployment` can't touch the app's
@@ -19,19 +19,21 @@ neither role: the pipeline's `CodeBuildDeployRole` does that.
 | `webapp-backend-policy.json`        | Managed policy `filacrypt-webapp-backend-policy`        | Nested stacks, Lambda, the common layer, DynamoDB, Cognito, AppSync  |
 | `webapp-frontend-policy.json`       | Managed policy `filacrypt-webapp-frontend-policy`       | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
 | `webapp-backend-role-policy.json`   | Managed policy `filacrypt-webapp-backend-role-policy`   | Creating, editing and passing the Lambda function roles              |
-| `codepipeline-policy.json`          | Managed policy `filacrypt-codepipeline-policy`          | Pipeline, CodeBuild projects, artifact bucket, build logs            |
+| `webapp-agents-policy.json`         | Managed policy `filacrypt-webapp-agents-policy`         | The print agents: AgentCore runtimes, and their roles                |
+| `codepipeline-policy.json`          | Managed policy `filacrypt-codepipeline-policy`          | Pipeline, CodeBuild projects, artifact bucket, build logs, agent images |
 | `codepipeline-role-policy.json`     | Managed policy `filacrypt-codepipeline-role-policy`     | Creating, editing and passing the pipeline and CodeBuild roles       |
 | `webapp-boundary-policy.json`       | Managed policy `filacrypt-webapp-boundary-policy`       | Permissions boundary: the most any Lambda function role can do       |
+| `agents-boundary-policy.json`       | Managed policy `filacrypt-agents-boundary-policy`       | Permissions boundary: the most either print agent can do             |
 | `codepipeline-boundary-policy.json` | Managed policy `filacrypt-codepipeline-boundary-policy` | Permissions boundary: the most any pipeline or CodeBuild role can do |
 | `iam-user-deployment-policy.json`   | Managed policy `filacrypt-iam-user-deployment-policy`   | Your own IAM user: running `sam deploy` in `codepipeline/`           |
 
-Every policy is named `filacrypt-` plus its file name. The two `*boundary-policy.json` files are **not attached to either deploy role**: the templates set them as the
+Every policy is named `filacrypt-` plus its file name. The `*boundary-policy.json` files are **not attached to either deploy role**: the templates set them as the
 `PermissionsBoundary` of the roles they create.
 
 ## How the boundaries work
 
 A role's effective permissions are whatever its own policies **and** its boundary both allow. The boundary grants nothing
-by itself. The two `*-role-policy.json` files only let CloudFormation create a role, or change its policies or trust, when that
+by itself. The two `*-role-policy.json` files and `webapp-agents-policy.json` only let CloudFormation create a role, or change its policies or trust, when that
 role carries the matching boundary. Neither deploy role can remove a boundary or edit any managed policy. So a
 template change can't give a role more than its boundary allows, and raising that limit is always a manual step.
 
@@ -71,7 +73,7 @@ for r in filacrypt-cfn-deployment filacrypt-codepipeline-cfn-deployment; do
 done
 
 # Boundaries: create only, don't attach.
-for b in webapp-boundary-policy codepipeline-boundary-policy; do
+for b in webapp-boundary-policy codepipeline-boundary-policy agents-boundary-policy; do
   aws iam create-policy --policy-name "filacrypt-$b" --policy-document "file://$b.json"
 done
 
@@ -83,7 +85,7 @@ create_and_attach() {   # <role> <policy>...
       --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/filacrypt-$p"
   done
 }
-create_and_attach filacrypt-cfn-deployment webapp-backend-policy webapp-frontend-policy webapp-backend-role-policy
+create_and_attach filacrypt-cfn-deployment webapp-backend-policy webapp-frontend-policy webapp-backend-role-policy webapp-agents-policy
 create_and_attach filacrypt-codepipeline-cfn-deployment codepipeline-policy codepipeline-role-policy
 
 # Your own IAM user, so it can run `sam deploy` in codepipeline/.
@@ -147,6 +149,25 @@ Do dev first. If a later deploy reports `AccessDenied`, the stack event names th
 file and publish a new version. If a rollback gets stuck on a permission, reattach `AdministratorAccess`, let the
 rollback finish, then fix the policy.
 
+## Step 4: Allow the print agents
+
+Skip this for a new account: Step 2 covers it. An account set up before the agents existed needs two new policies and a
+new version of four others. Do it before setting `DeployAgents=true`. From `rendered.local`, after rendering again:
+
+```bash
+ACCOUNT_ID=123456789012
+
+aws iam create-policy --policy-name filacrypt-agents-boundary-policy --policy-document file://agents-boundary-policy.json
+aws iam create-policy --policy-name filacrypt-webapp-agents-policy --policy-document file://webapp-agents-policy.json
+aws iam attach-role-policy --role-name filacrypt-cfn-deployment \
+  --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/filacrypt-webapp-agents-policy"
+
+for p in webapp-backend-policy codepipeline-policy codepipeline-role-policy codepipeline-boundary-policy; do
+  aws iam create-policy-version --set-as-default \
+    --policy-arn "arn:aws:iam::$ACCOUNT_ID:policy/filacrypt-$p" --policy-document "file://$p.json"
+done
+```
+
 ## What to know
 
 - **The IAM user can only deploy the pipeline stacks.** It can't deploy the app from your machine, start the pipeline or run
@@ -158,6 +179,8 @@ rollback finish, then fix the policy.
   limit who can pass them.
 - **One boundary covers all three pipeline roles.** It is as wide as the deploy build needs, which is more than the
   verify build uses.
+- **Creating a runtime can't be limited to Filacrypt.** AWS checks it before the runtime has an ID. Changing and deleting
+  one is limited to the two agents.
 - **`kms:Decrypt` in the web app boundary is a precaution.** It only applies through Lambda, in case decrypting environment
   variables is checked against the boundary. No function role is granted it.
 - **Some statements are account-wide.** Cognito user pools, CloudFront distributions, ACM certificates and HTTP APIs get
@@ -174,6 +197,9 @@ rollback finish, then fix the policy.
 - A new nested stack in `webapp/template.yaml`: add its logical ID to `NestedStacks` in
   `webapp-backend-policy.json` and to `DeployAppStack` in `codepipeline-boundary-policy.json`.
 - A new permission on a Lambda role (including a new Bedrock model): add it to `webapp-boundary-policy.json`.
+- A new permission on an agent's role, or another model for them: `agents-boundary-policy.json`.
+- A new print agent: its runtime's name in `ManageRuntimes` in `webapp-agents-policy.json`, and in `CallFilamentAgent` in
+  `agents-boundary-policy.json` if other agents call it.
 - A new permission on a pipeline or CodeBuild role: add it to `codepipeline-boundary-policy.json`.
 - A new Lambda function: its logical ID must end in `Function` and its `FunctionName` must start with `filacrypt-`.
 - A new AWS managed policy on a function role: add its ARN to the condition of

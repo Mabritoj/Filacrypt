@@ -1,0 +1,33 @@
+version: 0.2
+
+# Builds the print agents' arm64 images (webapp/agents/), checks that each one
+# starts and answers, and pushes them tagged <agent>-<commit>. REPOSITORY_URI
+# comes from the CodeBuild project, IMAGE_TAG from the pipeline action.
+
+env:
+  shell: bash
+  variables:
+    # One manifest per push. Attestations would push extra untagged ones, which
+    # count towards the number of images the repository keeps.
+    BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+
+phases:
+  build:
+    commands:
+      - |
+        set -euo pipefail
+        REGION="${AWS_REGION:-$AWS_DEFAULT_REGION}"
+        SCRIPTS="$CODEBUILD_SRC_DIR/codepipeline/infrastructure/scripts"
+        cd "$CODEBUILD_SRC_DIR/webapp"
+
+        for agent in filament printdesk; do
+          image="$REPOSITORY_URI:$agent-$IMAGE_TAG"
+          docker build --platform linux/arm64 -f agents/Dockerfile --build-arg "AGENT=$agent" -t "$image" .
+          bash "$SCRIPTS/smoke-test-agent.sh" "$image" "$agent"
+        done
+
+        aws ecr get-login-password --region "$REGION" \
+          | docker login --username AWS --password-stdin "${REPOSITORY_URI%%/*}"
+        for agent in filament printdesk; do
+          docker push "$REPOSITORY_URI:$agent-$IMAGE_TAG"
+        done

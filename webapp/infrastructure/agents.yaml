@@ -1,0 +1,160 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Filacrypt print agents (AgentCore Runtime, A2A). printdesk talks to people and asks filament which spool to use
+
+Parameters:
+  Repository:
+    Type: String
+    Description: Name of the ECR repository with the agents' images. The pipeline stack creates it
+  ImageTag:
+    Type: String
+    Description: Commit the images were built from. They are tagged <agent>-<commit>
+
+# Both roles are left without a name, so the deploy needs no more than CAPABILITY_IAM.
+Resources:
+  FilamentRole:
+    Type: AWS::IAM::Role
+    Properties:
+      # Caps what an agent's role can ever do. Created by hand
+      # (codepipeline/iam/agents-boundary-policy.json) and must exist before this
+      # stack deploys. A permission added below must be added there too.
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-agents-boundary-policy'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*'
+
+  # What both agents need to run at all. AgentCore checks this when it creates a
+  # runtime, so both runtimes wait for it.
+  RunAgentPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: run-agent
+      Roles:
+        - !Ref FilamentRole
+        - !Ref PrintdeskRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ecr:GetAuthorizationToken
+            Resource: '*' # this action does not support resource-level permissions
+          - Effect: Allow
+            Action:
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+            Resource: !Sub 'arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${Repository}'
+          - Effect: Allow
+            Action:
+              - logs:CreateLogGroup
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+              - logs:DescribeLogStreams
+            Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/bedrock-agentcore/runtimes/filacrypt_*'
+          - Effect: Allow
+            Action: logs:DescribeLogGroups
+            Resource: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:*'
+          # Exactly the model in agents/src/common/model.ts: the inference profile it calls, and the
+          # model behind it in every region the profile may send a request to.
+          - Effect: Allow
+            Action: bedrock:InvokeModel
+            Resource:
+              - !Sub 'arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-haiku-5-5'
+              - !Sub 'arn:${AWS::Partition}:bedrock:*::foundation-model/anthropic.claude-haiku-5-5'
+
+  PrintdeskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      PermissionsBoundary: !Sub 'arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/filacrypt-agents-boundary-policy'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: bedrock-agentcore.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:*'
+
+  FilamentRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    DependsOn: RunAgentPolicy
+    Properties:
+      AgentRuntimeName: filacrypt_filament
+      Description: Picks the spool a print should use
+      RoleArn: !GetAtt FilamentRole.Arn
+      AgentRuntimeArtifact:
+        ContainerConfiguration:
+          ContainerUri: !Sub '${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/${Repository}:filament-${ImageTag}'
+      ProtocolConfiguration: A2A
+      # Without this AgentCore drops the version header, and the agent takes every call for A2A 0.3 and refuses it.
+      RequestHeaderConfiguration:
+        RequestHeaderAllowlist:
+          - A2A-Version
+          - A2A-Extensions
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      # An unanswered question is kept this long.
+      LifecycleConfiguration:
+        IdleRuntimeSessionTimeout: 900
+        MaxLifetime: 3600
+      EnvironmentVariables:
+        BEDROCK_REGION: !Ref AWS::Region
+
+  # The A2A call itself: read filament's card and send it messages. Of the two
+  # agents only printdesk gets this, so filament can't call anyone.
+  CallFilamentPolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: call-filament
+      Roles:
+        - !Ref PrintdeskRole
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action:
+              - bedrock-agentcore:GetAgentCard
+              - bedrock-agentcore:InvokeAgentRuntime
+            Resource:
+              - !GetAtt FilamentRuntime.AgentRuntimeArn
+              - !Sub '${FilamentRuntime.AgentRuntimeArn}/runtime-endpoint/DEFAULT'
+
+  PrintdeskRuntime:
+    Type: AWS::BedrockAgentCore::Runtime
+    DependsOn: RunAgentPolicy
+    Properties:
+      AgentRuntimeName: filacrypt_printdesk
+      Description: Says whether a print can start, and with which spool
+      RoleArn: !GetAtt PrintdeskRole.Arn
+      AgentRuntimeArtifact:
+        ContainerConfiguration:
+          ContainerUri: !Sub '${AWS::AccountId}.dkr.ecr.${AWS::Region}.${AWS::URLSuffix}/${Repository}:printdesk-${ImageTag}'
+      ProtocolConfiguration: A2A
+      RequestHeaderConfiguration:
+        RequestHeaderAllowlist:
+          - A2A-Version
+          - A2A-Extensions
+      NetworkConfiguration:
+        NetworkMode: PUBLIC
+      LifecycleConfiguration:
+        IdleRuntimeSessionTimeout: 900
+        MaxLifetime: 3600
+      EnvironmentVariables:
+        BEDROCK_REGION: !Ref AWS::Region
+        FILAMENT_RUNTIME_ARN: !GetAtt FilamentRuntime.AgentRuntimeArn
+
+Outputs:
+  PrintdeskRuntimeArn:
+    Description: The agent to talk to (npm run ask -- --arn <this>)
+    Value: !GetAtt PrintdeskRuntime.AgentRuntimeArn

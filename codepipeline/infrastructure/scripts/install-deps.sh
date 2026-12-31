@@ -20,9 +20,9 @@ npm install -g esbuild
 WEBAPP="$CODEBUILD_SRC_DIR/webapp"
 
 # webapp/ (backend typecheck/test tooling), the layer, every handler that has
-# dependencies, and the website. Folders without a lockfile have no
+# dependencies, the print agents and the website. Folders without a lockfile have no
 # dependencies to install.
-for dir in "$WEBAPP" "$WEBAPP/layers/common" "$WEBAPP"/handlers/*/ "$WEBAPP/website"; do
+for dir in "$WEBAPP" "$WEBAPP/layers/common" "$WEBAPP"/handlers/*/ "$WEBAPP/agents" "$WEBAPP/website"; do
   if [[ -f "$dir/package-lock.json" ]]; then
     echo "npm ci in ${dir#"$CODEBUILD_SRC_DIR"/}"
     (cd "$dir" && npm ci --no-audit --no-fund)
