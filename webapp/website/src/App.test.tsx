@@ -8,6 +8,7 @@ import { confirmSignIn, fetchAuthSession, signOut } from 'aws-amplify/auth';
 import { http, HttpResponse } from 'msw';
 import { App } from './App';
 import { mockPrinters } from './api/mock/printers';
+import { mockProject } from './api/mock/projects';
 import { mockSpools } from './api/mock/spools';
 import { mockUsageEvents } from './api/mock/usageEvents';
 import { mockUser } from './api/mock/user';
@@ -46,6 +47,12 @@ beforeEach(() => {
       HttpResponse.json({ printers: mockPrinters }),
     ),
     http.get(`${API}/workspaces/ws-1/prints/needs-spool`, () => HttpResponse.json({ waiting: [] })),
+    http.get(`${API}/workspaces/ws-1/projects`, () =>
+      HttpResponse.json({ projects: [mockProject] }),
+    ),
+    http.get(`${API}/workspaces/ws-1/projects/:id`, () =>
+      HttpResponse.json({ project: mockProject }),
+    ),
     http.get(`${API}/workspaces/ws-1/spools/:id`, ({ params }) =>
       HttpResponse.json({ spool: mockSpools.find((spool) => spool.id === params.id) }),
     ),
@@ -60,6 +67,8 @@ describe('App', () => {
     ['/inventory', 'Inventory'],
     ['/inventory/spool-galaxy-black', 'Galaxy Black'],
     ['/printers', 'Printers'],
+    ['/projects', 'Projects'],
+    ['/projects/project-lamp', 'Desk lamp'],
     ['/scan', 'Manual entry'],
     ['/account', 'Account settings'],
     ['/setup', 'Welcome to Filacrypt'],
@@ -76,6 +85,8 @@ describe('App', () => {
     '/inventory',
     '/inventory/spool-galaxy-black',
     '/printers',
+    '/projects',
+    '/projects/project-lamp',
     '/scan',
     '/account',
     '/setup',

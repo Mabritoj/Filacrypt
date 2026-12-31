@@ -25,6 +25,7 @@
       "connection-service": ["layers/common/src/domain/connection-service/index.ts"],
       "print-service": ["layers/common/src/domain/print-service/index.ts"],
       "printer-service": ["layers/common/src/domain/printer-service/index.ts"],
+      "project-service": ["layers/common/src/domain/project-service/index.ts"],
       "spool-service": ["layers/common/src/domain/spool-service/index.ts"],
       "usage-service": ["layers/common/src/domain/usage-service/index.ts"],
       "user-service": ["layers/common/src/domain/user-service/index.ts"],

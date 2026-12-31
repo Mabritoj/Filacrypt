@@ -2,7 +2,7 @@ import { randomUUID } from 'crypto';
 import { getMainTable, isConditionalCheckFailed, type Table } from 'data-layer';
 import { httpError } from 'domain-errors';
 import { omitDynamoKeys } from 'dynamo-utils';
-import { amount, currency, invalidInput, LIMITS, materialType, moment, positiveAmount, temperature, text, z } from 'input-validation';
+import { amount, color, currency, invalidInput, LIMITS, materialType, moment, positiveAmount, temperature, text, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 import { colorFamily, type ColorFamily } from './color-family.js';
 
@@ -93,7 +93,7 @@ const requiredFields = {
 };
 const optionalFields = {
   certifications: codes(LIMITS.certifications),
-  colorHex: z.string().regex(/^#[0-9a-f]{6}$/i, { error: 'must be a color, such as #cf9161' }),
+  colorHex: color(),
   actualNetWeightG: positiveAmount(LIMITS.weightG),
   emptyContainerWeightG: amount(LIMITS.emptySpoolG),
   densityGCm3: positiveAmount(LIMITS.densityGCm3),
@@ -338,6 +338,16 @@ export class SpoolService {
         return found.length === 1 ? [[uuid, found[0]] as const] : [];
       }),
     );
+  }
+
+  /** Which of these spools the workspace has. */
+  async findExisting(workspaceId: string, spoolIds: string[]): Promise<Set<string>> {
+    if (spoolIds.length === 0) return new Set();
+    const items = await this.table.batchGet(
+      spoolIds.map((id) => spoolKey(workspaceId, id)),
+      { ProjectionExpression: 'id' },
+    );
+    return new Set(items.map(({ id }) => id as string));
   }
 
   async createSpool(workspaceId: string, addedBy: string, input: SpoolInput): Promise<Spool> {

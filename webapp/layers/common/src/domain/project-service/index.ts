@@ -1,0 +1,360 @@
+import { randomUUID } from 'crypto';
+import { getMainTable, isTransactionOutdated, type Table, type TransactOperation } from 'data-layer';
+import { httpError } from 'domain-errors';
+import { omitDynamoKeys } from 'dynamo-utils';
+import { color, identifier, invalidInput, isDistinct, LIMITS, materialType, positiveAmount, text, z } from 'input-validation';
+import { createLogger, traceMethods } from 'logger';
+
+const logger = createLogger('project-service');
+
+/** How often a change starts over because someone else changed the project first. */
+const MAX_ATTEMPTS = 4;
+
+export const FILE_KINDS = ['model', 'sliced'] as const;
+
+const index = () => z.int().min(1).max(999);
+const count = (max: number) => z.int().min(0).max(max);
+
+const bedSchema = z.strictObject({
+  name: text(LIMITS.fileName),
+  grams: z.array(z.strictObject({ index: index(), grams: positiveAmount(LIMITS.weightG) })).max(LIMITS.fileFilaments),
+  printed: count(LIMITS.copies).default(0),
+});
+const beds = z
+  .array(bedSchema)
+  .max(LIMITS.beds)
+  .refine((list) => isDistinct(list.map(({ name }) => name)), { error: 'has the same sliced file twice' });
+const copies = z.int().min(1).max(LIMITS.copies);
+
+/** What adding a project, or renaming one, takes. */
+export const projectSchema = z.strictObject({ name: text(LIMITS.name) });
+
+/** What adding a file takes: what the browser read from it. */
+export const newFileSchema = z.strictObject({
+  name: text(LIMITS.fileName),
+  kind: z.enum(FILE_KINDS),
+  bedCount: z.int().min(1).max(LIMITS.beds),
+  filaments: z
+    .array(
+      z.strictObject({
+        index: index(),
+        colorHex: color().toLowerCase().optional(),
+        materialType: materialType().optional(),
+        parts: z.array(text(LIMITS.name)).max(LIMITS.filamentParts),
+      }),
+    )
+    .min(1)
+    .max(LIMITS.fileFilaments),
+  beds,
+  picture: z
+    .string()
+    .max(LIMITS.picture)
+    .regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/, { error: 'must be a small WebP, JPEG or PNG as a data URL' })
+    .optional(),
+  copies: copies.default(1),
+  printed: count(LIMITS.copies).default(0),
+  /** Files this one takes the place of, such as the version from before. */
+  replaces: z.array(identifier()).max(LIMITS.beds).default([]),
+});
+
+/** What changing a file takes. `beds` is the whole list. */
+export const fileChangeSchema = z.strictObject({ copies, printed: count(LIMITS.copies), beds }).partial();
+
+/** What makes two filaments the same one here. `null` is for one the file doesn't say. */
+const filamentSchema = z.strictObject({ colorHex: color().toLowerCase().nullable(), materialType: materialType().nullable() });
+
+/** What changing one of a project's filaments takes: which one, and its spools or what it should have been. */
+export const filamentChangeSchema = z
+  .strictObject({
+    ...filamentSchema.shape,
+    spoolIds: z.array(identifier()).max(LIMITS.filamentSpools).refine(isDistinct, { error: 'has the same spool twice' }).optional(),
+    correction: filamentSchema.optional(),
+  })
+  .refine(({ spoolIds, correction }) => (spoolIds === undefined) !== (correction === undefined), { error: 'needs either spoolIds or correction' });
+
+export type ProjectInput = z.output<typeof projectSchema>;
+export type NewFile = z.output<typeof newFileSchema>;
+export type FileChange = z.output<typeof fileChangeSchema>;
+export type FilamentChange = z.output<typeof filamentChangeSchema>;
+
+// These match website/src/api/types/project.ts.
+
+/** A sliced file: one bed of a project, with what it uses of each filament. */
+export type Bed = z.output<typeof bedSchema>;
+
+/** A filament a file needs. `index` is its place in the slicer. */
+export interface FileFilament {
+  index: number;
+  colorHex?: string;
+  materialType?: string;
+  /** The parts printed with it. */
+  parts: string[];
+}
+
+export interface ProjectFile {
+  id: string;
+  projectId: string;
+  name: string;
+  /** A model to slice, or a file that was added sliced. */
+  kind: (typeof FILE_KINDS)[number];
+  /** How many beds it takes to print, sliced or not. */
+  bedCount: number;
+  filaments: FileFilament[];
+  beds: Bed[];
+  copies: number;
+  /** How many copies are printed of what isn't in `beds`. Each bed has its own. */
+  printed: number;
+  picture?: string;
+  addedAt: string;
+  addedBy: string;
+}
+
+/** The spools chosen for one filament, in the order they were chosen. */
+export interface SpoolChoice {
+  colorHex?: string;
+  materialType?: string;
+  spoolIds: string[];
+}
+
+export interface Project {
+  id: string;
+  workspaceId: string;
+  name: string;
+  /** The first picture in its files. */
+  picture?: string;
+  choices: SpoolChoice[];
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}
+
+export interface ProjectWithFiles extends Project {
+  /** In the order they were added. */
+  files: ProjectFile[];
+}
+
+/** A `PROJECT#` item. Every change to the project or a file of it counts `version` up. */
+interface ProjectItem extends Project {
+  version: number;
+}
+
+const partition = (workspaceId: string) => `WORKSPACE#${workspaceId}`;
+const projectKey = (workspaceId: string, projectId: string) => ({ PK: partition(workspaceId), SK: `PROJECT#${projectId}` });
+const filePrefix = (projectId = '') => `PROJECTFILE#${projectId}${projectId && '#'}`;
+const fileKey = (workspaceId: string, { projectId, id }: ProjectFile) => ({ PK: partition(workspaceId), SK: filePrefix(projectId) + id });
+
+const projectNotFound = () => httpError(404, 'NOT_FOUND', 'Project not found');
+
+interface Filament {
+  colorHex?: string | null;
+  materialType?: string | null;
+}
+const isSame = (a: Filament, b: Filament) =>
+  (a.colorHex ?? null) === (b.colorHex ?? null) && (a.materialType ?? null) === (b.materialType ?? null);
+
+const byAdded = (a: ProjectFile, b: ProjectFile) => a.addedAt.localeCompare(b.addedAt) || a.id.localeCompare(b.id);
+
+/** No more printed than there are copies, and grams only for filaments the file has. */
+function checkedFile(file: ProjectFile): ProjectFile {
+  const known = new Set(file.filaments.map((filament) => filament.index));
+  const problems = file.beds.flatMap((bed, i) =>
+    bed.grams.some((used) => !known.has(used.index)) ? [{ field: `beds.${i}.grams`, message: "is for a filament this file doesn't have" }] : [],
+  );
+  if (problems.length > 0) throw invalidInput(problems);
+  const atMostCopies = (printed: number) => Math.min(printed, file.copies);
+  return { ...file, printed: atMostCopies(file.printed), beds: file.beds.map((bed) => ({ ...bed, printed: atMostCopies(bed.printed) })) };
+}
+
+/**
+ * Projects: print files, what they need, and the spools chosen for it.
+ *
+ * A project is one item and each of its files another. They only change
+ * together, in one transaction that checks the project's `version`: whoever
+ * comes second starts over from what the first one saved, so no change is lost
+ * and none is saved half.
+ */
+export class ProjectService {
+  private readonly table: Table;
+
+  constructor({ table }: { table?: Table } = {}) {
+    this.table = table ?? getMainTable();
+  }
+
+  /** Every project, changed last first. Pictures of files are left out: together they'd be too much for one answer. */
+  async listProjects(workspaceId: string): Promise<ProjectWithFiles[]> {
+    const [projects, files] = await Promise.all([this.query(workspaceId, 'PROJECT#'), this.query(workspaceId, filePrefix())]);
+    const withoutPicture = files.map((item) => {
+      const { picture: _picture, ...file } = omitDynamoKeys<ProjectFile>(item);
+      return file;
+    });
+    return projects
+      .map((item) => {
+        const { version: _version, ...project } = omitDynamoKeys<ProjectItem>(item);
+        return { ...project, files: withoutPicture.filter(({ projectId }) => projectId === project.id).sort(byAdded) };
+      })
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async getProject(workspaceId: string, projectId: string): Promise<ProjectWithFiles | null> {
+    const found = await this.read(workspaceId, projectId);
+    return found && { ...found.project, files: found.files };
+  }
+
+  async createProject(workspaceId: string, { name }: ProjectInput, createdBy: string): Promise<ProjectWithFiles> {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    const project: Project = { id, workspaceId, name, choices: [], createdAt: now, createdBy, updatedAt: now };
+    await this.table.put({
+      Item: { ...project, version: 1, ...projectKey(workspaceId, id), type: 'PROJECT' },
+      ConditionExpression: 'attribute_not_exists(PK)',
+    });
+    logger.info('Project created', { workspaceId, projectId: id });
+    return { ...project, files: [] };
+  }
+
+  async renameProject(workspaceId: string, projectId: string, { name }: ProjectInput): Promise<Project> {
+    const { files: _files, ...project } = await this.change(workspaceId, projectId, (current) => ({ ...current, name }));
+    return project;
+  }
+
+  /** Deletes a project and its files. The spools chosen for it stay as they are. */
+  async deleteProject(workspaceId: string, projectId: string): Promise<void> {
+    await this.change(workspaceId, projectId, () => null);
+    logger.info('Project deleted', { workspaceId, projectId });
+  }
+
+  /** Adds what was read from a file, in the place of the ones it `replaces`. */
+  async addFile(workspaceId: string, projectId: string, { replaces, ...input }: NewFile, addedBy: string): Promise<ProjectFile> {
+    const file = checkedFile({ ...input, id: randomUUID(), projectId, addedAt: new Date().toISOString(), addedBy });
+    await this.change(workspaceId, projectId, (current) => {
+      const files = [...current.files.filter(({ id }) => !replaces.includes(id)), file];
+      if (files.length > LIMITS.projectFiles) throw httpError(409, 'PROJECT_FULL', `A project can have at most ${LIMITS.projectFiles} files.`);
+      return { ...current, files };
+    });
+    return file;
+  }
+
+  /** Changes how often a file is printed, how much of it is done, or its sliced files. */
+  async updateFile(workspaceId: string, projectId: string, fileId: string, updates: FileChange): Promise<ProjectFile> {
+    const changes = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
+    const { files } = await this.change(workspaceId, projectId, (current) => {
+      if (!current.files.some(({ id }) => id === fileId)) throw httpError(404, 'NOT_FOUND', 'File not found');
+      return { ...current, files: current.files.map((file) => (file.id === fileId ? checkedFile({ ...file, ...changes }) : file)) };
+    });
+    return files.find(({ id }) => id === fileId)!;
+  }
+
+  async deleteFile(workspaceId: string, projectId: string, fileId: string): Promise<void> {
+    await this.change(workspaceId, projectId, (current) => {
+      const files = current.files.filter(({ id }) => id !== fileId);
+      if (files.length === current.files.length) throw httpError(404, 'NOT_FOUND', 'File not found');
+      return { ...current, files };
+    });
+  }
+
+  /**
+   * Sets the spools for one filament, or corrects its color and material in
+   * every file. A corrected filament keeps its spools. When the project had
+   * the corrected one already, the two become one, with the spools of both.
+   */
+  async changeFilament(workspaceId: string, projectId: string, { spoolIds, correction, ...filament }: FilamentChange): Promise<void> {
+    await this.change(workspaceId, projectId, (current) => {
+      if (!current.files.some(({ filaments }) => filaments.some((other) => isSame(other, filament)))) {
+        throw httpError(409, 'FILAMENT_CHANGED', 'This filament was just corrected or removed. Check the project and try again.');
+      }
+      const chosen = (wanted: Filament) => current.choices.find((choice) => isSame(choice, wanted))?.spoolIds ?? [];
+      const others = (...left: Filament[]) => current.choices.filter((choice) => !left.some((one) => isSame(one, choice)));
+      const named = ({ colorHex, materialType: material }: Filament) => ({
+        ...(colorHex ? { colorHex } : {}),
+        ...(material ? { materialType: material } : {}),
+      });
+
+      if (!correction) return { ...current, choices: [...others(filament), { ...named(filament), spoolIds: spoolIds! }] };
+      if (isSame(correction, filament)) return current;
+      const together = [...new Set([...chosen(correction), ...chosen(filament)])].slice(0, LIMITS.filamentSpools);
+      return {
+        ...current,
+        choices: [...others(filament, correction), { ...named(correction), spoolIds: together }],
+        files: current.files.map((file) =>
+          file.filaments.some((other) => isSame(other, filament))
+            ? {
+                ...file,
+                filaments: file.filaments.map((other) => (isSame(other, filament) ? { index: other.index, ...named(correction), parts: other.parts } : other)),
+              }
+            : file,
+        ),
+      };
+    });
+  }
+
+  private query(workspaceId: string, skPrefix: string) {
+    return this.table.query({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+      ExpressionAttributeValues: { ':pk': partition(workspaceId), ':skPrefix': skPrefix },
+      ConsistentRead: true,
+    });
+  }
+
+  private async read(workspaceId: string, projectId: string): Promise<{ project: Project; files: ProjectFile[]; version: number } | null> {
+    // One after the other: files read before the version could be older than it says.
+    const item = await this.table.get({ Key: projectKey(workspaceId, projectId), ConsistentRead: true });
+    if (!item) return null;
+    const files = await this.query(workspaceId, filePrefix(projectId));
+    const { version, ...project } = omitDynamoKeys<ProjectItem>(item);
+    return { project, version, files: files.map((file) => omitDynamoKeys<ProjectFile>(file)).sort(byAdded) };
+  }
+
+  /**
+   * Saves what `edit` makes of the project as it is now, or deletes it for
+   * `null`. Started over when someone else saved first, so `edit` must only
+   * depend on what it gets. Files it returns untouched aren't written again.
+   */
+  private async change(
+    workspaceId: string,
+    projectId: string,
+    edit: (current: ProjectWithFiles) => ProjectWithFiles | null,
+  ): Promise<ProjectWithFiles> {
+    for (let attempt = 1; ; attempt++) {
+      const before = await this.read(workspaceId, projectId);
+      if (!before) throw projectNotFound();
+      const current = { ...before.project, files: before.files };
+      const edited = edit(current);
+      if (edited === current) return current;
+
+      const { files: nextFiles, ...rest } = edited ?? { ...current, files: [] };
+      const project: Project = {
+        ...rest,
+        picture: nextFiles.find(({ picture }) => picture)?.picture,
+        // Only for filaments the project still needs.
+        choices: rest.choices.filter(
+          (choice) => choice.spoolIds.length > 0 && nextFiles.some(({ filaments }) => filaments.some((filament) => isSame(filament, choice))),
+        ),
+        updatedAt: new Date().toISOString(),
+      };
+      if (!project.picture) delete project.picture;
+
+      const ifUnchanged = { ConditionExpression: '#version = :version', ExpressionAttributeNames: { '#version': 'version' }, ExpressionAttributeValues: { ':version': before.version } };
+      const key = projectKey(workspaceId, projectId);
+      const operations: TransactOperation[] = [
+        edited
+          ? { Put: { Item: { ...project, version: before.version + 1, ...key, type: 'PROJECT' }, ...ifUnchanged } }
+          : { Delete: { Key: key, ...ifUnchanged } },
+        ...nextFiles
+          .filter((file) => !before.files.includes(file))
+          .map((file) => ({ Put: { Item: { ...file, ...fileKey(workspaceId, file), type: 'PROJECTFILE' } } })),
+        ...before.files
+          .filter(({ id }) => !nextFiles.some((file) => file.id === id))
+          .map((file) => ({ Delete: { Key: fileKey(workspaceId, file) } })),
+      ];
+      try {
+        await this.table.transactWrite(operations);
+        return { ...project, files: nextFiles };
+      } catch (err) {
+        if (!isTransactionOutdated(err)) throw err;
+        if (attempt >= MAX_ATTEMPTS) throw httpError(409, 'PROJECT_CHANGED', 'This project was just changed. Check it and try again.');
+      }
+    }
+  }
+}
+
+traceMethods(ProjectService, logger, 'ProjectService');

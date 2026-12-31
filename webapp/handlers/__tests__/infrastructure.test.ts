@@ -104,7 +104,8 @@ describe('live updates', () => {
   it('lets only the backend send', () => {
     const publishers = [...stack.matchAll(/PublishAuthModes:\n\s+- AuthType: (\w+)\n(\s+- AuthType)?/g)].map(([, mode, another]) => [mode, another]);
     expect(publishers).toEqual([['AWS_IAM', undefined], ['AWS_IAM', undefined]]);
-    expect(template.match(/Action: appsync:EventPublish/g)).toHaveLength(1);
+    // Only these two: `projects` says a project changed, `workspace` everything else.
+    expect(template.match(/Action: appsync:EventPublish/g)).toHaveLength(2);
     expect(read(PIPELINE, 'iam', 'webapp-boundary-policy.json')).toContain('"appsync:EventPublish"');
   });
 

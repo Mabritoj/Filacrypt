@@ -53,6 +53,8 @@ tags:
     description: Printers, and which spool is in which of their slots
   - name: Prints
     description: What prints used, and of which spool
+  - name: Projects
+    description: Print files, what they need, and the spools chosen for it
   - name: Connections
     description: Services that act for a workspace with a key of their own
   - name: Usage Events
@@ -1149,6 +1151,355 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /workspaces/{workspaceId}/projects:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+    get:
+      tags: [Projects]
+      summary: List projects, with their files
+      operationId: listProjects
+      description: >
+        Changed last first. The files come without their `picture`.
+        Needs filament `read`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [projects]
+                properties:
+                  projects:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Projects]
+      summary: Add a project
+      operationId: createProject
+      description: >
+        Needs filament `update`, like every change to a project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectInput'
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [project]
+                properties:
+                  project:
+                    $ref: '#/components/schemas/Project'
+        '400':
+          description: A field is missing, unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      summary: Get a project, with its files and their pictures
+      operationId: getProject
+      description: >
+        Needs filament `read`.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [project]
+                properties:
+                  project:
+                    $ref: '#/components/schemas/Project'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No project with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    patch:
+      tags: [Projects]
+      summary: Rename a project
+      operationId: renameProject
+      description: >
+        Needs filament `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectInput'
+      responses:
+        '204':
+          description: Renamed
+        '400':
+          description: A field is missing, unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No project with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`PROJECT_CHANGED`: others kept changing the project at the same moment."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Projects]
+      summary: Delete a project and its files
+      operationId: deleteProject
+      description: >
+        Final. The spools chosen for it stay as they are. Needs filament `update`.
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No project with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`PROJECT_CHANGED`: others kept changing the project at the same moment."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/projects/{projectId}/files:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+    post:
+      tags: [Projects]
+      summary: Add what was read from a print file
+      operationId: addProjectFile
+      description: >
+        The file itself is never sent: the browser reads it. With `replaces`, the new
+        file takes the place of others in the same step. Needs filament `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewProjectFile'
+      responses:
+        '201':
+          description: Added
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [file]
+                properties:
+                  file:
+                    $ref: '#/components/schemas/ProjectFile'
+        '400':
+          description: A field is missing, unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No project with this ID in this workspace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`PROJECT_FULL`: the project has 50 files. `PROJECT_CHANGED`: others kept changing the project at the same moment."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FileId'
+    patch:
+      tags: [Projects]
+      summary: Change a file's copies, what is printed, or its sliced files
+      operationId: updateProjectFile
+      description: >
+        Partial update: send only the fields you want to change; `beds` is the whole
+        list. More printed than there are copies counts as all of them. Needs filament
+        `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProjectFileInput'
+      responses:
+        '200':
+          description: Updated file
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [file]
+                properties:
+                  file:
+                    $ref: '#/components/schemas/ProjectFile'
+        '400':
+          description: A field is missing, unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such project, or it doesn't have this file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`PROJECT_CHANGED`: others kept changing the project at the same moment."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [Projects]
+      summary: Remove a file from a project
+      operationId: deleteProjectFile
+      description: >
+        Spools chosen for a filament that no other file needs go with it. Needs
+        filament `update`.
+      responses:
+        '204':
+          description: Removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such project, or it doesn't have this file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`PROJECT_CHANGED`: others kept changing the project at the same moment."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /workspaces/{workspaceId}/projects/{projectId}/filament:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+    put:
+      tags: [Projects]
+      summary: Choose the spools for a filament, or correct it
+      operationId: changeProjectFilament
+      description: >
+        `colorHex` and `materialType` say which filament, as it is in the project now.
+        Send either `spoolIds`, the whole list, or `correction`, what the filament should
+        have been: that changes it in every file, and it keeps its spools. If the project
+        has the corrected filament already, the two become one. Nothing changes on the
+        spools themselves. Needs filament `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeProjectFilamentInput'
+      responses:
+        '204':
+          description: Changed
+        '400':
+          description: A field is missing, unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such project, or no spool with one of the `spoolIds`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`FILAMENT_CHANGED`: no file in the project has this filament any more. `PROJECT_CHANGED`: others kept changing the project at the same moment."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /workspaces/{workspaceId}/connections:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -1625,6 +1976,21 @@ components:
         type: integer
         minimum: 1
         maximum: 16
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    FileId:
+      name: fileId
+      in: path
+      required: true
+      description: The file's `id`, not its name
+      schema:
+        type: string
+        format: uuid
     UserId:
       name: userId
       in: path
@@ -1674,6 +2040,7 @@ components:
                 Machine-readable: `VALIDATION_ERROR`, `RESOLUTION_REQUIRED`,
                 `NOT_FOUND`, `USERNAME_TAKEN`, `ALREADY_MEMBER`, `SLOT_CHANGED`,
                 `SLOTS_IN_USE`, `WEIGHT_CHANGED`, `PRINT_CHANGED`,
+                `PROJECT_CHANGED`, `PROJECT_FULL`, `FILAMENT_CHANGED`,
                 `METHOD_NOT_ALLOWED`, or `INTERNAL_ERROR`.
             message:
               type: string
@@ -2595,6 +2962,240 @@ components:
                       type: array
                       items:
                         $ref: '#/components/schemas/PrintFlag'
+
+    ProjectInput:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+
+    Project:
+      type: object
+      required: [id, workspaceId, name, choices, files, createdAt, createdBy, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        workspaceId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        picture:
+          type: string
+          description: The first picture in its files, as a data URL
+        choices:
+          type: array
+          description: The spools chosen for its filaments. One that has none isn't listed, and a deleted spool is left out.
+          items:
+            type: object
+            required: [spoolIds]
+            properties:
+              colorHex:
+                type: string
+              materialType:
+                type: string
+              spoolIds:
+                type: array
+                description: In the order they were chosen
+                items:
+                  type: string
+        files:
+          type: array
+          description: In the order they were added
+          items:
+            $ref: '#/components/schemas/ProjectFile'
+        createdAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+          description: "`User.id` of who added it"
+        updatedAt:
+          type: string
+          format: date-time
+
+    ProjectFileFilament:
+      type: object
+      required: [index, parts]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+          maximum: 999
+          description: Its place in the slicer. Two with the same one are a color change while printing.
+        colorHex:
+          type: string
+          pattern: '^#[0-9a-fA-F]{6}$'
+          description: Left out when the file doesn't say
+        materialType:
+          type: string
+          pattern: '^[A-Z0-9]{1,16}$'
+          description: Left out when the file doesn't say
+        parts:
+          type: array
+          maxItems: 20
+          description: The parts printed with it
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+
+    ProjectBed:
+      type: object
+      description: One sliced file, which prints one bed
+      required: [name, grams]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The sliced file's name. A file can't have the same one twice.
+        grams:
+          type: array
+          maxItems: 32
+          description: What one print of it uses, as far as the file says
+          items:
+            type: object
+            required: [index, grams]
+            properties:
+              index:
+                type: integer
+                description: The `index` of one of the file's filaments
+              grams:
+                type: number
+                minimum: 0
+                exclusiveMinimum: true
+                maximum: 25000
+        printed:
+          type: integer
+          minimum: 0
+          maximum: 99
+          default: 0
+          description: How many of the copies are printed
+
+    ProjectFileFields:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        kind:
+          type: string
+          enum: [model, sliced]
+          description: A model to slice, or a file that was added sliced
+        bedCount:
+          type: integer
+          minimum: 1
+          maximum: 16
+          description: How many beds it takes to print, sliced or not
+        filaments:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/ProjectFileFilament'
+        beds:
+          type: array
+          maxItems: 16
+          description: The sliced files that belong to it, so what is known about grams
+          items:
+            $ref: '#/components/schemas/ProjectBed'
+        picture:
+          type: string
+          maxLength: 24000
+          description: A small WebP, JPEG or PNG as a data URL
+        copies:
+          type: integer
+          minimum: 1
+          maximum: 99
+          default: 1
+        printed:
+          type: integer
+          minimum: 0
+          maximum: 99
+          default: 0
+          description: How many copies are printed of the beds that aren't in `beds`
+
+    NewProjectFile:
+      allOf:
+        - $ref: '#/components/schemas/ProjectFileFields'
+        - type: object
+          required: [name, kind, bedCount, filaments, beds]
+          properties:
+            replaces:
+              type: array
+              maxItems: 16
+              description: IDs of files this one takes the place of. One that is gone already is fine.
+              items:
+                type: string
+
+    ProjectFile:
+      allOf:
+        - $ref: '#/components/schemas/ProjectFileFields'
+        - type: object
+          required: [id, projectId, name, kind, bedCount, filaments, beds, copies, printed, addedAt, addedBy]
+          properties:
+            id:
+              type: string
+              format: uuid
+            projectId:
+              type: string
+              format: uuid
+            addedAt:
+              type: string
+              format: date-time
+            addedBy:
+              type: string
+              description: "`User.id` of who added it"
+
+    UpdateProjectFileInput:
+      type: object
+      properties:
+        copies:
+          type: integer
+          minimum: 1
+          maximum: 99
+        printed:
+          type: integer
+          minimum: 0
+          maximum: 99
+        beds:
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/ProjectBed'
+
+    ProjectFilament:
+      type: object
+      description: What makes two filaments the same one. `null` is for one the file doesn't say.
+      required: [colorHex, materialType]
+      properties:
+        colorHex:
+          type: string
+          nullable: true
+          pattern: '^#[0-9a-fA-F]{6}$'
+        materialType:
+          type: string
+          nullable: true
+          pattern: '^[A-Z0-9]{1,16}$'
+
+    ChangeProjectFilamentInput:
+      allOf:
+        - $ref: '#/components/schemas/ProjectFilament'
+        - type: object
+          properties:
+            spoolIds:
+              type: array
+              maxItems: 10
+              items:
+                type: string
+            correction:
+              $ref: '#/components/schemas/ProjectFilament'
 
     SeenPrinter:
       type: object

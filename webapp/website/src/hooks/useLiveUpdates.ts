@@ -15,6 +15,15 @@ function outdatedBy(update: LiveUpdate): InvalidateQueryFilters[] {
     return [{ queryKey: queryKeys.notifications(workspaceId) }];
   }
 
+  if (update.type === 'project.changed') {
+    return [
+      { queryKey: queryKeys.projects(workspaceId), exact: true },
+      { queryKey: queryKeys.project(workspaceId, update.projectId) },
+    ];
+  }
+  // From a newer backend than this page.
+  if (!('spoolIds' in update)) return [];
+
   const { spoolIds } = update;
   const spools = spoolIds.map((id) => ({ queryKey: queryKeys.spool(workspaceId, id) }));
   const histories = spoolIds.map((id) => ({ queryKey: queryKeys.usageEvents(workspaceId, id) }));
@@ -35,13 +44,12 @@ function outdatedBy(update: LiveUpdate): InvalidateQueryFilters[] {
         ...(update.waitingChanged ? [{ queryKey: queryKeys.waitingPrints(workspaceId) }] : []),
       ];
     default:
-      // From a newer backend than this page.
       return [];
   }
 }
 
 /** Everything that live updates are about, in any workspace. */
-const LIVE = ['spools', 'usageEvents', 'printers', 'waitingPrints', 'notifications'];
+const LIVE = ['spools', 'usageEvents', 'printers', 'waitingPrints', 'projects', 'notifications'];
 
 /**
  * Keeps what's on screen up to date while someone is signed in. A message only

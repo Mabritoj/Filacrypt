@@ -6,6 +6,7 @@
 **Features**
 - [Live updates](Live-updates.md)
 - [Notifications](Notifications.md)
+- [Projects](Projects.md)
 
 **Under the hood**
 - [Database](Database.md)

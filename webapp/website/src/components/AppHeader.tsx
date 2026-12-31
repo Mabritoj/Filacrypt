@@ -17,6 +17,7 @@ import styles from './AppHeader.module.css';
 const PAGES = [
   { to: '/inventory', label: 'Inventory' },
   { to: '/printers', label: 'Printers' },
+  { to: '/projects', label: 'Projects' },
 ];
 
 export interface AppHeaderProps {

@@ -6,6 +6,8 @@ export type Change =
   | { type: 'printer.changed'; spoolIds: string[] }
   /** Prints took filament off `spoolIds`, or put it back. `waitingChanged`: so did the list of prints that need a spool. */
   | { type: 'print.changed'; spoolIds: string[]; waitingChanged: boolean }
+  /** A project, its files or the spools chosen for it. */
+  | { type: 'project.changed'; projectId: string }
   /** The person has a new notification, or one was dealt with. */
   | { type: 'notification.changed' };
 

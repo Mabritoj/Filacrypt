@@ -1,0 +1,60 @@
+import type { MaterialType } from './openPrintTag';
+
+// These match the backend's project-service.
+
+/** A filament a file needs. `index` is its place in the slicer; two with the same one are a color change. */
+export interface FileFilament {
+  index: number;
+  colorHex?: string;
+  materialType?: MaterialType;
+  /** The parts printed with it. */
+  parts: string[];
+}
+
+/** One sliced file, which prints one bed. */
+export interface Bed {
+  name: string;
+  /** What one print of it uses, as far as the file says. */
+  grams: { index: number; grams: number }[];
+  /** How many of the copies are printed. */
+  printed: number;
+}
+
+export interface ProjectFile {
+  id: string;
+  projectId: string;
+  name: string;
+  /** A model to slice, or a file that was added sliced. */
+  kind: 'model' | 'sliced';
+  /** How many beds it takes to print, sliced or not. */
+  bedCount: number;
+  filaments: FileFilament[];
+  beds: Bed[];
+  copies: number;
+  /** How many copies are printed of what isn't in `beds`. */
+  printed: number;
+  /** A data URL. The list of projects leaves it out. */
+  picture?: string;
+  addedAt: string;
+  addedBy: string;
+}
+
+/** The spools chosen for one filament, in the order they were chosen. */
+export interface SpoolsForFilament {
+  colorHex?: string;
+  materialType?: MaterialType;
+  spoolIds: string[];
+}
+
+export interface Project {
+  id: string;
+  workspaceId: string;
+  name: string;
+  /** The first picture in its files. */
+  picture?: string;
+  choices: SpoolsForFilament[];
+  files: ProjectFile[];
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+}

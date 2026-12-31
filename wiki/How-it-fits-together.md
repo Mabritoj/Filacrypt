@@ -41,6 +41,7 @@ flowchart LR
 | Function | Looks after |
 |---|---|
 | `workspace` | Spools, printers, prints, members and connections |
+| `projects` | [Projects](Projects.md): print files, what they need and the spools chosen for it |
 | `identity` | Your profile, your account and your notifications |
 | `chat` | The inventory assistant |
 | `permission-authorizer` | Runs before every workspace request, and decides if it's allowed |
@@ -68,6 +69,6 @@ If step 4 fails, nothing is lost. The change is saved, and the other pages see i
 
 - Everything that gets deployed: [`webapp/template.yaml`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/template.yaml) and [`webapp/infrastructure/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/infrastructure)
 - The functions: [`webapp/handlers/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/handlers)
-- What each route takes: `util/inputs.ts` in [`workspace`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/workspace/util/inputs.ts) and [`identity`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/identity/util/inputs.ts), and [the limits](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/shared/input-validation/limits.ts)
+- What each route takes: `util/inputs.ts` in [`workspace`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/workspace/util/inputs.ts), [`projects`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/projects/util/inputs.ts) and [`identity`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/identity/util/inputs.ts), and [the limits](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/shared/input-validation/limits.ts)
 - The code they share: [`webapp/layers/common/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/layers/common/src)
 - The website: [`webapp/website/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src)

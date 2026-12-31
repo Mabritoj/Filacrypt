@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
 import { usePrinters } from '../api/printers';
 import { useWaitingPrints } from '../api/prints';
+import { useProject, useProjects } from '../api/projects';
 import { useSpool, useSpools, useUpdateSpool } from '../api/spools';
 import { useUsageEvents } from '../api/usageEvents';
 import { LiveUpdates } from '../components/LiveUpdates';
@@ -25,6 +26,11 @@ const PAGES = {
     useUsageEvents('ws-1', 'black');
     usePrinters('ws-1');
   },
+  Projects: () => {
+    useProjects('ws-1');
+    useSpools('ws-1');
+  },
+  ProjectLamp: () => void useProject('ws-1', 'lamp'),
   'Account settings': () => {},
 };
 type PageName = keyof typeof PAGES;
@@ -54,6 +60,8 @@ async function open(name: PageName, live = startLiveServer()) {
     read('/spools/:id/usage', { usageEvents: [] }),
     read('/printers', { printers: [] }),
     read('/prints/needs-spool', { waiting: [] }),
+    read('/projects', { projects: [] }),
+    read('/projects/:id', { project: { id: 'lamp' } }),
   );
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const page = (shown: PageName) => (
@@ -143,6 +151,18 @@ it('reads printers and prints that need a spool only when those changed', async 
   page.live.tell(print([], true));
   await page.pass(2_200);
   expect(page.reads()).toEqual(['/prints/needs-spool']);
+});
+
+it.each<[PageName, string, string[]]>([
+  ['Projects', 'lamp', ['/projects']],
+  ['ProjectLamp', 'lamp', ['/projects/lamp']],
+  ['ProjectLamp', 'vase', []],
+  ['Inventory', 'lamp', []],
+])('on %s, a change to project %s reads only that', async (name, projectId, expected) => {
+  const page = await open(name);
+  page.live.tell({ type: 'project.changed', workspaceId: 'ws-1', projectId });
+  await page.pass(2_200);
+  expect(page.reads()).toEqual(expected);
 });
 
 it('reads what a page did not show when it is opened', async () => {
