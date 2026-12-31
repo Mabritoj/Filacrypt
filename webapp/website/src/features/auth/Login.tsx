@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { signIn, confirmSignIn } from 'aws-amplify/auth';
 import { CodeInput } from './CodeInput';
+import { dropKeptModels } from '../../api/keptModels';
 import { BrandMark } from '../../components/BrandMark';
 import { Button } from '../../components/Button';
 import { ErrorMessage } from '../../components/ErrorMessage';
@@ -92,6 +93,7 @@ export function Login() {
       if (result.nextStep.signInStep === 'DONE') {
         // An expired session leaves its data behind, and this may be someone else.
         queryClient.clear();
+        await dropKeptModels();
         const state = location.state as LocationState | null;
         navigate(state?.from?.pathname ?? '/inventory', { replace: true });
       }

@@ -20,3 +20,20 @@ export function modelColors(
   }
   return colors;
 }
+
+/** The filaments of a file that each need is about, by its key. */
+export function modelParts(
+  { filaments }: Pick<ProjectFile, 'filaments'>,
+  needs: Pick<AllocatedNeed, 'key'>[],
+): Map<string, number[]> {
+  const parts = new Map<string, number[]>();
+  for (const { key } of needs) {
+    const own = filaments.filter((filament) => filamentKey(filament) === key);
+    if (own.length > 0)
+      parts.set(
+        key,
+        own.map(({ index }) => index),
+      );
+  }
+  return parts;
+}

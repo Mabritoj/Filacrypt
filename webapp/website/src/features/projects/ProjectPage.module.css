@@ -1,79 +1,61 @@
-.back {
-  margin: -6px 0 6px -10px;
-}
-
 .titleRow {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
+  gap: 6px;
 }
 
 .title {
-  flex: 1 1 200px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
 .summary {
-  margin-top: 6px;
-}
-
-.actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  margin-top: 4px;
 }
 
 .error {
   margin: 12px 0 0;
 }
 
+/* As high as the tabs on the other side, so the cards under them start on one line. */
 .heading {
-  margin: 24px 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 41px;
+  margin-bottom: 14px;
 }
 
-/* The model stays in sight beside the lists, also while a spool is chosen in the panel on the right. */
+/* Scoped to outrank the space that tabs keep on other pages. */
+.pane > :first-child {
+  min-height: 41px;
+  margin-bottom: 14px;
+}
+
 .content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  margin-top: 16px;
 }
 
+.side,
 .lists {
   min-width: 0;
 }
 
-.model {
-  margin-top: 20px;
-}
-
+/* The model stays in sight beside the filaments, also while a spool is chosen in the panel on the right. */
 @media (min-width: 1181px) {
-  .withModel {
+  .content {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     align-items: start;
-    gap: 28px;
   }
 
-  .model {
+  .side {
     position: sticky;
     top: 90px;
-    margin-top: 24px;
   }
-}
-
-.unset {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.unsetText {
-  flex: 1 1 240px;
-  min-width: 0;
 }
 
 .rows {

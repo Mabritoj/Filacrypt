@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { dropKeptModels } from '../../api/keptModels';
 import { mockPrinters } from '../../api/mock/printers';
 import { mockModel, mockProject, mockSliced } from '../../api/mock/projects';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
 import type { Project, Spool, SpoolsForFilament } from '../../api/types';
+import { fakeCaches } from '../../test/caches';
 import { fakeGraphics } from '../../test/graphics';
 import { chooseFiles, refusal } from '../../test/helpers';
 import { server } from '../../test/msw/server';
@@ -249,7 +251,7 @@ describe('filament', () => {
 
   it('corrects a color, and says when that makes two of them one', async () => {
     await openPage();
-    await chooseInMenu('Orange PETG options', 'Correct color or material');
+    click('Change color, Orange PETG');
     fireEvent.change(dialog().getByLabelText('Color hex code'), { target: { value: '#zz' } });
     expect(dialog().getByRole('button', { name: 'Save changes' })).toBeDisabled();
     fireEvent.change(dialog().getByLabelText('Color hex code'), { target: { value: '#000000' } });
@@ -285,29 +287,22 @@ describe('colors the slicer filled in', () => {
 
   it('match no spools until they are set', async () => {
     await openPage();
-    expect(screen.getByText(/2 filaments still have the color/)).toBeInTheDocument();
     // There is a spool in this very color, but nobody asked for it.
     const blacks = need(/Black PLA/);
     expect(blacks.getByText('Starter color')).toBeInTheDocument();
     expect(blacks.getByRole('button', { name: 'Choose a spool' })).toBeEnabled();
     expect(blacks.queryByText(/None of your spools/)).not.toBeInTheDocument();
 
-    click('Set colors');
-    fireEvent.change(dialog().getByLabelText('Orange PLA hex code'), { target: { value: '#2' } });
-    expect(dialog().getByRole('button', { name: 'Save colors' })).toBeDisabled();
-    fireEvent.change(dialog().getByLabelText('Orange PLA hex code'), {
-      target: { value: '#17171A' },
-    });
+    click('Change color, Black PLA');
+    expect(dialog().getByText(/PrusaSlicer filled this in/)).toBeInTheDocument();
+    // It happens to be the right one.
     project = { ...project!, files: [{ ...file, filaments: [filament] }] };
-    click('Save colors', dialog());
+    click('Save changes', dialog());
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-
     const correction = { colorHex: '#17171a', materialType: 'PLA' };
     expect(sent.map(({ body }) => body)).toEqual([
-      { colorHex: '#17171a', materialType: 'PLA', isStarterColor: true, correction },
-      { colorHex: '#ff8000', materialType: 'PLA', isStarterColor: true, correction },
+      { ...correction, isStarterColor: true, correction },
     ]);
-    expect(screen.queryByText(/still ha/)).not.toBeInTheDocument();
     expect(need(/Black PLA/).getByRole('button', { name: /close match/ })).toBeEnabled();
   });
 
@@ -318,7 +313,7 @@ describe('colors the slicer filled in', () => {
     ];
     project = { ...project!, choices };
     await openPage();
-    expect(screen.queryByText(/still ha/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Starter color')).not.toBeInTheDocument();
     click('Don’t use Jet Black', need(/Orange PLA/));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0].body).toEqual({
@@ -339,6 +334,7 @@ describe('files', () => {
     await openPage();
     add(await projectFile('vase.3mf'), gcodeFile('hook.gcode', '10.85, 5.52'));
 
+    fireEvent.click(await screen.findByRole('tab', { name: 'Files (2)' }));
     expect(await screen.findByRole('heading', { name: 'vase.3mf' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'hook.gcode' })).toBeInTheDocument();
     expect(sent.map(({ path }) => path)).toEqual(['/files', '/files']);
@@ -548,7 +544,7 @@ describe('the project itself', () => {
 
 describe('the model in 3D', () => {
   const view = () => screen.findByRole('img', { name: /^lamp\.3mf in 3D/ });
-  const section = () => within(screen.getByRole('region', { name: '3D view' }));
+  const section = () => within(screen.getByRole('tabpanel', { name: '3D view' }));
   const addLamp = async () =>
     chooseFiles(screen.getByRole('button', { name: 'Add files' }), await solidFile('lamp.3mf'));
   /** The colors on screen: "rrggbb" for each filament drawn last. */
@@ -580,24 +576,88 @@ describe('the model in 3D', () => {
     await waitFor(() => expect(drawn()).toEqual(['17171a', 'e8621d']));
   });
 
-  it('is only downloaded when asked for', async () => {
-    const download = vi.fn(async () =>
-      HttpResponse.arrayBuffer(await (await solidFile('lamp.3mf')).arrayBuffer()),
+  it('shows the parts of each filament, and only those when asked', async () => {
+    await openPage();
+    await addLamp();
+    await view();
+    // jsdom has no layout, and so no scrollIntoView.
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const show = await screen.findByRole('button', { name: 'Show only these parts, Orange PETG' });
+    expect(show).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(show);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(show).toHaveAttribute('aria-pressed', 'true');
+    expect(section().getByText('Showing the parts for Orange PETG.')).toBeInTheDocument();
+    // The body is glass now.
+    expect(drawn()).toEqual(['999999', '999999']);
+
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+
+    click('Show everything', section());
+    expect(show).toHaveAttribute('aria-pressed', 'false');
+    expect(drawn()).toEqual(['26272f', 'e8621d']);
+  });
+
+  it('stays while the files are looked at', async () => {
+    await openPage();
+    await addLamp();
+    const model = await view();
+    fireEvent.click(screen.getByRole('tab', { name: 'Files (1)' }));
+    expect(screen.getByRole('heading', { name: 'lamp.3mf' })).toBeVisible();
+    expect(model).not.toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: '3D view' }));
+    expect(await view()).toBe(model);
+  });
+
+  it('loads by itself, and then the pictures one by one', async () => {
+    let send = () => {};
+    const isSent = new Promise<void>((resolve) => (send = resolve));
+    server.use(
+      http.get(`${STORAGE}/lamp`, async () => {
+        await isSent;
+        return HttpResponse.arrayBuffer(await (await solidFile('lamp.3mf')).arrayBuffer());
+      }),
     );
-    server.use(http.get(`${STORAGE}/lamp`, download));
     project = { ...mockProject, files: [{ ...mockModel, modelBytes: 58_000_000 }, mockSliced] };
     await openPage();
-    expect(section().getByText('58 MB to download')).toBeInTheDocument();
-    expect(download).not.toHaveBeenCalled();
-    click('View in 3D');
+    expect(section().getByText('Getting the model…')).toBeInTheDocument();
+    // The rest of the page doesn't wait for it.
+    expect(need(/Black PLA/).getByText('Choose a spool')).toBeInTheDocument();
+    const pictures = () => screen.queryAllByRole('button', { name: /^Show only these parts/ });
+    expect(pictures()).toHaveLength(0);
+
+    send();
     expect(await view()).toBeInTheDocument();
+    await waitFor(() => expect(pictures()).toHaveLength(1), { interval: 5 });
+    await waitFor(() => expect(pictures().length).toBeGreaterThan(1));
+  });
+
+  it('is only downloaded the first time, until someone signs out', async () => {
+    const device = fakeCaches();
+    const content = await (await solidFile('lamp.3mf')).arrayBuffer();
+    const download = vi.fn(() => HttpResponse.arrayBuffer(content));
+    server.use(http.get(`${STORAGE}/lamp`, download));
+    project = { ...mockProject, files: [{ ...mockModel, modelBytes: 1 }] };
+    await openPage();
+    await view();
+    await waitFor(() => expect(device.size).toBe(1));
+    cleanup();
+    await openPage();
+    await view();
+    expect(download).toHaveBeenCalledTimes(1);
+
+    await dropKeptModels();
+    cleanup();
+    await openPage();
+    await view();
+    expect(download).toHaveBeenCalledTimes(2);
   });
 
   it('can be loaded again when that fails', async () => {
     server.use(http.get(`${STORAGE}/lamp`, () => new HttpResponse(null, { status: 503 })));
     project = { ...mockProject, files: [{ ...mockModel, modelBytes: 1 }] };
     await openPage();
-    click('View in 3D');
     expect(await section().findByRole('alert')).toHaveTextContent('couldn’t be loaded');
     const content = await (await solidFile('lamp.3mf')).arrayBuffer();
     server.use(http.get(`${STORAGE}/lamp`, () => HttpResponse.arrayBuffer(content)));
@@ -629,6 +689,8 @@ describe('the model in 3D', () => {
   });
 
   it('can be any of several', async () => {
+    const content = await (await solidFile('lamp.3mf')).arrayBuffer();
+    server.use(http.get(`${STORAGE}/lamp`, () => HttpResponse.arrayBuffer(content)));
     project = {
       ...mockProject,
       files: [
@@ -641,12 +703,12 @@ describe('the model in 3D', () => {
     const model = section().getByRole('combobox', { name: 'Model' });
     expect(within(model).getAllByRole('option')).toHaveLength(2);
     fireEvent.change(model, { target: { value: 'file-vase' } });
-    expect(section().getByText('9 MB to download')).toBeInTheDocument();
+    expect(await screen.findByRole('img', { name: /^vase\.3mf in 3D/ })).toBeInTheDocument();
   });
 
   it('isn’t there for a project without one', async () => {
     project = mockProject;
     await openPage();
-    expect(screen.queryByRole('region', { name: '3D view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 });

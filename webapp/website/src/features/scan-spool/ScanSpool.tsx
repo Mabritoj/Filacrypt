@@ -189,7 +189,12 @@ export function ScanSpool() {
     });
   }
 
-  const header = <AppHeader showAddSpool={false} />;
+  const header = (
+    <AppHeader
+      breadcrumb={[{ label: 'Inventory', to: '/inventory' }, { label: 'Add spool' }]}
+      showAddSpool={false}
+    />
+  );
 
   if (workspaceQuery.isPending) {
     return (

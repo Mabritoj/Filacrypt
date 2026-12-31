@@ -27,13 +27,13 @@ This works with files from PrusaSlicer.
 
 Files that need the same color and material share one row, and their grams are added up. A file you print twice counts twice. What is marked as printed doesn't count any more.
 
-If a color or material is wrong, you can correct it. That changes it in every file of the project. When the corrected one is in the project already, the two rows become one.
+If a color or material is wrong, click the color to change it. That changes it in every file of the project. When the corrected one is in the project already, the two rows become one.
 
 ## Starter colors
 
 PrusaSlicer fills in a color for every tool and filament. They stay that way until you change them, so a file can say "pink" for something you'll print in black.
 
-When a file still has those colors, the project says so and asks which ones you want. Until you answer, no spool is suggested by color. You can also just choose a spool: that answers it too.
+A filament that still has such a color is labeled "Starter color", and no spool is suggested for it by color. Click the color to set the one you'll print, or save it as it is if it's right. You can also just choose a spool: that settles it too.
 
 - For a printer with several tools, this is when **all** its tool colors are the ones PrusaSlicer starts with. If you changed one, you've been there, and the others are taken as chosen.
 - This knows the starter colors of Prusa printers and of the common filament profiles.
@@ -52,6 +52,10 @@ If the spool you choose isn't enough, the next one is suggested, until it adds u
 
 A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the color of the spool you chose for it. Before you choose one, it has the color from the file.
 
+The project's files are on the tab beside it.
+
+Each filament also has a small picture of just its parts. Click it, and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so each one has a spinner until the model is there.
+
 ```mermaid
 sequenceDiagram
     participant B as Your browser
@@ -65,6 +69,7 @@ sequenceDiagram
 ```
 
 - **Only people in your workspace can open it.** The storage is private. Your browser gets a link that works for one file, for a few minutes.
+- **It's downloaded once.** The browser keeps the last five models on your device, so the next visit is quicker. Signing out removes them.
 - **There is a limit:** 200 MB for one file and 5 GB for a workspace. A file over it is still added, but without the 3D view.
 - **Removing a file, a project or a workspace** deletes its models too.
 

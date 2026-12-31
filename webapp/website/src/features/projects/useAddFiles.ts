@@ -85,7 +85,11 @@ function planBeds(read: ReadFile[], model: ProjectFile): { changes: Changes; fai
  * Reads files and adds them to a project. Without anything to ask or to say
  * they are saved right away; otherwise `waiting` has what to show first.
  */
-export function useAddFiles(workspaceId: string, project: Project) {
+export function useAddFiles(
+  workspaceId: string,
+  project: Project,
+  onAdded: (files: ProjectFile[]) => void,
+) {
   const { mutateAsync, isPending, error, reset } = useChangeFiles(workspaceId, project.id);
   const { mutate: storeModel } = useStoreModel(workspaceId);
   const [isReading, setIsReading] = useState(false);
@@ -108,6 +112,7 @@ export function useAddFiles(workspaceId: string, project: Project) {
       return;
     }
     close();
+    onAdded(added);
     // Also when the person has gone to another page by now.
     added.forEach(({ id }, i) => {
       const content = models[i];

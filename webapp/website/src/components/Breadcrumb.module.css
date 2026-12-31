@@ -1,0 +1,44 @@
+.breadcrumb {
+  margin-bottom: 10px;
+}
+
+.items {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 600 var(--text-md) / 1.4 var(--font-sans);
+  color: var(--color-text-muted);
+}
+
+.item {
+  flex: none;
+}
+
+/* Only the page's own name gives way when space runs out. */
+.current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The empty text after the slash keeps screen readers from saying it. */
+.items li + li::before {
+  content: '/';
+  content: '/' / '';
+  margin: 0 8px;
+}
+
+/* Taller than its text, so a finger can hit it. */
+.link {
+  display: inline-block;
+  padding: 6px 0;
+  color: var(--color-text-muted);
+}
+
+.link:hover {
+  color: var(--color-text);
+  text-decoration: underline;
+}

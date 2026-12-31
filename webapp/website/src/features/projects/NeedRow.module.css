@@ -14,15 +14,52 @@
   min-width: 0;
 }
 
-/* Scoped to outrank the swatch's own shape. */
-.head .color {
-  border-radius: 50%;
-}
-
 .what {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+/* Scoped to outrank the card's own width and border. */
+.head .show {
+  flex: none;
+  width: 90px;
+  height: 70px;
+  overflow: hidden;
+}
+
+.head .show[aria-pressed='true'] {
+  border-color: var(--color-brand);
+}
+
+.drawing {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg);
+  color: var(--color-brand);
+}
+
+.picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  animation: appear 0.3s var(--ease-standard);
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .picture {
+    animation: none;
+  }
 }
 
 /* A model can have dozens. */
@@ -55,6 +92,10 @@
 
 .add {
   width: 100%;
+}
+
+.another {
+  align-self: flex-start;
 }
 
 .note {
@@ -115,6 +156,15 @@
 @media (max-width: 640px) {
   .need {
     padding: 14px;
+  }
+
+  .head {
+    gap: 12px;
+  }
+
+  .head .show {
+    width: 72px;
+    height: 56px;
   }
 
   /* The amount goes under the name, so both have room. */

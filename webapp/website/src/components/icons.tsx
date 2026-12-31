@@ -122,6 +122,20 @@ export function MinusIcon(props: IconProps) {
 }
 
 /** Two sliders -- filter settings. */
+export function PencilIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M4 20l1-4.5L16.5 4a2.1 2.1 0 013 0l.5.5a2.1 2.1 0 010 3L8.5 19 4 20z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}
+
 export function FilterIcon(props: IconProps) {
   return (
     <Icon {...props}>

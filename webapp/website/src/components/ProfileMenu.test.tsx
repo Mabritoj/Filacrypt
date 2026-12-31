@@ -4,6 +4,8 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { server } from '../test/msw/server';
+import { keepModel } from '../api/keptModels';
+import { fakeCaches } from '../test/caches';
 import { renderWithProviders } from '../test/helpers';
 import { ProfileMenu } from './ProfileMenu';
 import { useThemeStore } from '../stores/themeStore';
@@ -116,6 +118,8 @@ describe('ProfileMenu', () => {
   });
 
   it('forgets everything fetched for the person who signed out', async () => {
+    const device = fakeCaches();
+    await keepModel('theirs', new Blob(['model']));
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     queryClient.setQueryData(['spools', 'workspace-1'], [{ id: 'theirs' }]);
     render(
@@ -136,6 +140,7 @@ describe('ProfileMenu', () => {
       expect(queryClient.getQueryData(['spools', 'workspace-1'])).toBeUndefined(),
     );
     expect(queryClient.getQueryData(['user'])).toBeUndefined();
+    await waitFor(() => expect(device.size).toBe(0));
   });
 
   it('does not throw when signOut rejects', async () => {
