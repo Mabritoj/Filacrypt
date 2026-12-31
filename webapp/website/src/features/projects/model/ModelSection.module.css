@@ -6,11 +6,6 @@
   min-width: 0;
 }
 
-.closed {
-  display: grid;
-  gap: 14px;
-}
-
 .open {
   display: flex;
   flex-wrap: wrap;

@@ -35,6 +35,7 @@ import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { FilesPane, type FilesTab } from './FilesPane';
 import { NeedRow } from './NeedRow';
+import type { PartPictures } from './model/ModelSection';
 import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
 import { ProjectNameDialog } from './ProjectNameDialog';
@@ -148,8 +149,7 @@ function ProjectDetails({
   const adding = useAddFiles(workspaceId, project, (added) => {
     if (added.some(({ kind }) => kind === 'model')) setTab('view');
   });
-  /** What the parts of each filament look like, by its key. */
-  const [partPictures, setPartPictures] = useState<ReadonlyMap<string, string>>(new Map());
+  const [partPictures, setPartPictures] = useState<PartPictures>(new Map());
   /** The filament whose parts the model shows. */
   const [highlightedKey, setHighlightedKey] = useState<string>();
   const renameProject = useRenameProject(workspaceId, project.id);
@@ -319,6 +319,7 @@ function ProjectDetails({
                   weightUnit={weightUnit}
                   isSaving={isSaving}
                   picture={partPictures.get(need.key)}
+                  isDrawing={partPictures.has(need.key) && !partPictures.get(need.key)}
                   isHighlighted={need.key === highlightedKey}
                   onHighlight={() => toggleHighlight(need.key)}
                   {...(canChange && {

@@ -1,6 +1,7 @@
 import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { LIMITS } from '../utils/limits';
 import { apiRequest } from './client';
+import { keepModel, keptModel } from './keptModels';
 import { queryKeys } from './queryKeys';
 import type { ProjectFile } from './types';
 
@@ -46,7 +47,10 @@ export function useStoreModel(workspaceId: string) {
       await transfer(upload.url, { method: 'POST', body: form });
       await apiRequest(path(workspaceId, file), 'store model', { method: 'PUT' });
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspaceId) }),
+    onSuccess: (_data, { file, content }) => {
+      void keepModel(file.id, content);
+      return queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspaceId) });
+    },
     // Kept while the app is open: it holds the only copy when it couldn't be stored.
     gcTime: Infinity,
   });
@@ -70,11 +74,16 @@ export function useModelUploads(workspaceId: string): ReadonlyMap<string, ModelU
   return new Map(uploads.map((upload) => [upload.file.id, upload]));
 }
 
-/** Gets a stored model. */
+/** Gets a stored model: from this device if it was opened here before. */
 export async function fetchModel(
   workspaceId: string,
   file: Pick<ProjectFile, 'projectId' | 'id'>,
+  signal?: AbortSignal,
 ): Promise<Blob> {
+  const kept = await keptModel(file.id);
+  if (kept) return kept;
   const { url } = await apiRequest<{ url: string }>(path(workspaceId, file), 'load model');
-  return (await transfer(url)).blob();
+  const content = await (await transfer(url, { signal })).blob();
+  void keepModel(file.id, content);
+  return content;
 }

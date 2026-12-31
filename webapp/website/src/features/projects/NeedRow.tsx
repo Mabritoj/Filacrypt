@@ -6,9 +6,11 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ColorSwatch } from '../../components/ColorSwatch';
 import { IconButton } from '../../components/IconButton';
-import { CloseIcon, PlusIcon } from '../../components/icons';
+import { CloseIcon, PlusIcon, SpoolIcon } from '../../components/icons';
 import { SpoolGraphic } from '../../components/SpoolGraphic';
+import spinStyles from '../../components/spoolSpin.module.css';
 import { Text } from '../../components/Text';
+import { cx } from '../../utils/cx';
 import { LIMITS } from '../../utils/limits';
 import { formatWeight, type WeightUnit } from '../../utils/units';
 import { findSpool, placeLabel } from '../printers/printers';
@@ -31,6 +33,8 @@ export interface NeedRowProps {
   onCorrect?: () => void;
   /** Its parts in 3D, while there is a model to see them in. */
   picture?: string;
+  /** The picture is on its way. */
+  isDrawing?: boolean;
   /** Whether the model shows only these parts. */
   isHighlighted?: boolean;
   onHighlight?: () => void;
@@ -88,6 +92,7 @@ export function NeedRow({
   onRemoveSpool,
   onCorrect,
   picture,
+  isDrawing = false,
   isHighlighted = false,
   onHighlight,
   isSaving,
@@ -126,6 +131,11 @@ export function NeedRow({
             {text}
           </Badge>
         </div>
+        {isDrawing && (
+          <span className={cx(styles.show, styles.drawing)} aria-hidden="true">
+            <SpoolIcon size={26} className={spinStyles.spin} />
+          </span>
+        )}
         {picture && (
           <Card
             as="button"

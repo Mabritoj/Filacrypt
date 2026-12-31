@@ -14,8 +14,8 @@ export interface ModelViewProps {
   colors: ReadonlyMap<number, string>;
   /** Shows only the parts of these filaments in color. */
   highlight?: number[];
-  /** Called with a way to take pictures of parts, and with nothing once that's over. */
-  onReady?: (takePictures: Drawing['takePictures'] | undefined) => void;
+  /** Called with the way to take pictures of parts: nothing while there's none, and `null` if there won't be. */
+  onReady?: (takePicture: Drawing['takePicture'] | null | undefined) => void;
   /** What it shows, for someone who can't see it. */
   label: string;
   className?: string;
@@ -68,10 +68,13 @@ export function ModelView({
     drawingRef.current = drawing;
     lookRef.current = START;
     setIsUnable(!drawing);
-    if (!drawing) return;
+    if (!drawing) {
+      onReady?.(null);
+      return;
+    }
 
     drawing.draw(START);
-    onReady?.(drawing.takePictures);
+    onReady?.(drawing.takePicture);
     const observer = new ResizeObserver(() => drawing.draw(lookRef.current));
     observer.observe(canvas);
     // React's own listener can't keep the page from scrolling.

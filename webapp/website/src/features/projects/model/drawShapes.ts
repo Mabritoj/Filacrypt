@@ -34,8 +34,8 @@ export interface Drawing {
   setColors(colors: ReadonlyMap<number, string>): void;
   /** Shows the parts of these filaments, and the rest as glass. Without any, all of it. */
   setHighlight(filaments: number[] | undefined): void;
-  /** Small pictures, each with the parts of some filaments. Empty when it can't be drawn now. */
-  takePictures(of: number[][]): string[];
+  /** A small picture of the parts of some filaments, or nothing when it can't be drawn now. */
+  takePicture(filaments: number[]): string | undefined;
   dispose(): void;
 }
 
@@ -267,15 +267,13 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       highlight = next;
       if (last) draw(last);
     },
-    takePictures(of) {
-      if (gl.isContextLost()) return [];
+    takePicture(filaments) {
+      if (gl.isContextLost()) return undefined;
       // On the same canvas, so the shapes aren't in memory twice. The screen only sees what's drawn last.
-      const pictures = of.map((filaments) => {
-        drawAt(START, PICTURE.width, PICTURE.height, filaments);
-        return canvas.toDataURL();
-      });
+      drawAt(START, PICTURE.width, PICTURE.height, filaments);
+      const picture = canvas.toDataURL();
       if (last) draw(last);
-      return pictures;
+      return picture;
     },
     dispose() {
       canvas.removeEventListener('webglcontextlost', onLost);

@@ -54,7 +54,7 @@ A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the c
 
 The project's files are on the tab beside it.
 
-Each filament also has a small picture of just its parts. Click it, and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so they are there once it's open.
+Each filament also has a small picture of just its parts. Click it, and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so each one has a spinner until the model is there.
 
 ```mermaid
 sequenceDiagram
@@ -69,6 +69,7 @@ sequenceDiagram
 ```
 
 - **Only people in your workspace can open it.** The storage is private. Your browser gets a link that works for one file, for a few minutes.
+- **It's downloaded once.** The browser keeps the last five models on your device, so the next visit is quicker. Signing out removes them.
 - **There is a limit:** 200 MB for one file and 5 GB for a workspace. A file over it is still added, but without the 3D view.
 - **Removing a file, a project or a workspace** deletes its models too.
 
