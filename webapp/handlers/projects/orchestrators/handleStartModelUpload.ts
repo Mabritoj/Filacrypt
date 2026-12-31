@@ -16,7 +16,8 @@ export const handleStartModelUpload = traceAsync(logger, 'orchestrator', 'handle
   fileId: string,
   input: ModelUpload,
 ): Promise<Response> => {
-  const [file, used] = await Promise.all([projectService.getFile(workspaceId, projectId, fileId), projectService.getModelStorage(workspaceId)]);
-  const upload = await modelService.startUpload(workspaceId, file, input, used);
+  const file = await projectService.getFile(workspaceId, projectId, fileId);
+  await projectService.requireRoomFor(workspaceId, input.bytes);
+  const upload = await modelService.startUpload(workspaceId, file, input);
   return success(200, { upload }, correlationId);
 });

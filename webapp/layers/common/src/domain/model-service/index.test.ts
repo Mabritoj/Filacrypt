@@ -1,4 +1,3 @@
-import { LIMITS } from 'input-validation';
 import { ModelService } from './index.js';
 
 const FILE = { id: 'file-1', projectId: 'project-1' };
@@ -21,7 +20,7 @@ afterEach(() => {
 });
 
 test('an upload goes to where S3 clears up by itself, and then to the folder of its workspace', async () => {
-  await service.startUpload('ws-1', FILE, { bytes: 58 }, 0);
+  await service.startUpload('ws-1', FILE, { bytes: 58 });
   expect(store.uploadForm).toHaveBeenCalledWith(`pending/${KEY}`, 58);
   expect(await service.finishUpload('ws-1', FILE)).toBe(58);
   expect(store.move).toHaveBeenCalledWith(`pending/${KEY}`, KEY);
@@ -32,11 +31,8 @@ test('one that isn’t there yet can’t be finished', async () => {
   await expect(service.finishUpload('ws-1', FILE)).rejects.toMatchObject({ statusCode: 409, code: 'MODEL_NOT_UPLOADED' });
 });
 
-test('an upload is refused when there is no room, or when there is a model already', async () => {
-  const last = LIMITS.workspaceModelBytes - 58;
-  await expect(service.startUpload('ws-1', FILE, { bytes: 58 }, last)).resolves.toBeDefined();
-  await expect(service.startUpload('ws-1', FILE, { bytes: 59 }, last)).rejects.toMatchObject({ statusCode: 409, code: 'STORAGE_FULL' });
-  await expect(service.startUpload('ws-1', STORED, { bytes: 58 }, 0)).rejects.toMatchObject({ statusCode: 409, code: 'MODEL_STORED' });
+test('an upload is refused when there is a model already', async () => {
+  await expect(service.startUpload('ws-1', STORED, { bytes: 58 })).rejects.toMatchObject({ statusCode: 409, code: 'MODEL_STORED' });
 });
 
 test('there is only a link for a file that has a model', async () => {

@@ -160,10 +160,10 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 **Print files, what they need, and the spools chosen for it.**
 
 - **Owns:** `PROJECT#`, `PROJECTFILE#` and `MODELSTORAGE` items. A file is what the browser read from it; the 3MF itself is model-service's.
-- **The space models take** is a total per workspace. It changes in the same transaction as the files, so it stays right whoever adds or removes one.
+- **The space models take** is a total per workspace. It changes in the same transaction as the files, so it stays right whoever adds or removes one. `requireRoomFor` is the one place that knows the limit: it's asked before an upload starts, and again when the model is saved.
 - **A project and its files change together.** The project has a `version`, and every change is one transaction that only goes through if it is still what was read. Otherwise it starts over from what is there now, and after a few times it answers 409 `PROJECT_CHANGED`. So two people changing one project both get their change, and a filament that is corrected changes in every file or in none.
 - **A filament is its color and material**, not its number in a file: files that need the same one share its spools. Correcting one into another makes them one, and a choice goes when the last file that needs it does.
-- **Main methods:** `listProjects` (without the pictures of files), `getProject`, `createProject`, `renameProject`, `deleteProject`; `addFile`, `updateFile`, `deleteFile`; `changeFilament`; `setModel`, `getModelStorage`. What removes files returns them, so their models can go too.
+- **Main methods:** `listProjects` (without the pictures of files), `getProject`, `createProject`, `renameProject`, `deleteProject`; `addFile`, `updateFile`, `deleteFile`; `changeFilament`; `findFile`, `setModel`, `requireRoomFor`. What removes files returns them, so their models can go too.
 - **What to print and which spool is enough** is worked out on the website, from these numbers and the spools.
 - **Used by:** projects. Its orchestrators check through spool-service that a chosen spool exists.
 
@@ -173,7 +173,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 - **Owns:** the bucket's keys: `workspaces/{workspaceId}/projects/{projectId}/{fileId}`, and the same under `pending/` until an upload is finished. A key is always made from the checked workspace and a saved file, never taken from a request.
 - **Files never pass through a Lambda.** `startUpload` gives the browser a form for one file of exactly one size, and `linkTo` a link to download one. Both stop working after minutes.
-- **`finishUpload`** moves an upload to its place and measures it. S3 deletes what stays in `pending/` after a day.
+- **`finishUpload`** moves an upload to its place and measures it. S3 deletes what stays in `pending/` after a day. If saving it on the file then fails, the orchestrator looks whether it was saved after all before it deletes the model.
 - **`remove`** never throws: the project has already changed, so a model that couldn't be deleted is logged. `removeWorkspace` does throw, so that Lambda tries again.
 - **Used by:** projects, model-cleanup (`removeWorkspace`).
 

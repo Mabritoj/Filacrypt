@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { Button } from '../../../components/Button';
 import { IconButton } from '../../../components/IconButton';
 import { MinusIcon, PlusIcon } from '../../../components/icons';
@@ -56,11 +63,11 @@ export function ModelView({
   const [isUnable, setIsUnable] = useState(false);
 
   /** At most one drawing for each picture the screen shows. */
-  function change(next: (look: Look) => Partial<Look>) {
+  const change = useCallback((next: (look: Look) => Partial<Look>) => {
     lookRef.current = limited({ ...lookRef.current, ...next(lookRef.current) });
     cancelAnimationFrame(frameRef.current);
     frameRef.current = requestAnimationFrame(() => drawingRef.current?.draw(lookRef.current));
-  }
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current!;
@@ -80,11 +87,7 @@ export function ModelView({
     // React's own listener can't keep the page from scrolling.
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      lookRef.current = limited({
-        ...lookRef.current,
-        zoom: lookRef.current.zoom * Math.exp(-event.deltaY / 600),
-      });
-      drawing.draw(lookRef.current);
+      change(({ zoom }) => ({ zoom: zoom * Math.exp(-event.deltaY / 600) }));
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => {
@@ -95,7 +98,7 @@ export function ModelView({
       drawing.dispose();
       drawingRef.current = undefined;
     };
-  }, [shapes, onReady]);
+  }, [shapes, onReady, change]);
 
   useEffect(() => drawingRef.current?.setColors(colors), [colors, shapes]);
   useEffect(() => drawingRef.current?.setHighlight(highlight), [highlight, shapes]);

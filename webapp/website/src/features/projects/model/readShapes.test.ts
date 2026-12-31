@@ -151,3 +151,49 @@ describe('a file it can’t show', () => {
     expect(shapes.triangleCount).toBe(1);
   });
 });
+
+it('has the color of the whole for a part that is in two of them', async () => {
+  const whole = (id: number, color: number) =>
+    `<object id="${id}" pid="9" pindex="${color}"><components><component objectid="1"/></components></object>`;
+  const file = await zipFile('plain.3mf', {
+    '3D/3dmodel.model': `<model><basematerials id="9"><base displaycolor="#FF0000"/><base displaycolor="#00FF00"/></basematerials><object id="1">${square()}</object>${whole(2, 0)}${whole(3, 1)}<item objectid="2"/><item objectid="3"/></model>`,
+  });
+  expect(groupsOf(await readShapes(file))).toEqual([[[1, 2]], [[2, 2]]]);
+});
+
+describe('what a file can do to the page', () => {
+  const own = '<object id="1"></object>';
+
+  it('is refused when parts are made of parts, over and over', async () => {
+    const nested = Array.from(
+      { length: 6 },
+      (_, i) =>
+        `<object id="${i + 2}"><components>${`<component objectid="${i + 1}"/>`.repeat(8)}</components></object>`,
+    ).join('');
+    const model = `<object id="1">${square()}</object>${nested}<item objectid="7"/>`;
+    await expect(read(model, own)).rejects.toThrow('too much detail');
+  });
+
+  it('is refused when it lists more parts than any bed holds', async () => {
+    const model = `<object id="1">${square()}</object>${'<item objectid="1"/>'.repeat(30_001)}`;
+    await expect(read(model, own)).rejects.toThrow('too much detail');
+  });
+
+  it('stops when nobody waits for it anymore', async () => {
+    const model = `<object id="1">${square()}</object><item objectid="1"/>`;
+    const file = await projectFile('lamp.3mf', { model, objects: own, settings: TWO_COLORS });
+    await expect(readShapes(file, AbortSignal.abort())).rejects.toThrow(/abort/i);
+  });
+});
+
+it('is as large as what can be seen of it', async () => {
+  const model = `<object id="1"><mesh><vertices>
+    <vertex x="500" y="900" z="0"/><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>
+    </vertices><triangles><triangle v1="1" v2="2" v3="3"/><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object><item objectid="1"/>`;
+  const shapes = await read(
+    model,
+    `<object id="1">${volume(0, 0)}${volume(1, 1, { volume_type: 'SupportBlocker' })}</object>`,
+  );
+  expect(shapes.bounds).toEqual({ min: [0, 0, 0], max: [1, 1, 0] });
+  expect(areas(shapes)).toEqual({ 1: 0.5 });
+});

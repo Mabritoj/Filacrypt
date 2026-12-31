@@ -40,10 +40,8 @@ export class ModelService {
     this.store = store ?? modelStore;
   }
 
-  /** `used` is what the workspace has stored so far. */
-  async startUpload(workspaceId: string, file: ModelOf, { bytes }: ModelUpload, used: number): Promise<UploadForm> {
+  async startUpload(workspaceId: string, file: ModelOf, { bytes }: ModelUpload): Promise<UploadForm> {
     if (file.modelBytes) throw httpError(409, 'MODEL_STORED', 'The model of this file is stored already.');
-    if (used + bytes > LIMITS.workspaceModelBytes) throw httpError(409, 'STORAGE_FULL', 'There is no room for this model. Remove files you no longer need and try again.');
     return this.store.uploadForm(pendingKeyOf(workspaceId, file), bytes);
   }
 

@@ -257,6 +257,7 @@ Download size of a minimal viewer that turns and zooms, packed:
 The view needs few things: turn, zoom, one light, and a color per filament that changes when a spool is chosen. The trial version does all of it, reading included, in about 145 lines.
 
 - **What we'd take on:** touch gestures, keyboard control, and the browser taking the graphics memory back.
+- **A file isn't trusted.** Someone else in the workspace may have added it, and it opens by itself. So there's a limit to the triangles, corners and parts it may have, also when a small file unpacks into a huge one or repeats its parts over and over. Past it, the page says that the model has too much detail.
 - **If it turns out to be too little,** three.js can take over the drawing. The reading gives plain lists of numbers, which it accepts as they are.
 - **Work that no option saves:** parts placed and turned on a bed, and triangles that are painted in several colors, which have to be cut up first.
 - **Tested on two real PrusaSlicer files** of 58 MB and 3.6 million triangles each: read in about 2 seconds in Chromium on a computer.
