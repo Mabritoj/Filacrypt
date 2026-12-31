@@ -1,3 +1,4 @@
+import { startModelCleanup } from 'background-work';
 import { httpError } from 'domain-errors';
 import { identifier, invalidInput, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
@@ -38,6 +39,7 @@ export interface AccountServiceDeps {
   usageService?: UsageService;
   userService?: UserService;
   notificationService?: NotificationService;
+  startModelCleanup?: typeof startModelCleanup;
 }
 
 /**
@@ -52,13 +54,15 @@ export class AccountService {
   private readonly usage: UsageService;
   private readonly users: UserService;
   private readonly notifications: NotificationService;
+  private readonly startModelCleanup: typeof startModelCleanup;
 
-  constructor({ memberService, workspaceService, usageService, userService, notificationService }: AccountServiceDeps = {}) {
+  constructor({ memberService, workspaceService, usageService, userService, notificationService, startModelCleanup: cleanup }: AccountServiceDeps = {}) {
     this.members = memberService ?? new MemberService();
     this.workspaces = workspaceService ?? new WorkspaceService();
     this.usage = usageService ?? new UsageService();
     this.users = userService ?? new UserService();
     this.notifications = notificationService ?? new NotificationService();
+    this.startModelCleanup = cleanup ?? startModelCleanup;
   }
 
   /**
@@ -207,13 +211,16 @@ export class AccountService {
     await this.members.removeMembership(workspaceId, userId);
   }
 
-  /** What lives outside the workspace partition first (usage events, what members were told), then the partition itself. */
+  /** What lives outside the workspace partition first (usage events, what members were told, stored models), then the partition itself. */
   private async deleteWorkspace(workspaceId: string, members: { userId: string }[]): Promise<void> {
     const partition = await this.workspaces.loadPartition(workspaceId);
     for (let i = 0; i < partition.spoolIds.length; i += SPOOLS_AT_ONCE) {
       await Promise.all(partition.spoolIds.slice(i, i + SPOOLS_AT_ONCE).map((spoolId) => this.usage.deleteForSpool(spoolId)));
     }
     await Promise.all(members.map(({ userId }) => this.notifications.deleteFromWorkspace(userId, workspaceId)));
+    // Deleted in the background, by a function that may do only that. Before the
+    // partition: if this fails, trying again still finds the workspace.
+    await this.startModelCleanup(workspaceId);
     await this.workspaces.deletePartition(partition);
   }
 }

@@ -1,0 +1,69 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Filacrypt models (S3) -- the 3MF files people look at in 3D
+
+Parameters:
+  DomainName:
+    Type: String
+    Description: Apex domain of the website, the only place that uploads and downloads from
+
+Resources:
+  # Private. The projects function hands out links that work for one file for a
+  # few minutes, and browsers upload and download with those.
+  #   workspaces/{workspaceId}/projects/{projectId}/{fileId}   a stored model
+  #   pending/workspaces/...                                   an upload that isn't finished yet
+  ModelsBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub 'filacrypt-models-${AWS::AccountId}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: RemoveUnfinishedUploads
+            Status: Enabled
+            Prefix: pending/
+            ExpirationInDays: 1
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins:
+              - !Sub 'https://${DomainName}'
+              - 'http://localhost:3000'
+            AllowedMethods:
+              - GET
+              - POST
+            AllowedHeaders:
+              - '*'
+            MaxAge: 3000
+
+  ModelsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ModelsBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: OnlyHttps
+            Effect: Deny
+            Principal: '*'
+            Action: s3:*
+            Resource:
+              - !GetAtt ModelsBucket.Arn
+              - !Sub '${ModelsBucket.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: false
+
+Outputs:
+  BucketName:
+    Value: !Ref ModelsBucket
+  BucketArn:
+    Value: !GetAtt ModelsBucket.Arn

@@ -71,6 +71,11 @@ function holdsClause(clause: string, item: Item | undefined, expressions: Expres
 
 function holds(expression: string | undefined, item: Item | undefined, expressions: Expressions): boolean {
   if (!expression) return true;
+  if (expression.startsWith('(') || expression.includes(' AND ')) return holdsAll(expression, item, expressions);
+  return expression.split(' OR ').some((clause) => holdsClause(clause, item, expressions));
+}
+
+function holdsAll(expression: string, item: Item | undefined, expressions: Expressions): boolean {
   return expression
     .replace(/BETWEEN (\S+) AND/g, 'BETWEEN $1 TO')
     .split(' AND ')
@@ -80,8 +85,13 @@ function holds(expression: string | undefined, item: Item | undefined, expressio
 function applyUpdate(key: Item, before: Item | undefined, params: Expressions & { UpdateExpression?: string }): Item {
   const after = { ...(before ?? key) };
   const nameOf = (token: string) => (token.startsWith('#') ? params.ExpressionAttributeNames![token] : token);
-  for (const [, action, list] of params.UpdateExpression!.matchAll(/(SET|REMOVE) (.*?)(?= SET | REMOVE |$)/g)) {
+  for (const [, action, list] of params.UpdateExpression!.matchAll(/(SET|REMOVE|ADD) (.*?)(?= SET | REMOVE | ADD |$)/g)) {
     for (const part of list.split(', ')) {
+      if (action === 'ADD') {
+        const [target, amount] = part.split(' ');
+        after[nameOf(target)] = ((after[nameOf(target)] as number | undefined) ?? 0) + (operand(amount, before, params) as number);
+        continue;
+      }
       if (action === 'REMOVE') {
         delete after[nameOf(part)];
         continue;

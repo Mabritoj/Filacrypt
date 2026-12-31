@@ -55,6 +55,26 @@
       "Resource": "arn:aws:appsync:us-east-1:<YOUR_ACCOUNT_ID>:apis/*/channelNamespace/users"
     },
     {
+      "Sid": "StoredModels",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:DeleteObject",
+        "s3:ListBucket"
+      ],
+      "Resource": [
+        "arn:aws:s3:::filacrypt-models-<YOUR_ACCOUNT_ID>",
+        "arn:aws:s3:::filacrypt-models-<YOUR_ACCOUNT_ID>/*"
+      ]
+    },
+    {
+      "Sid": "StartModelCleanup",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:us-east-1:<YOUR_ACCOUNT_ID>:function:filacrypt-model-cleanup"
+    },
+    {
       "Sid": "ChatModel",
       "Effect": "Allow",
       "Action": "bedrock:InvokeModelWithResponseStream",

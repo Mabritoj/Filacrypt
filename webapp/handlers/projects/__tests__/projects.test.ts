@@ -98,6 +98,76 @@ test('a spool has to exist when it is chosen, and is left out once it is deleted
   expect((await call('GET', PROJECTS)).body.projects[0].choices).toEqual([]);
 });
 
+describe('the model of a file', () => {
+  let bucket: Map<string, number>;
+  let file: string;
+  let id: string;
+
+  /** Live updates as before, and a bucket that only knows how large each file is. */
+  beforeEach(async () => {
+    bucket = new Map();
+    fetch.mockImplementation(async (input, init) => {
+      const { hostname, pathname } = new URL(String(input));
+      if (!hostname.startsWith('test-models.s3.')) return new Response('{"successful":[],"failed":[]}');
+      const key = pathname.slice(1);
+      if (init.method === 'HEAD') return new Response(null, bucket.has(key) ? { headers: { 'content-length': String(bucket.get(key)), etag: '"1"' } } : { status: 403 });
+      if (init.method === 'DELETE') bucket.delete(key);
+      else bucket.set(key, bucket.get(init.headers['x-amz-copy-source'].replace('/test-models/', ''))!);
+      return init.method === 'DELETE' ? new Response(null, { status: 204 }) : new Response('<CopyObjectResult/>');
+    });
+    id = (await call('POST', PROJECTS, { name: 'Lamp' })).body.project.id;
+    file = `${PROJECTS}/${id}/files/${(await call('POST', `${PROJECTS}/${id}/files`, FILE)).body.file.id}`;
+  });
+  const upload = async (bytes: number) => {
+    const { body } = await call('POST', `${file}/model`, { bytes });
+    bucket.set(body.upload.fields.key, bytes);
+    return call('PUT', `${file}/model`);
+  };
+
+  test('is uploaded, downloaded with a link, and deleted with its file', async () => {
+    expect(await call('GET', `${file}/model`)).toMatchObject({ status: 404 });
+    expect(await call('PUT', `${file}/model`)).toMatchObject({ status: 409, body: { error: { code: 'MODEL_NOT_UPLOADED' } } });
+
+    fetch.mockClear();
+    expect(await upload(58)).toMatchObject({ status: 200, body: { file: { modelBytes: 58 } } });
+    // Other pages can show it from now on.
+    expect(fetch.mock.calls.filter(([url]) => String(url).includes('events.test'))).toHaveLength(2);
+    expect([...bucket.keys()]).toEqual([expect.stringMatching(new RegExp(`^workspaces/ws-1/projects/${id}/[^/]+$`))]);
+    // Asked again after an answer that got lost.
+    expect(await call('PUT', `${file}/model`)).toMatchObject({ status: 200, body: { file: { modelBytes: 58 } } });
+    expect(await call('POST', `${file}/model`, { bytes: 58 })).toMatchObject({ status: 409, body: { error: { code: 'MODEL_STORED' } } });
+    expect((await call('GET', `${file}/model`)).body.url).toContain([...bucket.keys()][0]);
+
+    expect((await call('DELETE', file)).status).toBe(204);
+    expect(bucket.size).toBe(0);
+  });
+
+  test('goes when a newer version of the file takes its place, or the project goes', async () => {
+    await upload(58);
+    await call('POST', `${PROJECTS}/${id}/files`, { ...FILE, replaces: [file.split('/').pop()] });
+    expect(bucket.size).toBe(0);
+
+    file = `${PROJECTS}/${id}/files/${(await call('POST', `${PROJECTS}/${id}/files`, FILE)).body.file.id}`;
+    await upload(58);
+    expect((await call('DELETE', `${PROJECTS}/${id}`)).status).toBe(204);
+    expect(bucket.size).toBe(0);
+  });
+
+  test('is not kept when its file was removed during the upload', async () => {
+    const { body } = await call('POST', `${file}/model`, { bytes: 58 });
+    bucket.set(body.upload.fields.key, 58);
+    mockTable.beforeNextTransaction(() => call('DELETE', file).then(() => {}));
+    expect((await call('PUT', `${file}/model`)).status).toBe(404);
+    expect(bucket.size).toBe(0);
+  });
+
+  test('can be too large, for one file or for the workspace', async () => {
+    expect(await call('POST', `${file}/model`, { bytes: 200 * 1024 ** 2 + 1 })).toMatchObject({ status: 400, body: { error: { fields: [{ field: 'bytes' }] } } });
+    mockTable.seed({ PK: 'WORKSPACE#ws-1', SK: 'MODELSTORAGE', type: 'MODELSTORAGE', bytes: 5 * 1024 ** 3 });
+    expect(await call('POST', `${file}/model`, { bytes: 1 })).toMatchObject({ status: 409, body: { error: { code: 'STORAGE_FULL' } } });
+  });
+});
+
 test('a change is saved even if nobody can be told', async () => {
   fetch.mockRejectedValue(new Error('down'));
   expect((await call('POST', PROJECTS, { name: 'Lamp' })).status).toBe(201);
@@ -109,10 +179,11 @@ test('a change is saved even if nobody can be told', async () => {
 const ROUTES = [
   ['GET', PROJECTS], ['POST', PROJECTS], ['GET', `${PROJECTS}/p`], ['PATCH', `${PROJECTS}/p`], ['DELETE', `${PROJECTS}/p`],
   ['POST', `${PROJECTS}/p/files`], ['PATCH', `${PROJECTS}/p/files/f`], ['DELETE', `${PROJECTS}/p/files/f`], ['PUT', `${PROJECTS}/p/filament`],
+  ['GET', `${PROJECTS}/p/files/f/model`], ['POST', `${PROJECTS}/p/files/f/model`], ['PUT', `${PROJECTS}/p/files/f/model`],
 ];
 
 test('serves exactly the routes template.yaml sends here', async () => {
-  const pattern = (path: string) => path.replace('ws-1', '{workspaceId}').replace('/p', '/{projectId}').replace('/{projectId}rojects', '/projects').replace(/projects\/p\b/, 'projects/{projectId}').replace(/\/f$/, '/{fileId}');
+  const pattern = (path: string) => path.replace('ws-1', '{workspaceId}').replace('/p', '/{projectId}').replace('/{projectId}rojects', '/projects').replace(/projects\/p\b/, 'projects/{projectId}').replace(/\/f(?=$|\/model)/, '/{fileId}');
   expect(ROUTES.map(([method, path]) => `${method} ${pattern(path)}`).sort()).toEqual(routesTo('projects'));
   for (const [method, path] of ROUTES) expect([405, method, path]).not.toEqual([(await call(method, path, {})).status, method, path]);
 });

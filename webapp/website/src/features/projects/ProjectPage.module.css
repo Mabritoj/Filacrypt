@@ -35,6 +35,34 @@
   margin: 24px 0 12px;
 }
 
+/* The model stays in sight beside the lists, also while a spool is chosen in the panel on the right. */
+.content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.lists {
+  min-width: 0;
+}
+
+.model {
+  margin-top: 20px;
+}
+
+@media (min-width: 1181px) {
+  .withModel {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+    gap: 28px;
+  }
+
+  .model {
+    position: sticky;
+    top: 90px;
+    margin-top: 24px;
+  }
+}
+
 .unset {
   display: flex;
   flex-wrap: wrap;

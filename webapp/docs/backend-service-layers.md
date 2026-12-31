@@ -61,6 +61,7 @@ All DynamoDB data is in one table (`TABLE_NAME`). The services below each own pa
 | Connection | `WORKSPACE#{workspaceId}` | `CONNECTION#{connectionId}` | connection-service |
 | Project | `WORKSPACE#{workspaceId}` | `PROJECT#{projectId}` | project-service |
 | A project's file | `WORKSPACE#{workspaceId}` | `PROJECTFILE#{projectId}#{fileId}` | project-service |
+| Space taken by stored models | `WORKSPACE#{workspaceId}` | `MODELSTORAGE` | project-service |
 | Usage event | `SPOOL#{spoolId}` | `EVENT#{occurredAt}#{id}` | usage-service; print-service writes the ones for prints |
 | User profile | `USER#{userId}` | `PROFILE` | user-service |
 | Notification | `USER#{userId}` | `NOTIFICATION#{createdAt}-{hash}` | notification-service |
@@ -158,12 +159,23 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 **Print files, what they need, and the spools chosen for it.**
 
-- **Owns:** `PROJECT#` and `PROJECTFILE#` items. A file is what the browser read from it; the file itself is never sent.
+- **Owns:** `PROJECT#`, `PROJECTFILE#` and `MODELSTORAGE` items. A file is what the browser read from it; the 3MF itself is model-service's.
+- **The space models take** is a total per workspace. It changes in the same transaction as the files, so it stays right whoever adds or removes one.
 - **A project and its files change together.** The project has a `version`, and every change is one transaction that only goes through if it is still what was read. Otherwise it starts over from what is there now, and after a few times it answers 409 `PROJECT_CHANGED`. So two people changing one project both get their change, and a filament that is corrected changes in every file or in none.
 - **A filament is its color and material**, not its number in a file: files that need the same one share its spools. Correcting one into another makes them one, and a choice goes when the last file that needs it does.
-- **Main methods:** `listProjects` (without the pictures of files), `getProject`, `createProject`, `renameProject`, `deleteProject`; `addFile`, `updateFile`, `deleteFile`; `changeFilament`.
+- **Main methods:** `listProjects` (without the pictures of files), `getProject`, `createProject`, `renameProject`, `deleteProject`; `addFile`, `updateFile`, `deleteFile`; `changeFilament`; `setModel`, `getModelStorage`. What removes files returns them, so their models can go too.
 - **What to print and which spool is enough** is worked out on the website, from these numbers and the spools.
 - **Used by:** projects. Its orchestrators check through spool-service that a chosen spool exists.
+
+### model-service
+
+**The 3MF files people look at in 3D**, in a private bucket through model-store.
+
+- **Owns:** the bucket's keys: `workspaces/{workspaceId}/projects/{projectId}/{fileId}`, and the same under `pending/` until an upload is finished. A key is always made from the checked workspace and a saved file, never taken from a request.
+- **Files never pass through a Lambda.** `startUpload` gives the browser a form for one file of exactly one size, and `linkTo` a link to download one. Both stop working after minutes.
+- **`finishUpload`** moves an upload to its place and measures it. S3 deletes what stays in `pending/` after a day.
+- **`remove`** never throws: the project has already changed, so a model that couldn't be deleted is logged. `removeWorkspace` does throw, so that Lambda tries again.
+- **Used by:** projects, model-cleanup (`removeWorkspace`).
 
 ### live-update-service
 
@@ -241,13 +253,13 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 **Everything that spans a whole account: the user plus all their workspaces.**
 
-This is the one service allowed to use other services. member-service, workspace-service, usage-service, user-service and notification-service are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
+This is the one service allowed to use other services. member-service, workspace-service, usage-service, user-service, notification-service and the start of the model cleanup are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
 
 - **Main methods:**
   - `getUserAndWorkspaces(userId)`: the profile and the workspace IDs, read in parallel. It answers GET `/me` and sign-up.
   - `getDeletionImpact(userId)`: the owned workspaces that have other members, and so need a "reassign or delete" decision before the account can go.
   - `toResolutions(impact, supplied)`: checks those decisions against the members there are. 400 `RESOLUTION_REQUIRED`, with the workspace IDs still missing one, or 400 for a bad `newOwnerId`.
-  - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the notifications and the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
+  - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the notifications and the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. The stored models of a deleted workspace are cleared up by the `model-cleanup` function, which is started before the workspace's own items go. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
 - **Used by:** identity.
 
 ### assistant-service
@@ -288,7 +300,15 @@ This is the one service allowed to use other services. member-service, workspace
 
 ### live-channel
 
-**The only sender of live updates.** `sendToUser(userId, message)` publishes one message to the channel `/users/{userId}` of AppSync Events (`infrastructure/live-updates.yaml`) over HTTPS. AWS has no SDK client for that call, so it's signed here with the function role's credentials (`signedHeaders`, Signature Version 4, tested against AWS's own signer). It gives up after 2 seconds. `EVENTS_URL` is read on first use.
+**The only sender of live updates.** `sendToUser(userId, message)` publishes one message to the channel `/users/{userId}` of AppSync Events (`infrastructure/live-updates.yaml`) over HTTPS. AWS has no SDK client for that call, so it's signed with aws-signature. It gives up after 2 seconds. `EVENTS_URL` is read on first use.
+
+### model-store
+
+**The only S3 client**: `uploadForm`, `downloadLink`, `move`, `remove` and `removeFolder`, on the bucket in `MODELS_BUCKET` (`infrastructure/models.yaml`). It calls S3 over HTTPS, signed with aws-signature: the SDK's S3 client would add several megabytes to the layer for five simple calls.
+
+### background-work
+
+**Starts a function without waiting for it.** `startModelCleanup(workspaceId)` hands over to `MODEL_CLEANUP_FUNCTION`. Lambda keeps the request and tries twice more if the function fails.
 
 ### assistant-model
 
@@ -305,7 +325,8 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
 | **input-validation** | Checks what a request sent; see [Input](#input). `inputReader(params, routes)` reads a request by a handler's table, `parseInput(schema, value)` checks one value, and `invalidInput(problems)` is the same 400 for a check that needed saved data. Also the shared fields (`text`, `identifier`, `moment`, `currency`, ...) and `LIMITS`, every limit in one place. The only importer of Zod. `isIdentifier(value)` is the yes-or-no version for the permission authorizer. The chat handler checks its request and its tools' input with it in `util/input.ts`. |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
-| **env-config** (folder `config/`) | `requireEnv(name)`, plus `config.tableName`, which is read **at load time**. Every function that imports data-layer therefore needs `TABLE_NAME` set. |
+| **env-config** | `requireEnv(name)`: an environment variable, or an error that names the missing one. Read on first use, so a function only needs what it uses. |
+| **aws-signature** | Signs calls to AWS (Signature Version 4) for what has no SDK client in the layer: `signedHeaders` for a request, `signedLink` for a link to download, `signedForm` for an upload from a browser. Tested against AWS's own SDK. |
 | **dynamo-utils** | `omitDynamoKeys(item)`: strips `PK`, `SK` and `type` before an item leaves a service. It has no SDK of its own (data-layer has the only one). |
 | **http-response** | Every HTTP response: `success`, `noContent`, `requestError` (the error envelope), `errorResponse` (whatever a route threw) and `statusSummary` (for "Request completed"). For web layers and orchestrators; services raise domain errors instead. |
 | **event-utils** | `getUserId(event)` (the JWT `sub`), `parseJsonBody(body)` (a 400 unless it's a JSON object), and `correlationIdFor(event)` (API Gateway's request ID) for API Gateway and Function URL events. |
@@ -317,7 +338,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 
 One ID per API call, owned by the backend. The website neither creates nor sends one.
 
-- **Where it comes from.** `correlationIdFor(event)` returns API Gateway's `requestContext.requestId`. API Gateway assigns it once per call and gives the **same** value to the permission authorizer and to the function that serves the call. An incoming `x-correlation-id` header is ignored, so a caller can't choose it. Chat's Function URL events carry a request ID too. The Cognito trigger's events have none, so it generates a UUID per invocation.
+- **Where it comes from.** `correlationIdFor(event)` returns API Gateway's `requestContext.requestId`. API Gateway assigns it once per call and gives the **same** value to the permission authorizer and to the function that serves the call. An incoming `x-correlation-id` header is ignored, so a caller can't choose it. Chat's Function URL events carry a request ID too. The Cognito trigger's events have none, and neither has a run of model-cleanup, so those generate a UUID per invocation.
 - **How it reaches every log line.** Each web layer runs the request inside `runWithCorrelationId(correlationId, ...)`. Every `createLogger` line written during it (web layer, orchestrator, any domain service, reads and writes, across `await` and `Promise.all`) carries `correlationId` automatically. Services take no `correlationId` parameter, and no log call sets it by hand. `handlers/__tests__/architecture.test.ts` enforces both, and `identity/__tests__/correlation.test.ts` proves it end to end.
 - **Where callers see it.**
   - Lambda responses: `X-Correlation-Id` (success, errors, and chat's stream headers).
@@ -337,7 +358,7 @@ One ID per API call, owned by the backend. The website neither creates nor sends
 | web | `Request started` (method, path / routeKey / triggerSource) and `Request completed` (status, `durationMs`) | `traceRequest` in each `index.ts` |
 | orchestrator | `handleX started` / `handleX finished` | `traceAsync` wrapping each exported `handleX` |
 | service | `SpoolService.getSpool started` / `... finished`, for every method (reads included) | `traceMethods(Class, logger, 'Class')` after each service class |
-| data | `dynamodb.get started` / `... finished` (every table operation), `cognito.adminDeleteUser`, `appsync.publish`, `bedrock.streamTurn` | `traceAsync` in data-layer, user-directory, live-channel, assistant-model |
+| data | `dynamodb.get started` / `... finished` (every table operation), `cognito.adminDeleteUser`, `appsync.publish`, `s3.move`, `lambda.startModelCleanup`, `bedrock.streamTurn` | `traceAsync` in data-layer, user-directory, live-channel, model-store, background-work, assistant-model |
 
 - **Fields on every trace line:** `layer`, `step` and `phase` (`start` or `end`).
 - **Fields on finish lines:** `outcome` (`ok` or `error`) and `durationMs`, plus `errorName` and `errorMessage` on errors.
@@ -364,9 +385,11 @@ fields @timestamp, @log, service, level, message, reason, status
 | Handler | Entry point | Orchestrators | Services | Data tier (through services) |
 |---|---|---|---|---|
 | **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage, live-update, notification | data-layer, live-channel |
-| **identity** | `/me`, `/me/deletion-impact`, `/me/notifications`, `/me/notification-settings`, `/user/setup` (Cognito JWT authorizer) | 9 | account (facade), user, notification | data-layer, user-directory |
+| **identity** | `/me`, `/me/deletion-impact`, `/me/notifications`, `/me/notification-settings`, `/user/setup` (Cognito JWT authorizer) | 9 | account (facade), user, notification | data-layer, user-directory, background-work |
+| **projects** | 12 API routes behind the permission authorizer | 12 | project, model, spool, member, live-update | data-layer, model-store, live-channel |
 | **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
 | **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 2 (`handleAuthorize` for people, `handleAuthorizeConnection` for a connection's key) | member, connection | data-layer |
+| **model-cleanup** | Started by identity when a workspace is deleted | 1 (`handleRemoveModels`) | model | model-store |
 | **cognito-triggers** | Cognito `CustomMessage` trigger | 1 (`handleSignInCodeMessage`) | none | none |
 | **health** | `GET /health` (public) | 1 (`handleHealthCheck`) | none | none |
 

@@ -114,6 +114,15 @@ export function projectFile(
   });
 }
 
+/** The same with shapes in it: a triangle for each of the two. */
+export function solidFile(name?: string): Promise<File> {
+  const shape =
+    '<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="9" y="0" z="0"/><vertex x="0" y="9" z="9"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>';
+  return projectFile(name, {
+    model: `<resources><object id="1" type="model">${shape}</object><object id="2" type="model">${shape}</object></resources><build><item objectid="1" printable="1"/><item objectid="2" printable="1"/></build>`,
+  });
+}
+
 const PNG = 'iVBORw0KGgo=';
 
 /** A sliced file as text. `used` has the grams per filament. */

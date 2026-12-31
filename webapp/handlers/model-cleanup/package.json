@@ -1,0 +1,6 @@
+{
+  "name": "model-cleanup",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module"
+}

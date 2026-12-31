@@ -27,7 +27,8 @@
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-CloudFrontStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-ApiDomainStack-*/*",
         "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-SesStack-*/*",
-        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-LiveUpdatesStack-*/*"
+        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-LiveUpdatesStack-*/*",
+        "arn:aws:cloudformation:us-east-1:<YOUR_ACCOUNT_ID>:stack/filacrypt-ModelsStack-*/*"
       ]
     },
     {
@@ -115,6 +116,26 @@
         "dynamodb:UntagResource"
       ],
       "Resource": "arn:aws:dynamodb:us-east-1:<YOUR_ACCOUNT_ID>:table/filacrypt"
+    },
+    {
+      "Sid": "ModelsBucket",
+      "Effect": "Allow",
+      "Action": [
+        "s3:CreateBucket",
+        "s3:ListBucket",
+        "s3:Get*",
+        "s3:ListTagsForResource",
+        "s3:PutBucketCORS",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketTagging",
+        "s3:TagResource",
+        "s3:UntagResource",
+        "s3:PutBucketPolicy",
+        "s3:DeleteBucketPolicy"
+      ],
+      "Resource": "arn:aws:s3:::filacrypt-models-<YOUR_ACCOUNT_ID>"
     },
     {
       "Sid": "CreateUserPool",

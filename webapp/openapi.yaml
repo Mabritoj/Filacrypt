@@ -1452,6 +1452,147 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model:
+    parameters:
+      - $ref: '#/components/parameters/WorkspaceId'
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/FileId'
+    get:
+      tags: [Projects]
+      summary: Get a link to download a file's model
+      operationId: getProjectFileModel
+      description: The link works for 5 minutes, without a sign-in. Needs filament `read`.
+      responses:
+        '200':
+          description: The link
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [url]
+                properties:
+                  url:
+                    type: string
+                    format: uri
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such file, or its model isn't stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Projects]
+      summary: Ask to store a file's model
+      operationId: startProjectFileModelUpload
+      description: >
+        For the 3D view. Send the 3MF to S3 with what this returns, within 15 minutes, then
+        say it's done with `PUT`. An upload nobody finishes is gone after a day. Needs
+        filament `update`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [bytes]
+              properties:
+                bytes:
+                  type: integer
+                  minimum: 1
+                  maximum: 209715200
+                  description: Exactly how large the file is. S3 refuses one of another size.
+      responses:
+        '200':
+          description: Where to send the file
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [upload]
+                properties:
+                  upload:
+                    type: object
+                    required: [url, fields]
+                    properties:
+                      url:
+                        type: string
+                        format: uri
+                      fields:
+                        type: object
+                        description: What the `multipart/form-data` has besides the file itself, which comes last, as `file`
+                        additionalProperties:
+                          type: string
+        '400':
+          description: A field is missing, unknown or has a value it can't hold. `error.fields` lists every one.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such project, or it doesn't have this file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`STORAGE_FULL`: the workspace has no room for it. `MODEL_STORED`: its model is stored already."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    put:
+      tags: [Projects]
+      summary: Say that the upload of a model is done
+      operationId: finishProjectFileModelUpload
+      description: Takes no body. Safe to send again. Needs filament `update`.
+      responses:
+        '200':
+          description: The file, with its `modelBytes`
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [file]
+                properties:
+                  file:
+                    $ref: '#/components/schemas/ProjectFile'
+        '400':
+          description: Something was sent in the body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          description: No such project, or it doesn't have this file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: "`MODEL_NOT_UPLOADED`: there is no finished upload. `STORAGE_FULL`: others filled the workspace meanwhile. `PROJECT_CHANGED`: others kept changing the project at the same moment. After the last two, the upload has to start over."
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /workspaces/{workspaceId}/projects/{projectId}/filament:
     parameters:
       - $ref: '#/components/parameters/WorkspaceId'
@@ -2042,6 +2183,7 @@ components:
                 `NOT_FOUND`, `USERNAME_TAKEN`, `ALREADY_MEMBER`, `SLOT_CHANGED`,
                 `SLOTS_IN_USE`, `WEIGHT_CHANGED`, `PRINT_CHANGED`,
                 `PROJECT_CHANGED`, `PROJECT_FULL`, `FILAMENT_CHANGED`,
+                `STORAGE_FULL`, `MODEL_STORED`, `MODEL_NOT_UPLOADED`,
                 `METHOD_NOT_ALLOWED`, or `INTERNAL_ERROR`.
             message:
               type: string
@@ -3158,6 +3300,9 @@ components:
             addedBy:
               type: string
               description: "`User.id` of who added it"
+            modelBytes:
+              type: integer
+              description: How large its stored model is. Left out when there is none to show in 3D.
 
     UpdateProjectFileInput:
       type: object

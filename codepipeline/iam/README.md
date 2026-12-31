@@ -16,7 +16,7 @@ neither role: the pipeline's `CodeBuildDeployRole` does that.
 | File                                | Becomes                                                 | Covers                                                               |
 | ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
 | `trust-policy.json`                 | The trust policy of both roles                          | Lets `cloudformation.amazonaws.com` assume the role                  |
-| `webapp-backend-policy.json`        | Managed policy `filacrypt-webapp-backend-policy`        | Nested stacks, Lambda, the common layer, DynamoDB, Cognito, AppSync  |
+| `webapp-backend-policy.json`        | Managed policy `filacrypt-webapp-backend-policy`        | Nested stacks, Lambda, the common layer, DynamoDB, Cognito, AppSync, models bucket |
 | `webapp-frontend-policy.json`       | Managed policy `filacrypt-webapp-frontend-policy`       | HTTP API, access logs, website bucket, CloudFront, ACM, Route53, SES |
 | `webapp-backend-role-policy.json`   | Managed policy `filacrypt-webapp-backend-role-policy`   | Creating, editing and passing the Lambda function roles              |
 | `codepipeline-policy.json`          | Managed policy `filacrypt-codepipeline-policy`          | Pipeline, CodeBuild projects, artifact bucket, build logs            |
@@ -164,7 +164,7 @@ rollback finish, then fix the policy.
   random IDs, so they can't be limited to Filacrypt by ARN. The same goes for AppSync APIs. Their two ARN forms
   (`apis/...` and `/v2/apis...`) are both listed, because it isn't confirmed which one AWS checks when CloudFormation
   manages an API. Remove the unused one once a deploy has shown which.
-- **No deletes for retained data.** The DynamoDB table and both S3 buckets are `DeletionPolicy: Retain`, so neither role
+- **No deletes for retained data.** The DynamoDB table and all three S3 buckets are `DeletionPolicy: Retain`, so neither role
   has `dynamodb:DeleteTable` or `s3:DeleteBucket`.
 - **Names are scoped to the templates.** The app stack must be named `filacrypt`, and `ProjectShortName` must start with
   `filacrypt-`.

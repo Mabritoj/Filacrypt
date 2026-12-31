@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useStoreModel } from '../../api/models';
 import { useChangeFiles, type NewProjectFile, type ProjectFileChange } from '../../api/projects';
 import type { Project, ProjectFile } from '../../api/types';
 import { bedOf, planChanges, questionsAbout, unknownFilaments, withBed } from './additions';
@@ -15,6 +16,8 @@ export interface Failure {
 
 interface Changes {
   add: NewProjectFile[];
+  /** The 3MF of each one in `add`, if it is one. */
+  models: (Blob | undefined)[];
   change: ProjectFileChange[];
 }
 
@@ -35,7 +38,11 @@ async function readAll(files: File[]): Promise<{ read: ReadFile[]; failures: Fai
   for (const file of files) {
     try {
       const parsed = await readPrintFile(file);
-      read.push({ ...parsed, picture: parsed.picture && (await shrinkPicture(parsed.picture)) });
+      read.push({
+        ...parsed,
+        picture: parsed.picture && (await shrinkPicture(parsed.picture)),
+        model: parsed.kind === 'model' ? file : undefined,
+      });
     } catch (error) {
       const message = error instanceof UnreadableFile ? error.message : 'It couldn’t be read.';
       failures.push({ name: file.name, message });
@@ -68,7 +75,10 @@ function planBeds(read: ReadFile[], model: ProjectFile): { changes: Changes; fai
       count += 1;
     }
   }
-  return { changes: { add: [], change: count > 0 ? [{ id: model.id, beds }] : [] }, failures };
+  return {
+    changes: { add: [], models: [], change: count > 0 ? [{ id: model.id, beds }] : [] },
+    failures,
+  };
 }
 
 /**
@@ -76,7 +86,8 @@ function planBeds(read: ReadFile[], model: ProjectFile): { changes: Changes; fai
  * they are saved right away; otherwise `waiting` has what to show first.
  */
 export function useAddFiles(workspaceId: string, project: Project) {
-  const { mutate, isPending, error, reset } = useChangeFiles(workspaceId, project.id);
+  const { mutateAsync, isPending, error, reset } = useChangeFiles(workspaceId, project.id);
+  const { mutate: storeModel } = useStoreModel(workspaceId);
   const [isReading, setIsReading] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
 
@@ -85,12 +96,22 @@ export function useAddFiles(workspaceId: string, project: Project) {
     setWaiting(null);
   };
 
-  function save(next: Waiting) {
+  async function save(next: Waiting) {
     setWaiting(next.questions.length > 0 || next.failures.length > 0 ? next : null);
-    mutate(next.plan(next.yes), {
-      onSuccess: close,
-      // Kept, so it can be tried again.
-      onError: () => setWaiting(next),
+    const { models, ...changes } = next.plan(next.yes);
+    let added: ProjectFile[];
+    try {
+      added = await mutateAsync(changes);
+    } catch {
+      // Kept, so it can be tried again. The dialog has the reason.
+      setWaiting(next);
+      return;
+    }
+    close();
+    // Also when the person has gone to another page by now.
+    added.forEach(({ id }, i) => {
+      const content = models[i];
+      if (content) storeModel({ file: { id, projectId: project.id }, content });
     });
   }
 
@@ -122,7 +143,7 @@ export function useAddFiles(workspaceId: string, project: Project) {
       };
     }
     if (next.questions.length > 0 || next.failures.length > 0) setWaiting(next);
-    else save(next);
+    else await save(next);
   }
 
   return {
@@ -139,7 +160,7 @@ export function useAddFiles(workspaceId: string, project: Project) {
         else yes.delete(id);
         return { ...current, yes };
       }),
-    confirm: () => waiting && save(waiting),
+    confirm: () => void (waiting && save(waiting)),
     close,
   };
 }

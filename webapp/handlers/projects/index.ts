@@ -13,6 +13,9 @@ import { handleDeleteProject } from './orchestrators/handleDeleteProject.js';
 import { handleAddFile } from './orchestrators/handleAddFile.js';
 import { handleUpdateFile } from './orchestrators/handleUpdateFile.js';
 import { handleDeleteFile } from './orchestrators/handleDeleteFile.js';
+import { handleStartModelUpload } from './orchestrators/handleStartModelUpload.js';
+import { handleFinishModelUpload } from './orchestrators/handleFinishModelUpload.js';
+import { handleGetModelLink } from './orchestrators/handleGetModelLink.js';
 import { handleChangeFilament } from './orchestrators/handleChangeFilament.js';
 
 const ROUTE = {
@@ -20,6 +23,7 @@ const ROUTE = {
   project: /^\/workspaces\/[^/]+\/projects\/[^/]+$/,
   files: /^\/workspaces\/[^/]+\/projects\/[^/]+\/files$/,
   file: /^\/workspaces\/[^/]+\/projects\/[^/]+\/files\/[^/]+$/,
+  model: /^\/workspaces\/[^/]+\/projects\/[^/]+\/files\/[^/]+\/model$/,
   filament: /^\/workspaces\/[^/]+\/projects\/[^/]+\/filament$/,
 };
 
@@ -91,6 +95,24 @@ async function route(event: ProjectsEvent, correlationId: string): Promise<Respo
         failure = 'Failed to remove file';
         const { path } = read('DELETE /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}');
         return await handleDeleteFile(correlationId, path.workspaceId, path.projectId, path.fileId);
+      }
+    }
+
+    if (ROUTE.model.test(url)) {
+      if (method === 'GET') {
+        failure = 'Failed to load model';
+        const { path } = read('GET /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model');
+        return await handleGetModelLink(correlationId, path.workspaceId, path.projectId, path.fileId);
+      }
+      if (method === 'POST') {
+        failure = 'Failed to upload model';
+        const { path, body } = read('POST /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model');
+        return await handleStartModelUpload(correlationId, path.workspaceId, path.projectId, path.fileId, body);
+      }
+      if (method === 'PUT') {
+        failure = 'Failed to upload model';
+        const { path } = read('PUT /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model');
+        return await handleFinishModelUpload(correlationId, path.workspaceId, path.projectId, path.fileId);
       }
     }
 

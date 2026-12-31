@@ -37,6 +37,8 @@ export interface ProjectFile {
   printed: number;
   /** A data URL. The list of projects leaves it out. */
   picture?: string;
+  /** How large its stored model is, once there is one to show in 3D. */
+  modelBytes?: number;
   addedAt: string;
   addedBy: string;
 }
