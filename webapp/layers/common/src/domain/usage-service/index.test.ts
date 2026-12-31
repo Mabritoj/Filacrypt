@@ -1,6 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { BatchWriteCommand, DynamoDBDocumentClient, PutCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { config } from 'env-config';
 import { UsageService } from './index.js';
 
 const service = new UsageService();
@@ -27,7 +26,7 @@ test('queries by spool PK and EVENT# prefix, strips internal keys', async () => 
   expect(result[0].id).toBe('usage-1');
   const call = ddbMock.commandCalls(QueryCommand)[0];
   expect(call.args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
     ExpressionAttributeValues: { ':pk': 'SPOOL#spool-1', ':skPrefix': 'EVENT#' },
   });
@@ -91,7 +90,7 @@ describe('deleteForSpool', () => {
 
     expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.ExpressionAttributeValues).toEqual({ ':pk': 'SPOOL#spool-1' });
     expect(ddbMock.commandCalls(BatchWriteCommand)[0].args[0].input.RequestItems).toEqual({
-      [config.tableName]: ['EVENT#1', 'EVENT#2'].map((SK) => ({ DeleteRequest: { Key: { PK: 'SPOOL#spool-1', SK } } })),
+      ['test-table']: ['EVENT#1', 'EVENT#2'].map((SK) => ({ DeleteRequest: { Key: { PK: 'SPOOL#spool-1', SK } } })),
     });
   });
 

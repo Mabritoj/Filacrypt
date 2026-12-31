@@ -11,7 +11,7 @@ import { SidePanel } from '../../components/SidePanel';
 import { Text } from '../../components/Text';
 import { formatUsedWeight } from '../../utils/units';
 import { SpoolPicker } from '../printers/SpoolPicker';
-import { useSpoolChoices } from '../printers/useSpoolChoices';
+import { groupByPlace, useSpoolChoices } from '../printers/useSpoolChoices';
 import { printPlaceLabel } from './printText';
 import styles from './ChooseSpoolPanel.module.css';
 
@@ -38,8 +38,7 @@ export function ChooseSpoolPanel({ workspaceId, print, from, onClose }: ChooseSp
   const choices = useSpoolChoices({
     spools: spools ?? [],
     printers: printers ?? [],
-    firstIds: inSlotNow ? [inSlotNow] : [],
-    firstTitle: `In ${place} now`,
+    group: groupByPlace(`In ${place} now`, inSlotNow ? [inSlotNow] : []),
     exceptId: from?.id,
     withEmpty: true,
   });

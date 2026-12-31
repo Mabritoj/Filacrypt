@@ -1,6 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
-import { config } from 'env-config';
 import { SpoolService } from './index.js';
 
 const service = new SpoolService();
@@ -133,7 +132,7 @@ test('searchSpools queries the workspace partition for SPOOL# items', async () =
   await searchSpools('ws-1', { status: 'stored' });
 
   expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
     ExpressionAttributeValues: { ':pk': 'WORKSPACE#ws-1', ':skPrefix': 'SPOOL#', ':status': 'stored' },
   });

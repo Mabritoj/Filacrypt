@@ -1,0 +1,84 @@
+/**
+ * The filaments a triangle is painted with, from PrusaSlicer's code for it. The
+ * code is a tree, read from its last digit: a triangle that was split up, or
+ * the filament of one that wasn't. 0 is the part's own.
+ *
+ * `TriangleSelector::deserialize` in PrusaSlicer has the same rules.
+ */
+export function paintedWith(code: string): Set<number> {
+  const filaments = new Set<number>();
+  let at = code.length;
+  const next = () => parseInt(code[--at], 16);
+  while (at > 0) {
+    const digit = next();
+    const isSplit = (digit & 0b11) !== 0;
+    if (isSplit) continue;
+    const filament = digit >> 2 === 0b11 ? next() + 3 : digit >> 2;
+    if (filament > 0) filaments.add(filament);
+  }
+  return filaments;
+}
+
+/** A filament, or a triangle that is split. Its parts are from the last one to the first. */
+type Painting = number | { side: number; parts: Painting[] };
+
+function readPainting(code: string): Painting {
+  let at = code.length;
+  const next = () => (at > 0 ? parseInt(code[--at], 16) : 0);
+  const read = (): Painting => {
+    const digit = next();
+    const splits = digit & 0b11;
+    if (splits === 0) return digit >> 2 === 0b11 ? next() + 3 : digit >> 2;
+    return { side: (digit >> 2) % 3, parts: Array.from({ length: splits + 1 }, read) };
+  };
+  return read();
+}
+
+type Triangle = [a: number, b: number, c: number];
+
+/**
+ * Cuts a painted triangle up into pieces of one filament each. Corners are
+ * numbers; `between` gives the one halfway two others.
+ *
+ * `TriangleSelector::perform_split` in PrusaSlicer has the same rules.
+ */
+export function cutPainted(
+  code: string,
+  whole: Triangle,
+  between: (a: number, b: number) => number,
+  add: (piece: Triangle, filament: number) => void,
+) {
+  function cut(painting: Painting, corners: Triangle) {
+    if (typeof painting === 'number') {
+      add(corners, painting);
+      return;
+    }
+    const { side, parts } = painting;
+    const [a, b, c] = [0, 1, 2].map((i) => corners[(side + i) % 3]);
+    let pieces: Triangle[];
+    if (parts.length === 2) {
+      const bc = between(b, c);
+      pieces = [
+        [a, b, bc],
+        [bc, c, a],
+      ];
+    } else if (parts.length === 3) {
+      const [ab, ca] = [between(a, b), between(c, a)];
+      pieces = [
+        [a, ab, ca],
+        [ab, b, ca],
+        [b, c, ca],
+      ];
+    } else {
+      const [ab, bc, ca] = [between(a, b), between(b, c), between(c, a)];
+      pieces = [
+        [a, ab, ca],
+        [ab, b, bc],
+        [bc, c, ca],
+        [ab, bc, ca],
+      ];
+    }
+    pieces.reverse().forEach((piece, i) => cut(parts[i], piece));
+  }
+  cut(readPainting(code), whole);
+}

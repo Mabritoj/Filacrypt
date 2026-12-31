@@ -13,6 +13,12 @@ export const queryKeys = {
     printerId,
     slot,
   ],
+  projects: (workspaceId: string) => ['projects', workspaceId],
+  project: (workspaceId: string, projectId: string) => ['projects', workspaceId, projectId],
+  /** The shapes in a file. A file never changes, a new version is another one. */
+  shapes: (workspaceId: string, fileId: string) => ['shapes', workspaceId, fileId],
+  /** Models on their way to be stored. */
+  modelUploads: (workspaceId: string) => ['modelUploads', workspaceId],
   /** Every spool's history. */
   histories: (workspaceId: string) => ['usageEvents', workspaceId],
   usageEvents: (workspaceId: string, spoolId: string) => ['usageEvents', workspaceId, spoolId],

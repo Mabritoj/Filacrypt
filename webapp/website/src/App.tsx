@@ -12,6 +12,8 @@ import {
   FilamentDetail,
   InventoryHome,
   PrintersPage,
+  ProjectPage,
+  ProjectsPage,
   ScanSpool,
   Setup,
 } from './routes/pages';
@@ -67,6 +69,8 @@ export function App() {
                 <Route path="/inventory" element={<InventoryHome />} />
                 <Route path="/inventory/:id" element={<FilamentDetail />} />
                 <Route path="/printers" element={<PrintersPage />} />
+                <Route path="/projects" element={<ProjectsPage />} />
+                <Route path="/projects/:id" element={<ProjectPage />} />
                 <Route path="/scan" element={<ScanSpool />} />
                 <Route path="/account" element={<AccountSettings />} />
               </Route>

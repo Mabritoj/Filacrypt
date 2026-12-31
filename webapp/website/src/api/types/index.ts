@@ -4,5 +4,6 @@ export * from './openPrintTag';
 export * from './connection';
 export * from './print';
 export * from './printer';
+export * from './project';
 export * from './spool';
 export * from './user';

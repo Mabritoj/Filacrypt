@@ -1,6 +1,6 @@
 # How it fits together
 
-Filacrypt is a website that talks to an API. The API is a few small Lambda functions, and they keep everything in one DynamoDB table. There are no servers to look after: AWS runs each part and charges for what is used.
+Filacrypt is a website that talks to an API. The API is a few small Lambda functions, and they keep everything in one DynamoDB table, except 3D models, which are files. There are no servers to look after: AWS runs each part and charges for what is used.
 
 ```mermaid
 flowchart LR
@@ -11,6 +11,7 @@ flowchart LR
     API["API Gateway"]
     L["Lambda functions"]
     DB[("DynamoDB")]
+    M["3D models (S3)"]
     AS["AppSync"]
     AI["AI model (Bedrock)"]
 
@@ -18,6 +19,7 @@ flowchart LR
     B -->|reads and saves| API
     P -->|reports prints| API
     API --> L --> DB
+    B -->|"with a link for one file"| M
     L -->|"something changed"| AS
     AS -->|live updates| B
     CF -->|chat| L
@@ -32,7 +34,8 @@ flowchart LR
 | **Cognito** | Signs you in with a code by email. There are no passwords |
 | **API Gateway** | The front door of the API. Everything except the health check needs a sign-in or a connection's key. It turns away requests when too many come at once |
 | **Lambda** | Runs the code, only while there is something to do |
-| **DynamoDB** | Stores everything, in [one table](Database.md) |
+| **DynamoDB** | Stores everything else, in [one table](Database.md) |
+| **S3 for models** | Keeps the 3MF files that [projects](Projects.md) show in 3D. Private: a browser needs a link for each file |
 | **AppSync** | Holds a connection to each open page, for [live updates](Live-updates.md) |
 | **Bedrock** | Runs the AI model behind the inventory assistant |
 
@@ -41,8 +44,10 @@ flowchart LR
 | Function | Looks after |
 |---|---|
 | `workspace` | Spools, printers, prints, members and connections |
+| `projects` | [Projects](Projects.md): print files, what they need and the spools chosen for it |
 | `identity` | Your profile, your account and your notifications |
 | `chat` | The inventory assistant |
+| `model-cleanup` | Deletes the 3D models of a workspace that is deleted |
 | `permission-authorizer` | Runs before every workspace request, and decides if it's allowed |
 | `cognito-triggers` | Writes the email with your sign-in code |
 | `health` | Answers "I'm up" |
@@ -68,6 +73,6 @@ If step 4 fails, nothing is lost. The change is saved, and the other pages see i
 
 - Everything that gets deployed: [`webapp/template.yaml`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/template.yaml) and [`webapp/infrastructure/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/infrastructure)
 - The functions: [`webapp/handlers/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/handlers)
-- What each route takes: `util/inputs.ts` in [`workspace`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/workspace/util/inputs.ts) and [`identity`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/identity/util/inputs.ts), and [the limits](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/shared/input-validation/limits.ts)
+- What each route takes: `util/inputs.ts` in [`workspace`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/workspace/util/inputs.ts), [`projects`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/projects/util/inputs.ts) and [`identity`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/identity/util/inputs.ts), and [the limits](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/shared/input-validation/limits.ts)
 - The code they share: [`webapp/layers/common/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/layers/common/src)
 - The website: [`webapp/website/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src)

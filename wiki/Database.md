@@ -1,6 +1,6 @@
 # Database
 
-Everything is in one DynamoDB table, `filacrypt`. Each row has a `type` that says what it is, and a two-part key that decides where it is stored and how it can be found.
+Everything except [3D models](Projects.md#the-3d-view) is in one DynamoDB table, `filacrypt`. Each row has a `type` that says what it is, and a two-part key that decides where it is stored and how it can be found.
 
 ```mermaid
 flowchart TD
@@ -10,8 +10,10 @@ flowchart TD
     W --> P["Printers"]
     W --> R["Prints"]
     W --> C["Connections"]
+    W --> J["Projects"]
     S --> E["Usage history"]
     P --> L["Slots, and what was in them"]
+    J --> F["Files"]
 ```
 
 ## How the keys work
@@ -41,6 +43,9 @@ PK = WORKSPACE#b1c2...   and   SK starts with SPOOL#
 | `PRINT` | `PRINT#{printId}` | A print, and how much it used from each spool |
 | `NEEDSPOOL` | `NEEDSPOOL#{printId}#{slot}` | Part of a print that is waiting for someone to pick its spool |
 | `CONNECTION` | `CONNECTION#{connectionId}` | A plugin that may report prints. Its key is stored as a hash only |
+| `PROJECT` | `PROJECT#{projectId}` | A [project](Projects.md): its name, and the spools chosen for each filament |
+| `PROJECTFILE` | `PROJECTFILE#{projectId}#{fileId}` | What one print file needs: filaments, parts, grams, copies, and a small picture |
+| `MODELSTORAGE` | `MODELSTORAGE` | How much space the workspace's stored 3D models take |
 
 ### In a spool's folder: `PK = SPOOL#{spoolId}`
 
@@ -91,6 +96,7 @@ The table also has `GSI3`, `GSI4` and `GSI5`. Nothing uses them yet.
 - **Slot numbers are written with two digits** (`01` to `16`) in keys, so they sort in the right order.
 - **Deleting a spool** deletes its usage history too. The prints it was used in stay.
 - **Removing a printer** deletes its slots and load records. Its prints stay, with the name it had.
+- **A project and its files change together.** The project counts every change, and a change is only saved if nobody else's came first. Otherwise it starts over from theirs.
 - **Only notifications expire.** They have an `expiresAt` date, and DynamoDB removes them a while after it. Everything else stays until someone deletes it.
 
 ## Where in the code

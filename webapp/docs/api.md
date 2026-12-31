@@ -43,7 +43,7 @@ The website doesn't show the bare key but a **connection code** to paste: base64
 { "error": { "code": "NOT_FOUND", "message": "Workspace not found" } }
 ```
 
-`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, at most 50. It's left out when no field is to blame, such as for a body that isn't JSON.
+`code` is one of: `VALIDATION_ERROR` (400), `RESOLUTION_REQUIRED` (400), `NOT_FOUND` (404), `METHOD_NOT_ALLOWED` (405), `USERNAME_TAKEN` (409), `ALREADY_MEMBER` (409), `SLOT_CHANGED` (409), `SLOTS_IN_USE` (409), `WEIGHT_CHANGED` (409), `PRINT_CHANGED` (409), `PROJECT_CHANGED` (409), `PROJECT_FULL` (409), `FILAMENT_CHANGED` (409), `STORAGE_FULL` (409), `MODEL_STORED` (409), `MODEL_NOT_UPLOADED` (409), `INTERNAL_ERROR` (500). `RESOLUTION_REQUIRED` adds a `workspaceIds` list to `error`. `VALIDATION_ERROR` adds `fields`: every wrong field as `{ "field", "message" }`, at most 50. It's left out when no field is to blame, such as for a body that isn't JSON.
 
 A `401`, `403` or `429` is the exception: API Gateway sends those itself, as `{ "message": "..." }`.
 
@@ -78,7 +78,7 @@ A `401`, `403` or `429` is the exception: API Gateway sends those itself, as `{ 
 | --- | --- |
 | A request's body | 64 KB |
 | An ID | 100 characters: letters, numbers, `.` `_` `:` `-` |
-| Name of a person, printer or connection | 80 characters |
+| Name of a person, printer, connection or project, and of a part in a print file | 80 characters |
 | Username | 3 to 30 characters: letters, numbers, `.` `_` `-` |
 | Email | 254 characters |
 | Brand, vendor, storage location, country, name of a tag's standard | 80 characters |
@@ -100,6 +100,14 @@ A `401`, `403` or `429` is the exception: API Gateway sends those itself, as `{ 
 | Part cooling fan | 0 to 100% |
 | Price | 0 to 10,000,000 cents, whole |
 | Currency | a code that exists, such as `USD` |
+| Files in a project | 50 |
+| Name of a print file | 200 characters |
+| Filaments in a print file | 32, each with up to 20 parts |
+| Sliced files of one file | 16 |
+| Copies of a file | 1 to 99 |
+| Picture of a file | 24,000 characters, as a data URL |
+| Spools for one filament of a project | 10 |
+| Model stored for the 3D view | 200 MB (209,715,200 bytes) each, and 5 GB for a workspace |
 | Dates and times | ISO 8601 with a time zone, from 2000 to a year from now |
 
 They are in one place in the code, [`limits.ts`](../layers/common/src/shared/input-validation/limits.ts), and the website's forms have the same.
@@ -125,6 +133,8 @@ A member has one of three roles. `owner` and `admin` may do everything with fila
 | `POST .../prints` | owner, admin, filament `update`, or a connection |
 | `PUT .../prints/{printId}/slots/{slot}/spool` | owner, admin, or filament `update` |
 | `POST .../printers`, `PATCH`, `DELETE .../printers/{printerId}` | owner, admin |
+| `GET .../projects`, `GET .../projects/{projectId}`, `GET .../files/{fileId}/model` | owner, admin, or filament `read` |
+| Every other route under `.../projects` | owner, admin, or filament `update` |
 | `GET`, `POST .../connections`, `PATCH`, `DELETE .../connections/{connectionId}` | owner, admin |
 | `PUT .../connections/{connectionId}/printers` | that connection only |
 | `GET .../members` | any member |
@@ -521,6 +531,147 @@ Without `fromSpoolId` it's for a slot that needs a spool. With it, the filament 
 - **404** → no such print, slot in it, or spool
 - **409** `PRINT_CHANGED` → someone else chose or moved it first
 
+### `GET /workspaces/{workspaceId}/projects`
+
+List the workspace's projects, changed last first, each with its files. The files come without their pictures, to keep the answer small.
+
+- **200** → `{ "projects": [...] }`
+- **403** → see [Authorization model](#authorization-model)
+
+### `POST /workspaces/{workspaceId}/projects`
+
+Add a project. The body is `{ "name": "Desk lamp" }`.
+
+- **201** → `{ "project": {...} }`
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+
+### `GET /workspaces/{workspaceId}/projects/{projectId}`
+
+One project, with its files in the order they were added.
+
+- **200** → `{ "project": {...} }`:
+
+```json
+{
+  "id": "3d0f...", "workspaceId": "5b7e...", "name": "Desk lamp", "picture": "data:image/webp;base64,...",
+  "choices": [{ "colorHex": "#26272f", "materialType": "PLA", "spoolIds": ["c41a..."] }],
+  "files": [{
+    "id": "91be...", "projectId": "3d0f...", "name": "lamp.3mf", "kind": "model", "bedCount": 2,
+    "filaments": [
+      { "index": 1, "colorHex": "#26272f", "materialType": "PLA", "parts": ["Base", "Arm"] },
+      { "index": 2, "colorHex": "#e8621d", "materialType": "PETG", "parts": ["Shade"] }
+    ],
+    "beds": [{ "name": "lamp-bed1.bgcode", "grams": [{ "index": 1, "grams": 130.4 }], "printed": 1 }],
+    "copies": 2, "printed": 0, "picture": "data:image/webp;base64,...", "addedAt": "...", "addedBy": "..."
+  }],
+  "createdAt": "...", "createdBy": "...", "updatedAt": "..."
+}
+```
+
+- `filaments` is what the file needs. `index` is the filament's place in the slicer. `colorHex` and `materialType` are left out when the file doesn't say. `isStarterColor` is `true` for a color the slicer filled in, as long as nobody has said it's the one they want.
+- `beds` are the sliced files that belong to it. They say how many grams one print uses, so a file without them has no grams. `bedCount` is how many beds there are, sliced or not.
+- `copies` is how often the file is printed. Each bed has its own `printed`; the file's `printed` is for the beds that aren't in `beds`, so for all of a file that isn't sliced.
+- `modelBytes` is how large the stored model is. It's left out when there is none, and then there is nothing to show in 3D.
+- `choices` are the spools chosen for each filament. A filament is its color and material: files that need the same one share its spools. One with `isStarterColor` is kept apart from the same color chosen by a person. A spool that was deleted is left out.
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no project with this ID in this workspace
+
+### `PATCH /workspaces/{workspaceId}/projects/{projectId}`
+
+Rename a project. The body is `{ "name": "Desk lamp" }`.
+
+- **204** → renamed, no body
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no project with this ID in this workspace
+- **409** `PROJECT_CHANGED` → others kept changing the project at the same moment; try again. Every change to a project can answer this
+
+### `DELETE /workspaces/{workspaceId}/projects/{projectId}`
+
+Delete a project and its files. Immediate and permanent. Its spools stay as they are.
+
+- **204** → deleted, no body
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no project with this ID in this workspace
+
+### `POST /workspaces/{workspaceId}/projects/{projectId}/files`
+
+Add what was read from a print file. The browser reads it, and the file itself never goes through the API. A 3MF can be [stored for the 3D view](#post-workspacesworkspaceidprojectsprojectidfilesfileidmodel) afterwards.
+
+`name`, `kind` (`model`, or `sliced` for a file that was added sliced), `bedCount`, `filaments` and `beds` are required, as shown above; `beds` can be empty. `picture` is a small WebP, JPEG or PNG as a data URL. `copies` is 1 and `printed` 0 when left out. `replaces` lists the IDs of files this one takes the place of, in the same step: the version from before, or sliced files that turn out to belong to it.
+
+- **201** → `{ "file": {...} }`
+- **400** → `error.fields` lists every wrong field, such as a bed with grams for an `index` that isn't in `filaments`
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no project with this ID in this workspace
+- **409** `PROJECT_FULL` → the project has 50 files
+
+### `PATCH /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}`
+
+Change `copies`, `printed` or `beds`. Partial: send only the fields you want to change. `beds` is the whole list. More printed than there are copies counts as all of them.
+
+- **200** → `{ "file": {...} }`
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such project, or it doesn't have this file
+
+### `DELETE /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}`
+
+Remove a file from a project. Spools chosen for a filament that no other file needs go with it.
+
+- **204** → removed, no body
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such project, or it doesn't have this file
+
+### `POST /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model`
+
+Ask to store the 3MF of a file, so it can be shown in 3D. The body is `{ "bytes": 57983110 }`, exactly how large it is.
+
+- **200** → `{ "upload": { "url": "https://...", "fields": { "key": "...", "Policy": "...", ... } } }`. Send a form (`multipart/form-data`) to `url` with all the `fields` and then the file, as `file`, within 15 minutes. S3 refuses one of another size. Then say it's done with the `PUT` below: until then nothing is stored, and after a day the upload is gone
+- **400** → `error.fields` lists every wrong field, such as a file that is too large
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such project, or it doesn't have this file
+- **409** `STORAGE_FULL` → the workspace has no room for it
+- **409** `MODEL_STORED` → its model is stored already
+
+### `PUT /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model`
+
+Say that the upload is done. No body. Safe to send again.
+
+- **200** → `{ "file": {...} }`, with its `modelBytes`
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such project, or it doesn't have this file
+- **409** `MODEL_NOT_UPLOADED` → there is no finished upload
+- **409** `STORAGE_FULL` → others filled the workspace meanwhile. The upload is deleted
+
+### `GET /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model`
+
+A link to download the stored 3MF.
+
+- **200** → `{ "url": "https://..." }`. It works for 5 minutes, without a sign-in: don't keep or share it
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such file, or its model isn't stored
+
+A stored model is deleted with its file, its project or its workspace.
+
+### `PUT /workspaces/{workspaceId}/projects/{projectId}/filament`
+
+Choose the spools for one of the project's filaments, or correct it. `colorHex` and `materialType` say which one, as it is in the project now; `null` is for what the file doesn't say. Add `"isStarterColor": true` when the filament has it. Send one of:
+
+```json
+{ "colorHex": "#26272f", "materialType": "PLA", "spoolIds": ["c41a...", "77d0..."] }
+{ "colorHex": "#26272f", "materialType": "PLA", "correction": { "colorHex": "#1b1b1b", "materialType": "PETG" } }
+```
+
+`spoolIds` is the whole list; empty takes them all off. Nothing changes on the spools themselves. A `correction` changes the filament in every file, and it keeps its spools. It also ends `isStarterColor`, so send the same color to say that it's right. If the project has the corrected filament already, the two become one with the spools of both, up to 10.
+
+- **204** → changed, no body
+- **400** → `error.fields` lists every wrong field
+- **403** → see [Authorization model](#authorization-model)
+- **404** → no such project, or no spool with one of the `spoolIds`
+- **409** `FILAMENT_CHANGED` → no file in the project has this filament any more: it was corrected or removed at the same moment
+
 ### `GET /workspaces/{workspaceId}/connections`
 
 List the workspace's connections, oldest first. Never their keys.
@@ -678,4 +829,4 @@ The answer is always a `200` with one JSON object per line (`application/x-ndjso
 
 This document and `openapi.yaml` are hand-written against the actual handler code, not generated from it, so if they ever drift, the code wins. `handlers/__tests__/api-docs.test.ts` fails when a route, an error code or a spool field is missing from either.
 
-The code is in `handlers/health/`, `handlers/identity/`, `handlers/workspace/` and `handlers/chat/`. Each response shape is defined by the service that owns the data, in `layers/common/src/domain/`, and mirrored (hand-matched, not shared, since these are two independent TypeScript projects) in `website/src/api/types/`.
+The code is in `handlers/health/`, `handlers/identity/`, `handlers/workspace/`, `handlers/projects/` and `handlers/chat/`. Each response shape is defined by the service that owns the data, in `layers/common/src/domain/`, and mirrored (hand-matched, not shared, since these are two independent TypeScript projects) in `website/src/api/types/`.

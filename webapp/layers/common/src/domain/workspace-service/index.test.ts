@@ -1,6 +1,5 @@
 import { mockClient } from 'aws-sdk-client-mock';
 import { DynamoDBDocumentClient, GetCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { config } from 'env-config';
 import { parseInput } from 'input-validation';
 import { WorkspaceService, workspaceSettingsSchema } from './index.js';
 
@@ -37,7 +36,7 @@ test('getWorkspace strips internal keys and returns the workspace', async () => 
     createdAt: '2026-01-01T00:00:00.000Z',
   });
   expect(ddbMock.commandCalls(GetCommand)[0].args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     Key: { PK: 'WORKSPACE#ws-1', SK: 'METADATA' },
   });
 });
@@ -86,7 +85,7 @@ test('updateWorkspace applies a partial update and returns the merged result', a
   expect(result?.lowStockThresholdG).toBe(100);
   const call = ddbMock.commandCalls(UpdateCommand)[0];
   expect(call.args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     Key: { PK: 'WORKSPACE#ws-1', SK: 'METADATA' },
     ConditionExpression: 'attribute_exists(PK)',
     ReturnValues: 'ALL_NEW',

@@ -6,6 +6,6 @@
  */
 export * as z from './schema.js';
 export { invalidInput, parseInput, type FieldError } from './check.js';
-export { amount, currency, identifier, isDistinct, isIdentifier, materialType, moment, positiveAmount, temperature, text } from './fields.js';
+export { amount, color, currency, identifier, isDistinct, isIdentifier, materialType, moment, positiveAmount, temperature, text } from './fields.js';
 export { LIMITS } from './limits.js';
 export { inputReader, type RouteInput } from './request.js';

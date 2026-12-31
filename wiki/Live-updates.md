@@ -20,13 +20,14 @@ sequenceDiagram
     A-->>C: Galaxy Black, 400 g
 ```
 
-## The four messages
+## The five messages
 
 | Message | Sent when | Goes to |
 |---|---|---|
 | `spool.changed` | A spool is added, edited or deleted | Everyone in the workspace |
 | `printer.changed` | A printer is added, edited or removed. A spool is loaded, moved or unloaded, or deleted while loaded | Everyone in the workspace |
 | `print.changed` | A print is recorded, gets its spool or is moved to another one. A plugin's printer is left out | Everyone in the workspace |
+| `project.changed` | A [project](Projects.md) is added, renamed or deleted, or its files or spools change | Everyone in the workspace |
 | `notification.changed` | You get a [notification](Notifications.md), or one is dealt with | Only the people it's for |
 
 A message has IDs in it, never names or weights:
@@ -53,7 +54,10 @@ A page only fetches what it shows. Anything else is marked as out of date, and f
 | **That spool's page** | The spool and its history | The spool and where it's loaded | The spool and its history |
 | **Another spool's page** | Nothing | Printers | Nothing |
 | **Printers** | Spools | Printers, and spools if one moved | Spools, and "needs a spool" if it changed |
+| **Projects** | Spools | Nothing | Spools |
 | **Account settings** | Nothing | Printers, on the Connections tab only | Nothing |
+
+`project.changed` is only for the Projects pages: the list, and that project's page.
 
 ## How it stays quiet
 
@@ -75,13 +79,13 @@ Members and their permissions, workspace settings, adding or removing a connecti
 
 ## Who can listen
 
-Each person has one private channel, `/users/{their ID}`. AppSync refuses anyone else who tries to listen to it. Browsers can only listen: just the `workspace` function is allowed to send.
+Each person has one private channel, `/users/{their ID}`. AppSync refuses anyone else who tries to listen to it. Browsers can only listen: just the `workspace` and `projects` functions are allowed to send.
 
 It looks up the workspace's members for every message, so someone who was removed hears nothing more.
 
 ## Where in the code
 
-- The messages: [`live-update-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/live-update-service/index.ts), sent by [`announce.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/workspace/util/announce.ts)
+- The messages: [`live-update-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/live-update-service/index.ts), sent by `announce.ts` in [`workspace`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/workspace/util/announce.ts) and [`projects`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/projects/util/announce.ts)
 - The WebSocket service: [`live-updates.yaml`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/infrastructure/live-updates.yaml)
 - The browser's connection: [`liveChannel.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/website/src/lib/liveChannel.ts)
 - What each message refreshes: [`useLiveUpdates.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/website/src/hooks/useLiveUpdates.ts)

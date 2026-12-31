@@ -1,0 +1,77 @@
+.file {
+  padding: 12px 14px;
+  list-style: none;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+}
+
+/* Wide enough to read beside the picture, or the buttons go below. */
+.text {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.actions,
+.printed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.actions {
+  margin-left: auto;
+}
+
+.units {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--color-border);
+  list-style: none;
+}
+
+.unit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 32px;
+}
+
+.unitName {
+  flex: 1 1 160px;
+  min-width: 0;
+  font: 500 var(--text-md) / 1.4 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.unit .printed {
+  margin-left: auto;
+}
+
+/* The picture, the name and the menu in one line, the buttons under them. */
+@media (max-width: 640px) {
+  .head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .actions {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .actions:empty {
+    display: none;
+  }
+}

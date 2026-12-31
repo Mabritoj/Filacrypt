@@ -104,12 +104,35 @@ describe('live updates', () => {
   it('lets only the backend send', () => {
     const publishers = [...stack.matchAll(/PublishAuthModes:\n\s+- AuthType: (\w+)\n(\s+- AuthType)?/g)].map(([, mode, another]) => [mode, another]);
     expect(publishers).toEqual([['AWS_IAM', undefined], ['AWS_IAM', undefined]]);
-    expect(template.match(/Action: appsync:EventPublish/g)).toHaveLength(1);
+    // Only these two: `projects` says a project changed, `workspace` everything else.
+    expect(template.match(/Action: appsync:EventPublish/g)).toHaveLength(2);
     expect(read(PIPELINE, 'iam', 'webapp-boundary-policy.json')).toContain('"appsync:EventPublish"');
   });
 
   it('lets the website read which request a response belongs to', () => {
     expect(template).toMatch(/ExposeHeaders:\n\s+- X-Correlation-Id/);
+  });
+});
+
+describe('stored models', () => {
+  const stack = read(WEBAPP, 'infrastructure', 'models.yaml');
+  const bucket = /BucketName: !Sub '(.+)'/.exec(stack)![1].replace('${AWS::AccountId}', '<YOUR_ACCOUNT_ID>');
+
+  // Both are allowed by name.
+  it.each(['webapp-boundary-policy.json', 'webapp-backend-policy.json'])('%s names the bucket', (file) => {
+    expect(read(PIPELINE, 'iam', file)).toContain(`"arn:aws:s3:::${bucket}"`);
+  });
+
+  it('are private, and what is never finished goes by itself', () => {
+    expect(stack.match(/(BlockPublicAcls|BlockPublicPolicy|IgnorePublicAcls|RestrictPublicBuckets): true/g)).toHaveLength(4);
+    expect(stack).toMatch(/Prefix: pending\/\n\s+ExpirationInDays: 1/);
+  });
+
+  it('can be listed by the cleanup function only', () => {
+    expect(template.match(/s3:ListBucket/g)).toHaveLength(1);
+    expect(functions.filter(({ env }) => env.includes('MODELS_BUCKET')).map(({ handler }) => handler).sort()).toEqual(['model-cleanup', 'projects']);
+    const [, name] = /FunctionName: (filacrypt-model-cleanup)/.exec(template)!;
+    expect(read(PIPELINE, 'iam', 'webapp-boundary-policy.json')).toContain(`:function:${name}"`);
   });
 });
 

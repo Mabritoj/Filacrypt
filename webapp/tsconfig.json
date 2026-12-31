@@ -13,11 +13,14 @@
     "paths": {
       // data tier: layers/common/src/data/
       "assistant-model": ["layers/common/src/data/assistant-model/index.ts"],
+      "background-work": ["layers/common/src/data/background-work/index.ts"],
       "data-layer": ["layers/common/src/data/data-layer/index.ts"],
+      "model-store": ["layers/common/src/data/model-store/index.ts"],
       "user-directory": ["layers/common/src/data/user-directory/index.ts"],
       // domain tier: layers/common/src/domain/
       "account-service": ["layers/common/src/domain/account-service/index.ts"],
       "assistant-service": ["layers/common/src/domain/assistant-service/index.ts"],
+      "model-service": ["layers/common/src/domain/model-service/index.ts"],
       "member-service": ["layers/common/src/domain/member-service/index.ts"],
       "live-channel": ["layers/common/src/data/live-channel/index.ts"],
       "notification-service": ["layers/common/src/domain/notification-service/index.ts"],
@@ -25,11 +28,13 @@
       "connection-service": ["layers/common/src/domain/connection-service/index.ts"],
       "print-service": ["layers/common/src/domain/print-service/index.ts"],
       "printer-service": ["layers/common/src/domain/printer-service/index.ts"],
+      "project-service": ["layers/common/src/domain/project-service/index.ts"],
       "spool-service": ["layers/common/src/domain/spool-service/index.ts"],
       "usage-service": ["layers/common/src/domain/usage-service/index.ts"],
       "user-service": ["layers/common/src/domain/user-service/index.ts"],
       "workspace-service": ["layers/common/src/domain/workspace-service/index.ts"],
       // shared tier: layers/common/src/shared/
+      "aws-signature": ["layers/common/src/shared/aws-signature/index.ts"],
       "domain-errors": ["layers/common/src/shared/domain-errors/index.ts"],
       "dynamo-utils": ["layers/common/src/shared/dynamo-utils/index.ts"],
       "env-config": ["layers/common/src/shared/env-config/index.ts"],

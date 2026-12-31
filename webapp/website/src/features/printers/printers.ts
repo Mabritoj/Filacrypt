@@ -19,6 +19,9 @@ export function findSpool(printers: Printer[], spoolId: string) {
 const filamentKey = ({ brand, materialName, materialType }: Spool) =>
   JSON.stringify([brand, materialName, materialType].map((part) => part.trim().toLowerCase()));
 
+/** The same brand, name and material: another spool of the same thing. */
+export const sameFilament = (a: Spool, b: Spool) => filamentKey(a) === filamentKey(b);
+
 /** The spools another one could be mistaken for, having the same brand, name and material. */
 export function findLookalikes(spools: Spool[]): Set<string> {
   const seen = new Map<string, number>();

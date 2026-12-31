@@ -12,7 +12,7 @@ import { Text } from '../../components/Text';
 import { formatWeight } from '../../utils/units';
 import { placeLabel } from './printers';
 import { SpoolPicker } from './SpoolPicker';
-import { useSpoolChoices, type SpoolChoice } from './useSpoolChoices';
+import { groupByPlace, useSpoolChoices, type SpoolChoice } from './useSpoolChoices';
 import styles from './LoadPanel.module.css';
 
 export interface LoadPanelProps {
@@ -59,8 +59,10 @@ export function LoadPanel({
   const choices = useSpoolChoices({
     spools,
     printers,
-    firstIds: slotQuery.data?.recentSpoolIds ?? [],
-    firstTitle: `Used in this ${printer.slotWord} before`,
+    group: groupByPlace(
+      `Used in this ${printer.slotWord} before`,
+      slotQuery.data?.recentSpoolIds ?? [],
+    ),
     exceptId: loaded?.spoolId,
   });
 

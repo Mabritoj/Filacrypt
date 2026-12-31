@@ -121,6 +121,7 @@ test('deleting an account: the facade and every service it coordinates log under
   expect(response.headers?.['X-Correlation-Id']).toBe('req-account');
   expect(expectAllTagged('req-account')).toEqual([
     'account-service',
+    'background-work',
     'data-layer',
     'identity-handler',
     'member-service',
