@@ -1,4 +1,5 @@
 import { paintedWith } from './painting';
+import { readTags } from './readTags';
 
 /** What only the model itself says, by the ID of an object in it. */
 export interface ModelScan {
@@ -10,14 +11,10 @@ export interface ModelScan {
   printed: Set<number>;
 }
 
-/** How long to work before the page gets a turn. */
-const TURN_MS = 30;
-const nextTurn = () => new Promise<void>((resolve) => setTimeout(resolve));
-
 const TAGS =
   /<(?:\w+:)?(object|item|basematerials|base|colorgroup|color)\s([^>]*)>|mmu_segmentation="([0-9A-Fa-f]+)"/g;
 
-function attributes(text: string): Record<string, string> {
+export function attributes(text: string): Record<string, string> {
   const unescape = (value: string) =>
     value.replace(
       /&(?:#(\d+)|#x([0-9a-f]+)|(amp|lt|gt|quot|apos));/gi,
@@ -68,21 +65,6 @@ export async function scanModel(stream: ReadableStream<Uint8Array>): Promise<Mod
     }
   }
 
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let text = '';
-  let turnEnds = performance.now() + TURN_MS;
-  for (;;) {
-    const { done, value } = await reader.read();
-    text += done ? decoder.decode() : decoder.decode(value, { stream: true });
-    // Up to the last whole tag. The rest waits for what follows.
-    const whole = done ? text.length : text.lastIndexOf('>') + 1;
-    take(text.slice(0, whole));
-    if (done) return scan;
-    text = text.slice(whole);
-    if (performance.now() > turnEnds) {
-      await nextTurn();
-      turnEnds = performance.now() + TURN_MS;
-    }
-  }
+  await readTags(stream, take);
+  return scan;
 }

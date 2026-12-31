@@ -1,0 +1,35 @@
+.frame {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.canvas {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: min(60vh, 560px);
+  min-height: 240px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  cursor: grab;
+  /* A finger on the model turns it instead of scrolling the page. */
+  touch-action: none;
+}
+
+.canvas:active {
+  cursor: grabbing;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.unable {
+  padding: 40px 0;
+  text-align: center;
+}

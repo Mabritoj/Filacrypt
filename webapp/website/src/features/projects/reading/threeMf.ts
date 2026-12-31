@@ -3,9 +3,9 @@ import { colorOf, describeFilament, Settings } from './settings';
 import { UnreadableFile, type ParsedFilament, type ParsedFile } from './types';
 import { openZip } from './zip';
 
-const MODEL = '3D/3dmodel.model';
-const SETTINGS = 'Metadata/Slic3r_PE.config';
-const OBJECTS = 'Metadata/Slic3r_PE_model.config';
+export const MODEL = '3D/3dmodel.model';
+export const SETTINGS = 'Metadata/Slic3r_PE.config';
+export const OBJECTS = 'Metadata/Slic3r_PE_model.config';
 const HEIGHTS = 'Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml';
 const BEDS = 'Metadata/Prusa_Slicer_wipe_tower_information.xml';
 const PICTURE = 'Metadata/thumbnail.png';
@@ -53,14 +53,14 @@ export async function read3mf(file: File): Promise<ParsedFile> {
   };
 }
 
-function parseXml(text: string): Document {
+export function parseXml(text: string): Document {
   const xml = new DOMParser().parseFromString(text, 'application/xml');
   if (xml.querySelector('parsererror')) throw new UnreadableFile('This file is damaged.');
   return xml;
 }
 
 /** The settings of an object or a piece of it: its own ones only. */
-const ownSettings = (element: Element): Map<string, string> =>
+export const ownSettings = (element: Element): Map<string, string> =>
   new Map(
     [...element.children]
       .filter(({ tagName }) => tagName === 'metadata')
@@ -68,10 +68,14 @@ const ownSettings = (element: Element): Map<string, string> =>
   );
 
 /** Which filament each kind of line uses, once an object or a piece of it has its say. */
-function withOwn(inherited: number[], own: Map<string, string>): number[] {
+export function withOwn(inherited: number[], own: Map<string, string>): number[] {
   const forAll = Number(own.get('extruder')) || 0;
   return PART_KEYS.map((key, i) => Number(own.get(key)) || forAll || inherited[i]);
 }
+
+/** Which filament each kind of line uses, as long as an object doesn't say. */
+export const defaultFilaments = (settings: Settings): number[] =>
+  PART_KEYS.map((key) => settings.number(key) || 1);
 
 function projectFilaments(
   settings: Settings,
@@ -87,7 +91,7 @@ function projectFilaments(
     if (part) parts.add(part.replace(MODEL_ENDING, ''));
     used.set(index, parts);
   };
-  const defaults = PART_KEYS.map((key) => settings.number(key) || 1);
+  const defaults = defaultFilaments(settings);
 
   for (const object of objects.querySelectorAll('config > object')) {
     const id = Number(object.getAttribute('id'));
@@ -150,18 +154,24 @@ function readChanges(text: string | undefined): { index: number; colorHex?: stri
 }
 
 /** A model without slicer settings: one filament per color in it. */
-function plainFilaments({ objects, printed }: ModelScan): ParsedFilament[] {
-  const byColor = new Map<string | undefined, Set<string>>();
-  for (const id of printed) {
-    const { name, colorHex } = objects.get(id) ?? {};
-    const color = colorOf(colorHex);
-    const parts = byColor.get(color) ?? new Set();
-    if (name) parts.add(name);
-    byColor.set(color, parts);
+function plainFilaments(scan: ModelScan): ParsedFilament[] {
+  const filaments: ParsedFilament[] = [];
+  for (const [id, index] of plainIndexes(scan)) {
+    const { name, colorHex } = scan.objects.get(id) ?? {};
+    const filament = (filaments[index - 1] ??= { index, colorHex: colorOf(colorHex), parts: [] });
+    if (name && !filament.parts.includes(name)) filament.parts.push(name);
   }
-  return [...byColor].map(([colorHex, parts], i) => ({
-    index: i + 1,
-    colorHex,
-    parts: [...parts],
-  }));
+  return filaments;
+}
+
+/** The place of each object's color, by the object's ID. */
+export function plainIndexes({ objects, printed }: ModelScan): Map<number, number> {
+  const colors: (string | undefined)[] = [];
+  return new Map(
+    [...printed].map((id) => {
+      const color = colorOf(objects.get(id)?.colorHex);
+      if (!colors.includes(color)) colors.push(color);
+      return [id, colors.indexOf(color) + 1];
+    }),
+  );
 }
