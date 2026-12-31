@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { canBeStored, fetchModel, useModelUploads, useStoreModel } from '../../../api/models';
 import { queryKeys } from '../../../api/queryKeys';
@@ -31,6 +31,7 @@ export interface ModelSectionProps {
 
 /** A project's model in 3D, in the colors of the spools chosen for it. */
 export function ModelSection({ workspaceId, files, needs, className }: ModelSectionProps) {
+  const headingId = useId();
   const uploads = useModelUploads(workspaceId);
   const storeModel = useStoreModel(workspaceId);
   const [chosenId, setChosenId] = useState<string>();
@@ -56,72 +57,78 @@ export function ModelSection({ workspaceId, files, needs, className }: ModelSect
   });
 
   return (
-    <Card as="section" aria-label="3D view" className={cx(styles.section, className)}>
-      {files.length > 1 && (
-        <Field label="Model">
-          <Select value={file.id} onChange={(event) => setChosenId(event.target.value)}>
-            {files.map(({ id, name }) => (
-              <option key={id} value={id}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      )}
+    <section aria-labelledby={headingId} className={cx(styles.section, className)}>
+      <Text variant="h2" id={headingId} className={styles.heading}>
+        3D view
+      </Text>
+      <Card className={styles.card}>
+        {files.length > 1 && (
+          <Field label="Model">
+            <Select value={file.id} onChange={(event) => setChosenId(event.target.value)}>
+              {files.map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
 
-      {shapes.data ? (
-        <>
-          <ModelView
-            shapes={shapes.data}
-            colors={modelColors(file, needs)}
-            label={`${file.name} in 3D`}
-          />
-          <Text variant="meta" as="p">
-            In the colors of the spools you choose. Until then, a part has the color from its file.
-          </Text>
-        </>
-      ) : shapes.isError ? (
-        <>
-          <Alert tone="error">
-            {shapes.error instanceof UnreadableFile
-              ? shapes.error.message
-              : 'The model couldn’t be loaded.'}
-          </Alert>
-          <Button variant="secondary" onClick={() => void shapes.refetch()}>
-            Try again
-          </Button>
-        </>
-      ) : isOpen ? (
-        <div className={styles.waiting}>
-          <LoadingSpool message={upload ? 'Building the 3D view…' : 'Getting the model…'} />
-        </div>
-      ) : (
-        <div className={styles.closed}>
-          <ProjectPicture picture={file.picture} filaments={file.filaments} size="lg" />
-          <div className={styles.open}>
-            <Button onClick={() => setOpenedIds((ids) => [...ids, file.id])}>View in 3D</Button>
-            <Text variant="meta">{formatFileSize(file.modelBytes ?? 0)} to download</Text>
-          </div>
-        </div>
-      )}
-
-      {upload?.status === 'pending' && (
-        <Text variant="meta" as="p" role="status">
-          Storing {file.name}, so you can open it later too. Keep Filacrypt open until it’s done.
-        </Text>
-      )}
-      {upload?.status === 'error' && !file.modelBytes && (
-        <>
-          <Alert tone="warning">
-            {file.name} isn’t stored, so it can’t be opened in 3D later. {upload.error}
-          </Alert>
-          {canBeStored(upload.content) && (
-            <Button variant="secondary" onClick={() => storeModel.mutate(upload)}>
+        {shapes.data ? (
+          <>
+            <ModelView
+              shapes={shapes.data}
+              colors={modelColors(file, needs)}
+              label={`${file.name} in 3D`}
+            />
+            <Text variant="meta" as="p">
+              In the colors of the spools you choose. Until then, a part has the color from its
+              file.
+            </Text>
+          </>
+        ) : shapes.isError ? (
+          <>
+            <Alert tone="error">
+              {shapes.error instanceof UnreadableFile
+                ? shapes.error.message
+                : 'The model couldn’t be loaded.'}
+            </Alert>
+            <Button variant="secondary" onClick={() => void shapes.refetch()}>
               Try again
             </Button>
-          )}
-        </>
-      )}
-    </Card>
+          </>
+        ) : isOpen ? (
+          <div className={styles.waiting}>
+            <LoadingSpool message={upload ? 'Building the 3D view…' : 'Getting the model…'} />
+          </div>
+        ) : (
+          <div className={styles.closed}>
+            <ProjectPicture picture={file.picture} filaments={file.filaments} size="lg" />
+            <div className={styles.open}>
+              <Button onClick={() => setOpenedIds((ids) => [...ids, file.id])}>View in 3D</Button>
+              <Text variant="meta">{formatFileSize(file.modelBytes ?? 0)} to download</Text>
+            </div>
+          </div>
+        )}
+
+        {upload?.status === 'pending' && (
+          <Text variant="meta" as="p" role="status">
+            Storing {file.name}, so you can open it later too. Keep Filacrypt open until it’s done.
+          </Text>
+        )}
+        {upload?.status === 'error' && !file.modelBytes && (
+          <>
+            <Alert tone="warning">
+              {file.name} isn’t stored, so it can’t be opened in 3D later. {upload.error}
+            </Alert>
+            {canBeStored(upload.content) && (
+              <Button variant="secondary" onClick={() => storeModel.mutate(upload)}>
+                Try again
+              </Button>
+            )}
+          </>
+        )}
+      </Card>
+    </section>
   );
 }

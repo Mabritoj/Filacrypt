@@ -249,7 +249,7 @@ describe('filament', () => {
 
   it('corrects a color, and says when that makes two of them one', async () => {
     await openPage();
-    await chooseInMenu('Orange PETG options', 'Correct color or material');
+    click('Change color, Orange PETG');
     fireEvent.change(dialog().getByLabelText('Color hex code'), { target: { value: '#zz' } });
     expect(dialog().getByRole('button', { name: 'Save changes' })).toBeDisabled();
     fireEvent.change(dialog().getByLabelText('Color hex code'), { target: { value: '#000000' } });
@@ -285,29 +285,22 @@ describe('colors the slicer filled in', () => {
 
   it('match no spools until they are set', async () => {
     await openPage();
-    expect(screen.getByText(/2 filaments still have the color/)).toBeInTheDocument();
     // There is a spool in this very color, but nobody asked for it.
     const blacks = need(/Black PLA/);
     expect(blacks.getByText('Starter color')).toBeInTheDocument();
     expect(blacks.getByRole('button', { name: 'Choose a spool' })).toBeEnabled();
     expect(blacks.queryByText(/None of your spools/)).not.toBeInTheDocument();
 
-    click('Set colors');
-    fireEvent.change(dialog().getByLabelText('Orange PLA hex code'), { target: { value: '#2' } });
-    expect(dialog().getByRole('button', { name: 'Save colors' })).toBeDisabled();
-    fireEvent.change(dialog().getByLabelText('Orange PLA hex code'), {
-      target: { value: '#17171A' },
-    });
+    click('Change color, Black PLA');
+    expect(dialog().getByText(/PrusaSlicer filled this in/)).toBeInTheDocument();
+    // It happens to be the right one.
     project = { ...project!, files: [{ ...file, filaments: [filament] }] };
-    click('Save colors', dialog());
+    click('Save changes', dialog());
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-
     const correction = { colorHex: '#17171a', materialType: 'PLA' };
     expect(sent.map(({ body }) => body)).toEqual([
-      { colorHex: '#17171a', materialType: 'PLA', isStarterColor: true, correction },
-      { colorHex: '#ff8000', materialType: 'PLA', isStarterColor: true, correction },
+      { ...correction, isStarterColor: true, correction },
     ]);
-    expect(screen.queryByText(/still ha/)).not.toBeInTheDocument();
     expect(need(/Black PLA/).getByRole('button', { name: /close match/ })).toBeEnabled();
   });
 
@@ -318,7 +311,7 @@ describe('colors the slicer filled in', () => {
     ];
     project = { ...project!, choices };
     await openPage();
-    expect(screen.queryByText(/still ha/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Starter color')).not.toBeInTheDocument();
     click('Don’t use Jet Black', need(/Orange PLA/));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0].body).toEqual({

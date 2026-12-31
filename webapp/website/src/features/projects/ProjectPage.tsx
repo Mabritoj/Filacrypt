@@ -21,7 +21,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { FileButton } from '../../components/FileButton';
 import { IconButton } from '../../components/IconButton';
-import { ChevronLeftIcon, MoreIcon, PlusIcon } from '../../components/icons';
+import { MoreIcon, PlusIcon } from '../../components/icons';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
 import { PageShell } from '../../components/PageShell';
@@ -41,7 +41,6 @@ import { identityOf, type PrintUnit } from './needs';
 import { ProjectNameDialog } from './ProjectNameDialog';
 import { projectSummary, readNeeds } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
-import { SetColorsDialog } from './SetColorsDialog';
 import { SpoolsPanel } from './SpoolsPanel';
 import { suggestSpools } from './suggest';
 import { useAddFiles } from './useAddFiles';
@@ -60,12 +59,17 @@ export function ProjectPage() {
   const { data: spools } = spoolsQuery;
   const { data: printers } = printersQuery;
   const { data: workspace } = workspaceQuery;
+  const header = (name?: string) => (
+    <AppHeader
+      breadcrumb={[{ label: 'Projects', to: '/projects' }, ...(name ? [{ label: name }] : [])]}
+    />
+  );
 
   if (
     [projectQuery, spoolsQuery, printersQuery, workspaceQuery].some((query) => query.isLoadingError)
   ) {
     return (
-      <PageShell centered header={<AppHeader />}>
+      <PageShell centered header={header()}>
         <ErrorMessage message="Something went wrong loading this project." />
         <Button to="/projects" variant="secondary">
           Back to projects
@@ -76,7 +80,7 @@ export function ProjectPage() {
 
   if (project === null) {
     return (
-      <PageShell centered header={<AppHeader />}>
+      <PageShell centered header={header()}>
         <EmptyState
           title="Project not found."
           titleAs="h1"
@@ -94,15 +98,14 @@ export function ProjectPage() {
 
   if (!project || !spools || !printers || !workspace) {
     return (
-      <PageShell centered header={<AppHeader />}>
+      <PageShell centered header={header()}>
         <LoadingSpool message="Loading project…" />
       </PageShell>
     );
   }
 
   return (
-    <PageShell>
-      <AppHeader />
+    <PageShell header={header(project.name)}>
       <ProjectDetails
         key={project.id}
         workspaceId={workspaceId}
@@ -119,7 +122,6 @@ export function ProjectPage() {
 type Open =
   | { kind: 'rename' }
   | { kind: 'delete' }
-  | { kind: 'colors' }
   | { kind: 'spools'; key: string }
   | { kind: 'correct'; key: string }
   | { kind: 'copies'; fileId: string }
@@ -153,8 +155,6 @@ function ProjectDetails({
   const { files } = project;
   const models = useShownModels(workspaceId, files);
   const needs = readNeeds(project, spools);
-  // Choosing a spool for one says what it should look like, too.
-  const unset = needs.filter(({ isStarterColor, status }) => isStarterColor && status === 'open');
   const canChange = canFilament(workspace, 'update');
   const isSaving = changeFiles.isPending || changeFilament.isPending || adding.isSaving;
   const close = () => setOpenState(null);
@@ -196,6 +196,7 @@ function ProjectDetails({
 
   const addButton = canChange && (
     <FileButton
+      variant={files.length === 0 ? 'primary' : 'secondary'}
       icon={<PlusIcon />}
       accept={PRINT_FILES}
       multiple
@@ -208,48 +209,31 @@ function ProjectDetails({
 
   return (
     <>
-      <Button
-        to="/projects"
-        variant="ghost"
-        size="sm"
-        icon={<ChevronLeftIcon size={14} />}
-        className={styles.back}
-      >
-        Projects
-      </Button>
       <div className={styles.titleRow}>
-        <div className={styles.title}>
-          <Text variant="h1">{project.name}</Text>
-          <Text variant="bodySm" tone="muted" className={styles.summary}>
-            {projectSummary(project, needs)}
-          </Text>
-        </div>
+        <Text variant="h1" className={styles.title}>
+          {project.name}
+        </Text>
         {canChange && (
-          <div className={styles.actions}>
-            {files.length > 0 && addButton}
-            <Menu
-              label="Project options"
-              trigger={(triggerProps) => (
-                <IconButton
-                  {...triggerProps}
-                  label="Project options"
-                  variant="outline"
-                  icon={<MoreIcon size={18} />}
-                />
-              )}
-            >
-              <MenuGroup>
-                <MenuItem onClick={() => setOpen({ kind: 'rename' })}>Rename project</MenuItem>
-              </MenuGroup>
-              <MenuGroup>
-                <MenuItem tone="destructive" onClick={() => setOpen({ kind: 'delete' })}>
-                  Delete project
-                </MenuItem>
-              </MenuGroup>
-            </Menu>
-          </div>
+          <Menu
+            label="Project options"
+            trigger={(triggerProps) => (
+              <IconButton {...triggerProps} label="Project options" icon={<MoreIcon size={18} />} />
+            )}
+          >
+            <MenuGroup>
+              <MenuItem onClick={() => setOpen({ kind: 'rename' })}>Rename project</MenuItem>
+            </MenuGroup>
+            <MenuGroup>
+              <MenuItem tone="destructive" onClick={() => setOpen({ kind: 'delete' })}>
+                Delete project
+              </MenuItem>
+            </MenuGroup>
+          </Menu>
         )}
       </div>
+      <Text variant="bodySm" tone="muted" className={styles.summary}>
+        {projectSummary(project, needs)}
+      </Text>
 
       {pageError && (
         <Alert tone="error" className={styles.error}>
@@ -276,18 +260,6 @@ function ProjectDetails({
             <Text variant="h2" className={styles.heading}>
               Filament
             </Text>
-            {canChange && unset.length > 0 && (
-              <div className={styles.unset}>
-                <Alert tone="warning" className={styles.unsetText}>
-                  {unset.length === 1
-                    ? '1 filament still has the color PrusaSlicer starts with. Set the color you’ll print to see which spools match.'
-                    : `${unset.length} filaments still have the colors PrusaSlicer starts with. Set the colors you’ll print to see which spools match.`}
-                </Alert>
-                <Button onClick={() => setOpen({ kind: 'colors' })} disabled={isSaving}>
-                  Set {unset.length === 1 ? 'color' : 'colors'}
-                </Button>
-              </div>
-            )}
             <div className={styles.rows}>
               {needs.map((need) => (
                 <NeedRow
@@ -306,9 +278,10 @@ function ProjectDetails({
               ))}
             </div>
 
-            <Text variant="h2" className={styles.heading}>
-              Files
-            </Text>
+            <div className={styles.filesHeading}>
+              <Text variant="h2">Files</Text>
+              {addButton}
+            </div>
             <ul className={styles.rows}>
               {files.map((file) => (
                 <FileRow
@@ -385,15 +358,6 @@ function ProjectDetails({
           projectId={project.id}
           need={openNeed}
           needs={needs}
-          onClose={close}
-        />
-      )}
-      {open?.kind === 'colors' && unset.length > 0 && (
-        <SetColorsDialog
-          needs={unset}
-          pending={changeFilament.isPending}
-          error={changeFilament.error?.message}
-          onSave={(changes) => changeFilament.mutate(changes, { onSuccess: close })}
           onClose={close}
         />
       )}

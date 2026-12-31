@@ -52,6 +52,15 @@ describe('AppHeader', () => {
     ).toEqual(current ? [current] : []);
   });
 
+  it('shows where a page is when it is below a main one', () => {
+    renderWithProviders(
+      <AppHeader breadcrumb={[{ label: 'Printers', to: '/printers' }, { label: 'CORE One' }]} />,
+    );
+    const trail = within(screen.getByRole('navigation', { name: 'Breadcrumb' }));
+    expect(trail.getByRole('link', { name: 'Printers' })).toHaveAttribute('href', '/printers');
+    expect(trail.getByText('CORE One')).toBeInTheDocument();
+  });
+
   it("renders the page's own controls", () => {
     renderWithProviders(<AppHeader actions={<button>Reorder</button>} />);
     expect(screen.getByRole('button', { name: 'Reorder' })).toBeInTheDocument();

@@ -12,6 +12,40 @@
   border-radius: var(--radius-md);
 }
 
+.round {
+  border-radius: 50%;
+}
+
+.edit {
+  position: relative;
+  cursor: pointer;
+}
+
+.edit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* On a ground of its own, so it shows on any filament color. Always there: touch has no hover. */
+.pencil {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.edit:hover:not(:disabled) .pencil {
+  background: var(--color-chip);
+}
+
 .toggle {
   width: 22px;
   height: 22px;

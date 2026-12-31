@@ -6,8 +6,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ColorSwatch } from '../../components/ColorSwatch';
 import { IconButton } from '../../components/IconButton';
-import { CloseIcon, MoreIcon, PlusIcon } from '../../components/icons';
-import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
+import { CloseIcon, PlusIcon } from '../../components/icons';
 import { SpoolGraphic } from '../../components/SpoolGraphic';
 import { Text } from '../../components/Text';
 import { LIMITS } from '../../utils/limits';
@@ -28,6 +27,7 @@ export interface NeedRowProps {
   /** Leave all out for someone who may only look. */
   onChoose?: () => void;
   onRemoveSpool?: (spoolId: string) => void;
+  /** Opens what changes its color or material. */
   onCorrect?: () => void;
   /** A change to its spools is being saved. */
   isSaving?: boolean;
@@ -87,14 +87,25 @@ export function NeedRow({
   const headingId = useId();
   const name = filamentName(need);
   const { tone, text } = badge(need, weightUnit);
-  const { status, uses, missingG } = need;
-  const canAdd =
-    onChoose && (status === 'open' || status === 'short') && uses.length < LIMITS.filamentSpools;
+  const { status, uses, missingG, uncounted } = need;
+  const canAdd = onChoose && uses.length < LIMITS.filamentSpools;
+  // Without all the grams nobody can tell whether the chosen ones are enough.
+  const mayNeedMore = status === 'chosen' || (status === 'ready' && uncounted.length > 0);
+  const color = need.colorHex ?? 'var(--color-chip)';
 
   return (
     <Card as="section" padding="none" aria-labelledby={headingId} className={styles.need}>
       <div className={styles.head}>
-        <ColorSwatch color={need.colorHex ?? 'var(--color-chip)'} className={styles.color} />
+        {onCorrect ? (
+          <ColorSwatch
+            color={color}
+            aria-label={`Change color, ${name}`}
+            onClick={onCorrect}
+            disabled={isSaving}
+          />
+        ) : (
+          <ColorSwatch color={color} round />
+        )}
         <div className={styles.what}>
           <Text variant="title" as="h3" id={headingId}>
             {name}
@@ -107,25 +118,6 @@ export function NeedRow({
             {text}
           </Badge>
         </div>
-        {onCorrect && (
-          <Menu
-            label={`${name} options`}
-            trigger={(triggerProps) => (
-              <IconButton
-                {...triggerProps}
-                label={`${name} options`}
-                icon={<MoreIcon size={18} />}
-              />
-            )}
-          >
-            <MenuGroup>
-              {onChoose && status !== 'printed' && !canAdd && (
-                <MenuItem onClick={onChoose}>Add another spool</MenuItem>
-              )}
-              <MenuItem onClick={onCorrect}>Correct color or material</MenuItem>
-            </MenuGroup>
-          </Menu>
-        )}
       </div>
 
       <div className={styles.spools}>
@@ -147,7 +139,7 @@ export function NeedRow({
             ))}
           </ul>
         )}
-        {canAdd && (
+        {canAdd && (status === 'open' || status === 'short') && (
           <Button
             variant="dashed"
             icon={<PlusIcon size={12} />}
@@ -160,6 +152,18 @@ export function NeedRow({
               : closeCount > 0
                 ? `Choose a spool, ${countOf(closeCount, 'close match', 'close matches')}`
                 : 'Choose a spool'}
+          </Button>
+        )}
+        {canAdd && mayNeedMore && (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<PlusIcon size={12} />}
+            onClick={onChoose}
+            disabled={isSaving}
+            className={styles.another}
+          >
+            Add another spool
           </Button>
         )}
         {status !== 'printed' &&

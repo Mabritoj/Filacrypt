@@ -14,11 +14,6 @@
   min-width: 0;
 }
 
-/* Scoped to outrank the swatch's own shape. */
-.head .color {
-  border-radius: 50%;
-}
-
 .what {
   flex: 1;
   min-width: 0;
@@ -55,6 +50,10 @@
 
 .add {
   width: 100%;
+}
+
+.another {
+  align-self: flex-start;
 }
 
 .note {

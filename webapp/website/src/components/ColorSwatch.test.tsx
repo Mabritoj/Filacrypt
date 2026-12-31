@@ -15,3 +15,12 @@ it('is a labelled toggle when given a pressed state', () => {
   fireEvent.click(swatch);
   expect(onClick).toHaveBeenCalledOnce();
 });
+
+it('is a labelled button for changing the color when given only a click', () => {
+  const onClick = vi.fn();
+  render(<ColorSwatch color="#cf9161" aria-label="Change color" onClick={onClick} />);
+  const swatch = screen.getByRole('button', { name: 'Change color' });
+  expect(swatch).not.toHaveAttribute('aria-pressed');
+  fireEvent.click(swatch);
+  expect(onClick).toHaveBeenCalledOnce();
+});
