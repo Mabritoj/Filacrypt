@@ -26,6 +26,9 @@ export const LIMITS = {
   beds: 16,
   copies: 99,
   filamentSpools: 10,
+  /** Stored for the 3D view: 200 MB for one model, and 5 GB for all of a workspace. */
+  modelBytes: 200 * 1024 ** 2,
+  workspaceModelBytes: 5 * 1024 ** 3,
   // How much.
   weightG: 25_000,
   emptySpoolG: 5_000,

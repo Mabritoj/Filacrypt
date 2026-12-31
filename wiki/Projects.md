@@ -19,7 +19,7 @@ flowchart LR
 
 A 3MF has no grams, because nothing is sliced yet. Without grams, a project only matches colors. Add the sliced files of the same project, and it also tells you if a spool is enough.
 
-The file stays on your device. Only what was read from it is saved, with a small picture.
+Your browser reads the file. What was read is saved, with a small picture. A 3MF is stored too, so you can [look at it in 3D](#the-3d-view) later and on another device. Sliced files are never uploaded.
 
 This works with files from PrusaSlicer.
 
@@ -48,6 +48,26 @@ When a file still has those colors, the project says so and asks which ones you 
 
 If the spool you choose isn't enough, the next one is suggested, until it adds up. A spool that you chose for two filaments is only counted once.
 
+## The 3D view
+
+A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the color of the spool you chose for it. Before you choose one, it has the color from the file.
+
+```mermaid
+sequenceDiagram
+    participant B as Your browser
+    participant P as projects
+    participant S as Model storage (S3)
+    B->>P: May I store lamp.3mf, 58 MB?
+    P->>B: Yes, with this form
+    B->>S: The file
+    B->>P: Done
+    P->>S: Move it to its place
+```
+
+- **Only people in your workspace can open it.** The storage is private. Your browser gets a link that works for one file, for a few minutes.
+- **There is a limit:** 200 MB for one file and 5 GB for a workspace. A file over it is still added, but without the 3D view.
+- **Removing a file, a project or a workspace** deletes its models too.
+
 ## Example
 
 A lamp needs 260 g of black PLA: 130 g for each of its two beds. You choose a black spool with 180 g left.
@@ -67,4 +87,5 @@ A lamp needs 260 g of black PLA: 130 g for each of its two beds. You choose a bl
 
 - Reading files: [`features/projects/reading/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects/reading), with the starter colors in `starterColors.ts`
 - The page: [`features/projects/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects)
+- The 3D view: [`features/projects/model/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects/model), and the storage in [`model-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/model-service/index.ts) and [`models.yaml`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/infrastructure/models.yaml)
 - The API: [`handlers/projects/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/handlers/projects), and the rules in [`project-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/project-service/index.ts)

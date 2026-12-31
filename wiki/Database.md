@@ -1,6 +1,6 @@
 # Database
 
-Everything is in one DynamoDB table, `filacrypt`. Each row has a `type` that says what it is, and a two-part key that decides where it is stored and how it can be found.
+Everything except [3D models](Projects.md#the-3d-view) is in one DynamoDB table, `filacrypt`. Each row has a `type` that says what it is, and a two-part key that decides where it is stored and how it can be found.
 
 ```mermaid
 flowchart TD
@@ -45,6 +45,7 @@ PK = WORKSPACE#b1c2...   and   SK starts with SPOOL#
 | `CONNECTION` | `CONNECTION#{connectionId}` | A plugin that may report prints. Its key is stored as a hash only |
 | `PROJECT` | `PROJECT#{projectId}` | A [project](Projects.md): its name, and the spools chosen for each filament |
 | `PROJECTFILE` | `PROJECTFILE#{projectId}#{fileId}` | What one print file needs: filaments, parts, grams, copies, and a small picture |
+| `MODELSTORAGE` | `MODELSTORAGE` | How much space the workspace's stored 3D models take |
 
 ### In a spool's folder: `PK = SPOOL#{spoolId}`
 

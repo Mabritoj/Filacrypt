@@ -16,7 +16,7 @@ import {
   type TransactWriteCommandInput,
   type UpdateCommandInput,
 } from '@aws-sdk/lib-dynamodb';
-import { config } from 'env-config';
+import { requireEnv } from 'env-config';
 import { createLogger, traceAsync } from 'logger';
 
 const logger = createLogger('data-layer');
@@ -230,7 +230,7 @@ let mainTable: Table | undefined;
 
 /** The app's single DynamoDB table (`TABLE_NAME`). */
 export function getMainTable(): Table {
-  mainTable ??= traceTable(createTable(config.tableName));
+  mainTable ??= traceTable(createTable(requireEnv('TABLE_NAME')));
   return mainTable;
 }
 

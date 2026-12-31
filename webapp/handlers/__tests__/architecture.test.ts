@@ -34,11 +34,11 @@ const domainSources = inTier('domain').flatMap(({ sources }) => sources);
 
 it('finds the handlers, orchestrators and packages it checks', () => {
   expect(handlers.map(({ name }) => name)).toEqual([
-    'chat', 'cognito-triggers', 'health', 'identity', 'permission-authorizer', 'projects', 'workspace',
+    'chat', 'cognito-triggers', 'health', 'identity', 'model-cleanup', 'permission-authorizer', 'projects', 'workspace',
   ]);
   expect(handlers.filter((handler) => handler.orchestrators.length === 0)).toEqual([]);
   expect(packages.filter(({ sources }) => sources.length === 0)).toEqual([]);
-  expect(SERVICES).toHaveLength(13);
+  expect(SERVICES).toHaveLength(14);
 });
 
 describe('web layer', () => {
@@ -160,11 +160,11 @@ describe('domain services', () => {
 });
 
 describe('tracing', () => {
-  /** Cognito trigger events carry no request ID, so that handler generates its own. */
-  const generatesItsOwn = 'cognito-triggers';
+  /** Not API calls, so they carry no request ID and get one of their own. */
+  const generateTheirOwn = ['cognito-triggers', 'model-cleanup'];
 
   it.each(handlers)("$name tags every log line of a request with the backend's own ID", ({ name, index }) => {
-    expect(index.text).toMatch(name === generatesItsOwn ? /const correlationId = randomUUID\(\);/ : /const correlationId = correlationIdFor\(\w+\);/);
+    expect(index.text).toMatch(generateTheirOwn.includes(name) ? /const correlationId = randomUUID\(\);/ : /const correlationId = correlationIdFor\(\w+\);/);
     expect(index.text).toMatch(/\brunWithCorrelationId\(correlationId,/);
     expect(index.text).toMatch(/\btraceRequest\(logger,/);
     // Request headers arrive lowercased; the response header X-Correlation-Id is expected.

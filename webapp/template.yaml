@@ -80,6 +80,13 @@ Resources:
         UserPoolId: !GetAtt CognitoStack.Outputs.UserPoolId
         UserPoolClientId: !GetAtt CognitoStack.Outputs.UserPoolClientId
 
+  ModelsStack:
+    Type: AWS::CloudFormation::Stack
+    Properties:
+      TemplateURL: infrastructure/models.yaml
+      Parameters:
+        DomainName: !Ref DomainName
+
   # One JSON line per API call, including calls no Lambda ever saw (a 401 from
   # the JWT authorizer, a 403 from PermissionAuthorizer, throttling).
   # `correlationId` is API Gateway's request ID: the same value the Lambdas log
@@ -225,6 +232,7 @@ Resources:
         Variables:
           TABLE_NAME: !GetAtt DynamoDbStack.Outputs.TableName
           USER_POOL_ID: !GetAtt CognitoStack.Outputs.UserPoolId
+          MODEL_CLEANUP_FUNCTION: !Ref ModelCleanupFunction
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !GetAtt DynamoDbStack.Outputs.TableName
@@ -232,6 +240,9 @@ Resources:
             - Effect: Allow
               Action: cognito-idp:AdminDeleteUser
               Resource: !GetAtt CognitoStack.Outputs.UserPoolArn
+            - Effect: Allow
+              Action: lambda:InvokeFunction
+              Resource: !GetAtt ModelCleanupFunction.Arn
       Events:
         Me:
           Type: HttpApi
@@ -610,6 +621,7 @@ Resources:
         Variables:
           TABLE_NAME: !GetAtt DynamoDbStack.Outputs.TableName
           EVENTS_URL: !GetAtt LiveUpdatesStack.Outputs.EventsUrl
+          MODELS_BUCKET: !GetAtt ModelsStack.Outputs.BucketName
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !GetAtt DynamoDbStack.Outputs.TableName
@@ -617,6 +629,13 @@ Resources:
             - Effect: Allow
               Action: appsync:EventPublish
               Resource: !GetAtt LiveUpdatesStack.Outputs.UsersNamespaceArn
+            # The links it hands out can do no more than this, either.
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+                - s3:DeleteObject
+              Resource: !Sub '${ModelsStack.Outputs.BucketArn}/*'
       Events:
         ProjectsGet:
           Type: HttpApi
@@ -682,6 +701,30 @@ Resources:
             Method: delete
             Auth:
               Authorizer: PermissionAuthorizer
+        ProjectFileModelGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model
+            Method: get
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectFileModelPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model
+            Method: post
+            Auth:
+              Authorizer: PermissionAuthorizer
+        ProjectFileModelPut:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FilacryptHttpApi
+            Path: /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model
+            Method: put
+            Auth:
+              Authorizer: PermissionAuthorizer
         ProjectFilamentPut:
           Type: HttpApi
           Properties:
@@ -710,8 +753,48 @@ Resources:
           - live-update-service
           - logger
           - member-service
+          - model-service
           - project-service
           - spool-service
+
+  # Clears up the models of a deleted workspace. The identity function starts it,
+  # and has no access to the bucket itself. It can list and delete, nothing else.
+  ModelCleanupFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: filacrypt-model-cleanup
+      CodeUri: handlers/model-cleanup/
+      Handler: index.handler
+      MemorySize: 128
+      # Longer than Globals: nobody waits for it, and a workspace can hold many models.
+      Timeout: 300
+      Layers:
+        - !Ref CommonLayer
+      Environment:
+        Variables:
+          MODELS_BUCKET: !GetAtt ModelsStack.Outputs.BucketName
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt ModelsStack.Outputs.BucketArn
+            - Effect: Allow
+              Action: s3:DeleteObject
+              Resource: !Sub '${ModelsStack.Outputs.BucketArn}/*'
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: esm
+        # See HealthFunction/IdentityFunction for why both of these are required --
+        # esbuild's ESM output crashes at Lambda cold start / invoke time without them.
+        OutExtension:
+          - '.js=.mjs'
+        Banner:
+          - 'js=import { createRequire } from "module"; import { fileURLToPath } from "url"; import { dirname } from "path"; const require = createRequire(import.meta.url); const __filename = fileURLToPath(import.meta.url); const __dirname = dirname(__filename);'
+        External:
+          - input-validation
+          - logger
+          - model-service
 
   PermissionAuthorizerFunction:
     Type: AWS::Serverless::Function

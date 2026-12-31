@@ -1,4 +1,4 @@
-import { requireEnv, config } from './index.js';
+import { requireEnv } from './index.js';
 
 test('requireEnv returns the value when the env var is set', () => {
   process.env.TEST_VAR = 'hello';
@@ -11,8 +11,4 @@ test('requireEnv throws a descriptive error when the env var is missing', () => 
   expect(() => requireEnv('MISSING_VAR')).toThrow(
     'Missing required environment variable: MISSING_VAR'
   );
-});
-
-test('config.tableName reads from the TABLE_NAME env var', () => {
-  expect(config.tableName).toBe('test-table');
 });

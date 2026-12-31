@@ -109,6 +109,8 @@ export interface ProjectFile {
   /** How many copies are printed of what isn't in `beds`. Each bed has its own. */
   printed: number;
   picture?: string;
+  /** How large its model is, once that is stored for the 3D view. */
+  modelBytes?: number;
   addedAt: string;
   addedBy: string;
 }
@@ -148,6 +150,12 @@ const projectKey = (workspaceId: string, projectId: string) => ({ PK: partition(
 const filePrefix = (projectId = '') => `PROJECTFILE#${projectId}${projectId && '#'}`;
 const fileKey = (workspaceId: string, { projectId, id }: ProjectFile) => ({ PK: partition(workspaceId), SK: filePrefix(projectId) + id });
 
+/** How much the models of a workspace take together. */
+const storageKey = (workspaceId: string) => ({ PK: partition(workspaceId), SK: 'MODELSTORAGE' });
+const bytesOf = (files: ProjectFile[]) => files.reduce((sum, { modelBytes = 0 }) => sum + modelBytes, 0);
+
+const storageFull = () => httpError(409, 'STORAGE_FULL', 'There is no room for this model. Remove files you no longer need and try again.');
+const fileNotFound = () => httpError(404, 'NOT_FOUND', 'File not found');
 const projectNotFound = () => httpError(404, 'NOT_FOUND', 'Project not found');
 
 interface Filament {
@@ -222,43 +230,67 @@ export class ProjectService {
   }
 
   async renameProject(workspaceId: string, projectId: string, { name }: ProjectInput): Promise<Project> {
-    const { files: _files, ...project } = await this.change(workspaceId, projectId, (current) => ({ ...current, name }));
+    const { files: _files, removed: _removed, ...project } = await this.change(workspaceId, projectId, (current) => ({ ...current, name }));
     return project;
   }
 
-  /** Deletes a project and its files. The spools chosen for it stay as they are. */
-  async deleteProject(workspaceId: string, projectId: string): Promise<void> {
-    await this.change(workspaceId, projectId, () => null);
+  /** Deletes a project and its files, which it returns. The spools chosen for it stay as they are. */
+  async deleteProject(workspaceId: string, projectId: string): Promise<ProjectFile[]> {
+    const { removed } = await this.change(workspaceId, projectId, () => null);
     logger.info('Project deleted', { workspaceId, projectId });
+    return removed;
   }
 
-  /** Adds what was read from a file, in the place of the ones it `replaces`. */
-  async addFile(workspaceId: string, projectId: string, { replaces, ...input }: NewFile, addedBy: string): Promise<ProjectFile> {
+  async getFile(workspaceId: string, projectId: string, fileId: string): Promise<ProjectFile> {
+    const file = (await this.read(workspaceId, projectId))?.files.find(({ id }) => id === fileId);
+    if (!file) throw fileNotFound();
+    return file;
+  }
+
+  /** How many bytes the models of the workspace take together. */
+  async getModelStorage(workspaceId: string): Promise<number> {
+    const item = await this.table.get({ Key: storageKey(workspaceId), ConsistentRead: true });
+    return (item?.bytes as number | undefined) ?? 0;
+  }
+
+  /** Saves that the model of a file is stored. Refused when the workspace has no room for it. */
+  async setModel(workspaceId: string, projectId: string, fileId: string, modelBytes: number): Promise<ProjectFile> {
+    return this.changeOne(workspaceId, projectId, fileId, (file) => ({ ...file, modelBytes }));
+  }
+
+  /** Adds what was read from a file, in the place of the ones it `replaces`. Those are returned too. */
+  async addFile(workspaceId: string, projectId: string, { replaces, ...input }: NewFile, addedBy: string): Promise<{ file: ProjectFile; replaced: ProjectFile[] }> {
     const file = checkedFile({ ...input, id: randomUUID(), projectId, addedAt: new Date().toISOString(), addedBy });
-    await this.change(workspaceId, projectId, (current) => {
+    const { removed } = await this.change(workspaceId, projectId, (current) => {
       const files = [...current.files.filter(({ id }) => !replaces.includes(id)), file];
       if (files.length > LIMITS.projectFiles) throw httpError(409, 'PROJECT_FULL', `A project can have at most ${LIMITS.projectFiles} files.`);
       return { ...current, files };
     });
-    return file;
+    return { file, replaced: removed };
   }
 
   /** Changes how often a file is printed, how much of it is done, or its sliced files. */
   async updateFile(workspaceId: string, projectId: string, fileId: string, updates: FileChange): Promise<ProjectFile> {
     const changes = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
+    return this.changeOne(workspaceId, projectId, fileId, (file) => checkedFile({ ...file, ...changes }));
+  }
+
+  private async changeOne(workspaceId: string, projectId: string, fileId: string, edit: (file: ProjectFile) => ProjectFile): Promise<ProjectFile> {
     const { files } = await this.change(workspaceId, projectId, (current) => {
-      if (!current.files.some(({ id }) => id === fileId)) throw httpError(404, 'NOT_FOUND', 'File not found');
-      return { ...current, files: current.files.map((file) => (file.id === fileId ? checkedFile({ ...file, ...changes }) : file)) };
+      if (!current.files.some(({ id }) => id === fileId)) throw fileNotFound();
+      return { ...current, files: current.files.map((file) => (file.id === fileId ? edit(file) : file)) };
     });
     return files.find(({ id }) => id === fileId)!;
   }
 
-  async deleteFile(workspaceId: string, projectId: string, fileId: string): Promise<void> {
-    await this.change(workspaceId, projectId, (current) => {
+  /** Removes a file from its project, and returns it. */
+  async deleteFile(workspaceId: string, projectId: string, fileId: string): Promise<ProjectFile> {
+    const { removed } = await this.change(workspaceId, projectId, (current) => {
       const files = current.files.filter(({ id }) => id !== fileId);
-      if (files.length === current.files.length) throw httpError(404, 'NOT_FOUND', 'File not found');
+      if (files.length === current.files.length) throw fileNotFound();
       return { ...current, files };
     });
+    return removed[0];
   }
 
   /**
@@ -298,6 +330,24 @@ export class ProjectService {
     });
   }
 
+  /** Keeps the total of what is stored right, in the same transaction as what changes it. */
+  private async storageChange(workspaceId: string, bytes: number): Promise<TransactOperation[]> {
+    if (bytes === 0) return [];
+    const room = LIMITS.workspaceModelBytes - bytes;
+    if (bytes > 0 && (await this.getModelStorage(workspaceId)) > room) throw storageFull();
+    return [
+      {
+        Update: {
+          Key: storageKey(workspaceId),
+          UpdateExpression: 'ADD #bytes :bytes SET #type = :type',
+          ConditionExpression: 'attribute_not_exists(#bytes) OR #bytes <= :room',
+          ExpressionAttributeNames: { '#bytes': 'bytes', '#type': 'type' },
+          ExpressionAttributeValues: { ':bytes': bytes, ':room': room, ':type': 'MODELSTORAGE' },
+        },
+      },
+    ];
+  }
+
   private query(workspaceId: string, skPrefix: string) {
     return this.table.query({
       KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
@@ -319,18 +369,19 @@ export class ProjectService {
    * Saves what `edit` makes of the project as it is now, or deletes it for
    * `null`. Started over when someone else saved first, so `edit` must only
    * depend on what it gets. Files it returns untouched aren't written again.
+   * `removed` has the files that are no longer there.
    */
   private async change(
     workspaceId: string,
     projectId: string,
     edit: (current: ProjectWithFiles) => ProjectWithFiles | null,
-  ): Promise<ProjectWithFiles> {
+  ): Promise<ProjectWithFiles & { removed: ProjectFile[] }> {
     for (let attempt = 1; ; attempt++) {
       const before = await this.read(workspaceId, projectId);
       if (!before) throw projectNotFound();
       const current = { ...before.project, files: before.files };
       const edited = edit(current);
-      if (edited === current) return current;
+      if (edited === current) return { ...current, removed: [] };
 
       const { files: nextFiles, ...rest } = edited ?? { ...current, files: [] };
       const project: Project = {
@@ -344,6 +395,7 @@ export class ProjectService {
       };
       if (!project.picture) delete project.picture;
 
+      const removed = before.files.filter(({ id }) => !nextFiles.some((file) => file.id === id));
       const ifUnchanged = { ConditionExpression: '#version = :version', ExpressionAttributeNames: { '#version': 'version' }, ExpressionAttributeValues: { ':version': before.version } };
       const key = projectKey(workspaceId, projectId);
       const operations: TransactOperation[] = [
@@ -353,13 +405,12 @@ export class ProjectService {
         ...nextFiles
           .filter((file) => !before.files.includes(file))
           .map((file) => ({ Put: { Item: { ...file, ...fileKey(workspaceId, file), type: 'PROJECTFILE' } } })),
-        ...before.files
-          .filter(({ id }) => !nextFiles.some((file) => file.id === id))
-          .map((file) => ({ Delete: { Key: fileKey(workspaceId, file) } })),
+        ...removed.map((file) => ({ Delete: { Key: fileKey(workspaceId, file) } })),
+        ...(await this.storageChange(workspaceId, bytesOf(nextFiles) - bytesOf(before.files))),
       ];
       try {
         await this.table.transactWrite(operations);
-        return { ...project, files: nextFiles };
+        return { ...project, files: nextFiles, removed };
       } catch (err) {
         if (!isTransactionOutdated(err)) throw err;
         if (attempt >= MAX_ATTEMPTS) throw httpError(409, 'PROJECT_CHANGED', 'This project was just changed. Check it and try again.');

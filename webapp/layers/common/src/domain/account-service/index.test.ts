@@ -163,6 +163,27 @@ describe('deleteAccountData', () => {
     expect(ddbMock.commandCalls(UpdateCommand)).toHaveLength(0);
   });
 
+  test('has the stored models of a deleted workspace removed, before what says which workspace that was', async () => {
+    const cleanup = jest.fn(async () => {});
+    const withCleanup = new AccountService({ startModelCleanup: cleanup });
+    const prepare = () => {
+      ddbMock.reset();
+      ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
+      ddbMock.on(QueryCommand).resolvesOnce(membership()).resolvesOnce(members(['user-1', 'owner'])).resolvesOnce(partition('METADATA')).resolves({ Items: [] });
+      ddbMock.on(BatchWriteCommand).resolves({});
+    };
+    prepare();
+    await withCleanup.deleteAccountData('user-1');
+    expect(cleanup.mock.calls).toEqual([['ws-1']]);
+
+    // When it can't be started, everything is still there to try again.
+    prepare();
+    cleanup.mockRejectedValueOnce(new Error('Lambda answered 503'));
+    await expect(withCleanup.deleteAccountData('user-1')).rejects.toThrow('Lambda answered 503');
+    expect(ddbMock.commandCalls(BatchWriteCommand)).toHaveLength(0);
+    expect(deletedKeys()).toEqual([]);
+  });
+
   test('retries a cascade batch delete that comes back with UnprocessedItems until it clears', async () => {
     ddbMock.on(GetCommand).resolves({ Item: USER_ITEM });
     ddbMock

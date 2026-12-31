@@ -24,7 +24,7 @@ const input = (more: object = {}): NewFile =>
     beds: [],
     ...more,
   });
-const add = (more?: object) => service.addFile('ws-1', id, input(more), 'user-1');
+const add = async (more?: object) => (await service.addFile('ws-1', id, input(more), 'user-1')).file;
 const read = async () => (await service.getProject('ws-1', id))!;
 const choose = (filament: object, ...spoolIds: string[]) =>
   service.changeFilament('ws-1', id, parseInput(filamentChangeSchema, { ...filament, spoolIds }));
@@ -250,5 +250,45 @@ describe('input', () => {
   it('a change to a file takes only what it says', () => {
     expect(parseInput(fileChangeSchema, { copies: 2 })).toEqual({ copies: 2 });
     expect(problem(fileChangeSchema, { copies: 0 })).toBe('copies must be at least 1');
+  });
+});
+
+describe('stored models', () => {
+  const MB = 1024 ** 2;
+  const store = (fileId: string, bytes: number) => service.setModel('ws-1', id, fileId, bytes);
+  const used = () => service.getModelStorage('ws-1');
+
+  it('count towards what the workspace has, until their file is gone', async () => {
+    expect(await used()).toBe(0);
+    const [base, shade] = [await add({ name: 'base.3mf' }), await add({ name: 'shade.3mf' })];
+    expect(await store(base.id, 58 * MB)).toEqual({ ...base, modelBytes: 58 * MB });
+    await store(shade.id, 10 * MB);
+    expect(await used()).toBe(68 * MB);
+    // Saying it twice doesn't count it twice.
+    await store(shade.id, 10 * MB);
+    expect(await used()).toBe(68 * MB);
+
+    expect(await service.deleteFile('ws-1', id, shade.id)).toMatchObject({ id: shade.id, modelBytes: 10 * MB });
+    expect(await used()).toBe(58 * MB);
+    const { replaced } = await service.addFile('ws-1', id, input({ replaces: [base.id] }), 'user-1');
+    expect(replaced).toMatchObject([{ id: base.id, modelBytes: 58 * MB }]);
+    expect(await used()).toBe(0);
+  });
+
+  it('go with their project', async () => {
+    const file = await add();
+    await store(file.id, 5 * MB);
+    expect(await service.deleteProject('ws-1', id)).toMatchObject([{ id: file.id, modelBytes: 5 * MB }]);
+    expect(await used()).toBe(0);
+  });
+
+  it('are refused once the workspace is full, also when another one gets in first', async () => {
+    const [one, two] = [await add({ name: 'one.3mf' }), await add({ name: 'two.3mf' })];
+    await store(one.id, 5 * 1024 * MB - 10);
+    await expect(store(two.id, 11)).rejects.toMatchObject({ code: 'STORAGE_FULL' });
+    await store(one.id, 5 * 1024 * MB - 20);
+    table.beforeNextTransaction(() => void table.seed({ ...table.item(WS, 'MODELSTORAGE'), bytes: 5 * 1024 * MB }));
+    await expect(store(two.id, 11)).rejects.toMatchObject({ code: 'STORAGE_FULL' });
+    expect((await read()).files[1]).not.toHaveProperty('modelBytes');
   });
 });

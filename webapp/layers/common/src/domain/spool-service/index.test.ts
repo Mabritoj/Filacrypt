@@ -7,7 +7,6 @@ import {
   QueryCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { config } from 'env-config';
 import { parseInput } from 'input-validation';
 import { createFakeTable, type FakeTable } from '../../../test/fakeTable.js';
 import { SpoolService, newSpoolSchema, spoolChangeSchema, type SpoolUpdate } from './index.js';
@@ -35,7 +34,7 @@ test('listSpools queries by workspace PK and SPOOL# prefix, strips internal keys
   expect(result[0].id).toBe('spool-1');
   const call = ddbMock.commandCalls(QueryCommand)[0];
   expect(call.args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
     ExpressionAttributeValues: { ':pk': 'WORKSPACE#ws-1', ':skPrefix': 'SPOOL#' },
   });
@@ -65,7 +64,7 @@ test('getSpool returns the spool, scoped to the given workspace', async () => {
   expect(result?.id).toBe('spool-1');
   const call = ddbMock.commandCalls(GetCommand)[0];
   expect(call.args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     Key: { PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' },
   });
 });
@@ -87,7 +86,7 @@ test('createSpool writes a new item and returns it with server-derived id/worksp
 
   const call = ddbMock.commandCalls(PutCommand)[0];
   expect(call.args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     ConditionExpression: 'attribute_not_exists(PK)',
   });
   expect(call.args[0].input.Item).toMatchObject({
@@ -121,7 +120,7 @@ test('updateSpool applies a partial update and returns the spool before and afte
   expect(result?.spool).not.toHaveProperty('PK');
   const call = ddbMock.commandCalls(UpdateCommand)[0];
   expect(call.args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     Key: { PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' },
     ConditionExpression: 'attribute_exists(PK)',
     ReturnValues: 'ALL_OLD',
@@ -196,7 +195,7 @@ test('deleteSpool deletes the item, if it is not in a printer', async () => {
   expect(result).toBe('deleted');
   const call = ddbMock.commandCalls(DeleteCommand)[0];
   expect(call.args[0].input).toMatchObject({
-    TableName: config.tableName,
+    TableName: 'test-table',
     Key: { PK: 'WORKSPACE#ws-1', SK: 'SPOOL#spool-1' },
     ConditionExpression: 'attribute_exists(PK) AND attribute_not_exists(loadedInPrinterId)',
   });
