@@ -47,7 +47,7 @@ Other backend commands (run from `webapp/`):
 
 | Command                     | Description                                   |
 | ---------------------------- | ---------------------------------------------- |
-| `npm run typecheck`          | Type-check `handlers/` and `layers/common/`   |
+| `npm run typecheck`          | Type-check `handlers/`, `layers/common/` and `agents/` |
 | `npm test`                   | Run all Jest tests                            |
 | `sam deploy --config-env prd`| Deploy to production                          |
 
@@ -101,7 +101,8 @@ webapp/website/src/
 webapp/
   handlers/          # One Lambda per service: health, identity, workspace, chat, cognito-triggers, permission-authorizer
   layers/common/     # Shared Lambda layer (logger, env-config, workspace-auth, dynamo-utils)
-  infrastructure/    # CloudFormation nested stacks (DynamoDB, Cognito, CloudFront, API custom domain, SES)
+  agents/            # Print agents: two AI agents that talk over A2A (optional, off by default)
+  infrastructure/    # CloudFormation nested stacks (DynamoDB, Cognito, CloudFront, API custom domain, SES, agents)
   template.yaml      # AWS SAM root stack
 codepipeline/        # CodePipeline stack: verify + deploy backend and website
 ```

@@ -16,5 +16,8 @@ globalThis.awslambda = {
   HttpResponseStream: { from: (stream) => stream },
 };
 process.env.EVENTS_URL = 'https://events.test/event';
-// No test reaches the network: a live update that is sent just succeeds.
-globalThis.fetch = async () => new Response('{"successful":[{"index":0}],"failed":[]}');
+// No test reaches the network: a live update that is sent just succeeds. The one
+// exception is a server a test started itself, which is how the agents are tested.
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, init) =>
+  new URL(url).hostname === '127.0.0.1' ? realFetch(url, init) : new Response('{"successful":[{"index":0}],"failed":[]}');

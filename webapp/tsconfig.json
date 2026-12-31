@@ -40,5 +40,5 @@
       "workspace-auth": ["layers/common/src/shared/workspace-auth/index.ts"]
     }
   },
-  "include": ["handlers/**/*.ts", "layers/common/src/**/*.ts"]
+  "include": ["agents/**/*.ts", "handlers/**/*.ts", "layers/common/src/**/*.ts"]
 }

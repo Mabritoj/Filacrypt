@@ -1,0 +1,9 @@
+# Only what the agents are built from.
+*
+!tsconfig.json
+!layers/common/src
+!agents
+**/node_modules
+**/dist
+**/__tests__
+**/*.test.ts

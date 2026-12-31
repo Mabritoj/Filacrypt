@@ -16,6 +16,7 @@ This wiki explains how it works today. Each page answers one question and takes 
 |---|---|
 | [Live updates](Live-updates.md) | How does an open page change by itself? |
 | [Notifications](Notifications.md) | What does the bell tell me about, and when? |
+| [Print agents](Print-agents.md) | How do two AI agents work out whether I can print something? |
 
 ## Under the hood
 

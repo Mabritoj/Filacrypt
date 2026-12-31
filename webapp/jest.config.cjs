@@ -25,7 +25,10 @@ module.exports = {
   silent: true,
   transform: {
     '^.+\\.tsx?$': 'babel-jest',
+    // The A2A SDK's one dependency that only comes as ES modules.
+    '/node_modules/jose/.+\\.js$': 'babel-jest',
   },
+  transformIgnorePatterns: ['/node_modules/(?!jose/)'],
   testMatch: ['**/*.test.ts'],
   testPathIgnorePatterns: ['/node_modules/', '/website/', '/.aws-sam/'],
   moduleNameMapper: {
