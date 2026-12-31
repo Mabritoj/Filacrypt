@@ -249,6 +249,62 @@ describe('filament', () => {
   });
 });
 
+describe('colors the slicer filled in', () => {
+  const filament = { index: 1, colorHex: '#17171a', materialType: 'PLA' as const, parts: ['1'] };
+  const other = { ...filament, index: 2, colorHex: '#ff8000', parts: ['2'] };
+  const file = { ...mockModel, beds: [], bedCount: 1 };
+  beforeEach(() => {
+    const filaments = [filament, other].map((one) => ({ ...one, isStarterColor: true }));
+    project = { ...mockProject, files: [{ ...file, filaments }] };
+  });
+
+  it('match no spools until they are set', async () => {
+    await openPage();
+    expect(screen.getByText(/2 filaments still have the color/)).toBeInTheDocument();
+    // There is a spool in this very color, but nobody asked for it.
+    const blacks = need(/Black PLA/);
+    expect(blacks.getByText('Starter color')).toBeInTheDocument();
+    expect(blacks.getByRole('button', { name: 'Choose a spool' })).toBeEnabled();
+    expect(blacks.queryByText(/None of your spools/)).not.toBeInTheDocument();
+
+    click('Set colors');
+    fireEvent.change(dialog().getByLabelText('Orange PLA hex code'), { target: { value: '#2' } });
+    expect(dialog().getByRole('button', { name: 'Save colors' })).toBeDisabled();
+    fireEvent.change(dialog().getByLabelText('Orange PLA hex code'), {
+      target: { value: '#17171A' },
+    });
+    project = { ...project!, files: [{ ...file, filaments: [filament] }] };
+    click('Save colors', dialog());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    const correction = { colorHex: '#17171a', materialType: 'PLA' };
+    expect(sent.map(({ body }) => body)).toEqual([
+      { colorHex: '#17171a', materialType: 'PLA', isStarterColor: true, correction },
+      { colorHex: '#ff8000', materialType: 'PLA', isStarterColor: true, correction },
+    ]);
+    expect(screen.queryByText(/still ha/)).not.toBeInTheDocument();
+    expect(need(/Black PLA/).getByRole('button', { name: /close match/ })).toBeEnabled();
+  });
+
+  it('are settled by choosing a spool', async () => {
+    const choices = [
+      { ...filament, isStarterColor: true, spoolIds: ['spool-jet-black'] },
+      { ...other, isStarterColor: true, spoolIds: ['spool-jet-black'] },
+    ];
+    project = { ...project!, choices };
+    await openPage();
+    expect(screen.queryByText(/still ha/)).not.toBeInTheDocument();
+    click('Don’t use Jet Black', need(/Orange PLA/));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0].body).toEqual({
+      colorHex: '#ff8000',
+      materialType: 'PLA',
+      isStarterColor: true,
+      spoolIds: [],
+    });
+  });
+});
+
 describe('files', () => {
   const add = (...files: File[]) =>
     chooseFiles(screen.getByRole('button', { name: 'Add files' }), ...files);

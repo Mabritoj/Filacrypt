@@ -8,7 +8,8 @@ import { Field } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { Select } from '../../components/Select';
 import { Text } from '../../components/Text';
-import { filamentKey, filamentName, type FilamentNeed } from './needs';
+import { filamentKey, filamentName, identityOf, type FilamentNeed } from './needs';
+import { isColor } from './projectText';
 import styles from './dialogs.module.css';
 
 export interface CorrectFilamentDialogProps {
@@ -33,22 +34,17 @@ export function CorrectFilamentDialog({
   const [material, setMaterial] = useState<MaterialType | ''>(need.materialType ?? '');
 
   const colorHex = color.trim().toLowerCase() || undefined;
-  const isColor = !colorHex || /^#[0-9a-f]{6}$/.test(colorHex);
+  const isValid = !colorHex || isColor(colorHex);
   const corrected = { colorHex, materialType: material || undefined };
   const same = needs.find(({ key }) => key !== need.key && key === filamentKey(corrected));
   const { isPending } = changeFilament;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!isColor) return;
-    changeFilament.mutate(
-      {
-        colorHex: need.colorHex ?? null,
-        materialType: need.materialType ?? null,
-        correction: { colorHex: colorHex ?? null, materialType: material || null },
-      },
-      { onSuccess: onClose },
-    );
+    if (!isValid) return;
+    changeFilament.mutate([{ ...identityOf(need), correction: identityOf(corrected) }], {
+      onSuccess: onClose,
+    });
   }
 
   return (
@@ -62,7 +58,7 @@ export function CorrectFilamentDialog({
           <Button variant="secondary" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} loading={isPending} disabled={!isColor}>
+          <Button type="submit" form={formId} loading={isPending} disabled={!isValid}>
             {isPending ? 'Saving…' : 'Save changes'}
           </Button>
         </>
@@ -72,7 +68,7 @@ export function CorrectFilamentDialog({
         <Field
           label="Color"
           hint="Changes it in every file of this project."
-          error={isColor ? undefined : 'Use a color such as #cf9161.'}
+          error={isValid ? undefined : 'Use a color such as #cf9161.'}
         >
           <ColorInput value={color} onChange={setColor} />
         </Field>
@@ -87,7 +83,7 @@ export function CorrectFilamentDialog({
             ))}
           </Select>
         </Field>
-        {same && isColor && (
+        {same && isValid && (
           <Text variant="meta" as="p" role="status">
             This project has {filamentName(same)} in this color already. They become one, with the
             spools of both.

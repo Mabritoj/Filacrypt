@@ -1,4 +1,5 @@
 import { MATERIAL_TYPES, type MaterialType } from '../../../api/types';
+import { areStarterTools, isStarterFilament } from './starterColors';
 
 /** The slicer settings a file carries, as `key = value` lines, with or without a `;` in front. */
 export class Settings {
@@ -40,10 +41,13 @@ export const colorOf = (value: string | undefined): string | undefined =>
 
 /** What the settings say about the filament at `index`. A color set for a tool is the one the slicer shows. */
 export function describeFilament(settings: Settings, index: number) {
+  const toolColors = settings.list('extruder_colour').map(colorOf);
+  const toolColor = toolColors[index - 1];
+  const colorHex = toolColor ?? colorOf(settings.list('filament_colour')[index - 1]);
+  const isStarterColor = toolColor ? areStarterTools(toolColors) : isStarterFilament(colorHex);
   return {
-    colorHex:
-      colorOf(settings.list('extruder_colour')[index - 1]) ??
-      colorOf(settings.list('filament_colour')[index - 1]),
+    colorHex,
     materialType: materialOf(settings.list('filament_type')[index - 1]),
+    ...(isStarterColor && { isStarterColor }),
   };
 }

@@ -1,3 +1,4 @@
+import type { FilamentIdentity } from '../../api/projects';
 import type { MaterialType, Project, ProjectFile } from '../../api/types';
 import { colorName } from '../../utils/color';
 
@@ -13,6 +14,8 @@ export interface FilamentNeed {
   key: string;
   colorHex?: string;
   materialType?: MaterialType;
+  /** Its color is one the slicer filled in. */
+  isStarterColor?: boolean;
   /** The parts printed with it, or the files when they don't name any. */
   parts: string[];
   /** What is still to print and says how much, one for each copy. */
@@ -47,8 +50,23 @@ export function printUnits(file: ProjectFile): PrintUnit[] {
 }
 
 /** What makes two filaments the same one here: how they look and what they are. */
-export const filamentKey = (filament: { colorHex?: string; materialType?: string }) =>
-  `${filament.colorHex ?? ''} ${filament.materialType ?? ''}`;
+export const filamentKey = (filament: {
+  colorHex?: string;
+  materialType?: string;
+  isStarterColor?: boolean;
+}) =>
+  `${filament.colorHex ?? ''} ${filament.materialType ?? ''}${filament.isStarterColor ? ' starter' : ''}`;
+
+/** Which filament a change is for, as the API takes it. */
+export const identityOf = ({
+  colorHex,
+  materialType,
+  isStarterColor,
+}: Pick<FilamentNeed, 'colorHex' | 'materialType' | 'isStarterColor'>): FilamentIdentity => ({
+  colorHex: colorHex ?? null,
+  materialType: materialType ?? null,
+  ...(isStarterColor && { isStarterColor }),
+});
 
 /** "Black PLA", or what is known of it. */
 export function filamentName({
@@ -65,7 +83,7 @@ export function filamentNeeds({ files, choices }: Project): FilamentNeed[] {
 
   for (const file of files) {
     for (const filament of file.filaments) {
-      const { index, colorHex, materialType, parts } = filament;
+      const { index, colorHex, materialType, isStarterColor, parts } = filament;
       // With a color change partway, the file has the grams of both together.
       const isShared = file.filaments.filter((other) => other.index === index).length > 1;
       const prints: Print[] = [];
@@ -91,6 +109,7 @@ export function filamentNeeds({ files, choices }: Project): FilamentNeed[] {
         key,
         colorHex,
         materialType,
+        ...(isStarterColor && { isStarterColor }),
         parts: [],
         prints: [],
         grams: 0,

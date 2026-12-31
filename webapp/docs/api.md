@@ -568,10 +568,10 @@ One project, with its files in the order they were added.
 }
 ```
 
-- `filaments` is what the file needs. `index` is the filament's place in the slicer. `colorHex` and `materialType` are left out when the file doesn't say.
+- `filaments` is what the file needs. `index` is the filament's place in the slicer. `colorHex` and `materialType` are left out when the file doesn't say. `isStarterColor` is `true` for a color the slicer filled in, as long as nobody has said it's the one they want.
 - `beds` are the sliced files that belong to it. They say how many grams one print uses, so a file without them has no grams. `bedCount` is how many beds there are, sliced or not.
 - `copies` is how often the file is printed. Each bed has its own `printed`; the file's `printed` is for the beds that aren't in `beds`, so for all of a file that isn't sliced.
-- `choices` are the spools chosen for each filament. A filament is its color and material: files that need the same one share its spools. A spool that was deleted is left out.
+- `choices` are the spools chosen for each filament. A filament is its color and material: files that need the same one share its spools. One with `isStarterColor` is kept apart from the same color chosen by a person. A spool that was deleted is left out.
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no project with this ID in this workspace
 
@@ -624,14 +624,14 @@ Remove a file from a project. Spools chosen for a filament that no other file ne
 
 ### `PUT /workspaces/{workspaceId}/projects/{projectId}/filament`
 
-Choose the spools for one of the project's filaments, or correct it. `colorHex` and `materialType` say which one, as it is in the project now; `null` is for what the file doesn't say. Send one of:
+Choose the spools for one of the project's filaments, or correct it. `colorHex` and `materialType` say which one, as it is in the project now; `null` is for what the file doesn't say. Add `"isStarterColor": true` when the filament has it. Send one of:
 
 ```json
 { "colorHex": "#26272f", "materialType": "PLA", "spoolIds": ["c41a...", "77d0..."] }
 { "colorHex": "#26272f", "materialType": "PLA", "correction": { "colorHex": "#1b1b1b", "materialType": "PETG" } }
 ```
 
-`spoolIds` is the whole list; empty takes them all off. Nothing changes on the spools themselves. A `correction` changes the filament in every file, and it keeps its spools. If the project has the corrected filament already, the two become one with the spools of both, up to 10.
+`spoolIds` is the whole list; empty takes them all off. Nothing changes on the spools themselves. A `correction` changes the filament in every file, and it keeps its spools. It also ends `isStarterColor`, so send the same color to say that it's right. If the project has the corrected filament already, the two become one with the spools of both, up to 10.
 
 - **204** → changed, no body
 - **400** → `error.fields` lists every wrong field

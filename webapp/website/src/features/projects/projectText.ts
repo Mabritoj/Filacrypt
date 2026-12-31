@@ -40,3 +40,12 @@ export function countNames(names: string[]): string {
 /** "a", "a and b", "a, b and c" */
 export const listNames = (names: string[]) =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
+export const isColor = (text: string) => /^#[0-9a-f]{6}$/i.test(text);
+
+/** What a filament is for. Models that were split up often have parts with only a number. */
+export function partsText(parts: string[]): string {
+  if (!parts.every((part) => /^\d+$/.test(part))) return parts.join(', ');
+  const numbers = [...parts].sort((a, b) => Number(a) - Number(b));
+  return `${parts.length === 1 ? 'Part' : 'Parts'} ${numbers.join(', ')}`;
+}

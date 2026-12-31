@@ -7,6 +7,8 @@ export interface ParsedFilament {
   /** As `#rrggbb`. */
   colorHex?: string;
   materialType?: MaterialType;
+  /** The color is one the slicer filled in, so it may not be what the person wants. */
+  isStarterColor?: boolean;
   /** Purge included. */
   grams?: number;
   /** The names of the parts printed with it. A sliced file doesn't have them. */

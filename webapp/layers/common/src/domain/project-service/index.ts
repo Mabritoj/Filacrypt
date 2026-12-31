@@ -40,6 +40,7 @@ export const newFileSchema = z.strictObject({
         index: index(),
         colorHex: color().toLowerCase().optional(),
         materialType: materialType().optional(),
+        isStarterColor: z.boolean().optional(),
         parts: z.array(text(LIMITS.name)).max(LIMITS.filamentParts),
       }),
     )
@@ -67,6 +68,7 @@ const filamentSchema = z.strictObject({ colorHex: color().toLowerCase().nullable
 export const filamentChangeSchema = z
   .strictObject({
     ...filamentSchema.shape,
+    isStarterColor: z.boolean().optional(),
     spoolIds: z.array(identifier()).max(LIMITS.filamentSpools).refine(isDistinct, { error: 'has the same spool twice' }).optional(),
     correction: filamentSchema.optional(),
   })
@@ -87,6 +89,8 @@ export interface FileFilament {
   index: number;
   colorHex?: string;
   materialType?: string;
+  /** The slicer filled in its color, and nobody has said yet that it's the one they want. */
+  isStarterColor?: boolean;
   /** The parts printed with it. */
   parts: string[];
 }
@@ -113,6 +117,7 @@ export interface ProjectFile {
 export interface SpoolChoice {
   colorHex?: string;
   materialType?: string;
+  isStarterColor?: boolean;
   spoolIds: string[];
 }
 
@@ -148,9 +153,13 @@ const projectNotFound = () => httpError(404, 'NOT_FOUND', 'Project not found');
 interface Filament {
   colorHex?: string | null;
   materialType?: string | null;
+  isStarterColor?: boolean;
 }
+/** A color the slicer filled in isn't the same as one that was chosen, even when they look alike. */
 const isSame = (a: Filament, b: Filament) =>
-  (a.colorHex ?? null) === (b.colorHex ?? null) && (a.materialType ?? null) === (b.materialType ?? null);
+  (a.colorHex ?? null) === (b.colorHex ?? null) &&
+  (a.materialType ?? null) === (b.materialType ?? null) &&
+  (a.isStarterColor ?? false) === (b.isStarterColor ?? false);
 
 const byAdded = (a: ProjectFile, b: ProjectFile) => a.addedAt.localeCompare(b.addedAt) || a.id.localeCompare(b.id);
 
@@ -254,7 +263,8 @@ export class ProjectService {
 
   /**
    * Sets the spools for one filament, or corrects its color and material in
-   * every file. A corrected filament keeps its spools. When the project had
+   * every file. A corrected filament keeps its spools, and its color counts as
+   * chosen from then on, also when it stays the same. When the project had
    * the corrected one already, the two become one, with the spools of both.
    */
   async changeFilament(workspaceId: string, projectId: string, { spoolIds, correction, ...filament }: FilamentChange): Promise<void> {
@@ -264,9 +274,10 @@ export class ProjectService {
       }
       const chosen = (wanted: Filament) => current.choices.find((choice) => isSame(choice, wanted))?.spoolIds ?? [];
       const others = (...left: Filament[]) => current.choices.filter((choice) => !left.some((one) => isSame(one, choice)));
-      const named = ({ colorHex, materialType: material }: Filament) => ({
+      const named = ({ colorHex, materialType: material, isStarterColor }: Filament) => ({
         ...(colorHex ? { colorHex } : {}),
         ...(material ? { materialType: material } : {}),
+        ...(isStarterColor ? { isStarterColor } : {}),
       });
 
       if (!correction) return { ...current, choices: [...others(filament), { ...named(filament), spoolIds: spoolIds! }] };

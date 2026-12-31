@@ -43,6 +43,13 @@ describe('filamentNeeds', () => {
     expect(needsOf(mockSliced, petg).map(filamentName)).toEqual(['Black PLA', 'Black PETG']);
   });
 
+  it('keeps a color the slicer filled in apart from the same one that was chosen', () => {
+    const [filament] = mockSliced.filaments;
+    const starter = { ...mockSliced, filaments: [{ ...filament, isStarterColor: true }] };
+    const needs = needsOf(mockSliced, starter);
+    expect(needs.map(({ isStarterColor }) => isStarterColor)).toEqual([undefined, true]);
+  });
+
   it('leaves out a filament that no bed uses once all are sliced', () => {
     expect(needsOf({ ...mockModel, bedCount: 1 }).map(filamentName)).toEqual(['Black PLA']);
   });

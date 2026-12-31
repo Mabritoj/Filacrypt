@@ -15,7 +15,8 @@ import { formatWeight, type WeightUnit } from '../../utils/units';
 import { findSpool, placeLabel } from '../printers/printers';
 import type { AllocatedNeed, SpoolUse } from './allocate';
 import { filamentName } from './needs';
-import { countNames, countOf, filamentInText, listNames } from './projectText';
+import { countNames, countOf, filamentInText, listNames, partsText } from './projectText';
+import { wantedColor } from './suggest';
 import styles from './NeedRow.module.css';
 
 export interface NeedRowProps {
@@ -37,7 +38,9 @@ function badge(need: AllocatedNeed, weightUnit: WeightUnit): { tone: BadgeTone; 
     case 'printed':
       return { tone: 'neutral', text: 'Printed' };
     case 'open':
-      return { tone: 'neutral', text: 'Choose a spool' };
+      return need.isStarterColor
+        ? { tone: 'warning', text: 'Starter color' }
+        : { tone: 'neutral', text: 'Choose a spool' };
     case 'short':
       return { tone: 'warning', text: `${formatWeight(need.missingG, weightUnit)} short` };
     case 'chosen':
@@ -50,11 +53,13 @@ function badge(need: AllocatedNeed, weightUnit: WeightUnit): { tone: BadgeTone; 
 /** What to do about it, when there is something: nothing close to add, a change of spool, prints without grams. */
 function notes(need: AllocatedNeed, closeCount: number, weightUnit: WeightUnit): string[] {
   const { status, missingG, splits, uncounted, grams } = need;
+  // Until its color is set there's nothing to be close to.
+  const isUnset = need.isStarterColor && status === 'open';
   const amount = missingG > 0 ? `${formatWeight(missingG, weightUnit)} of ` : '';
   return [
-    ...(closeCount === 0 && (status === 'open' || status === 'short')
+    ...(closeCount === 0 && !isUnset && (status === 'open' || status === 'short')
       ? [
-          `None of your ${status === 'short' ? 'other ' : ''}spools is close. You need ${amount}${filamentInText(need)}.`,
+          `None of your ${status === 'short' ? 'other ' : ''}spools is close. You need ${amount}${filamentInText({ ...need, colorHex: wantedColor(need) })}.`,
         ]
       : []),
     ...splits.map(
@@ -96,7 +101,7 @@ export function NeedRow({
             {need.grams > 0 && `, ${formatWeight(need.grams, weightUnit)}`}
           </Text>
           <Text variant="meta" as="p" className={styles.parts}>
-            {need.parts.join(', ')}
+            {partsText(need.parts)}
           </Text>
           <Badge variant="status" tone={tone} className={styles.badge}>
             {text}
