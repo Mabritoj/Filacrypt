@@ -124,19 +124,21 @@ export function useDeleteFile(workspaceId: string, projectId: string) {
 export interface FilamentIdentity {
   colorHex: string | null;
   materialType: MaterialType | null;
+  /** Only sent when it's so. A correction never has it. */
+  isStarterColor?: true;
 }
 
-/** Sets a filament's spools, or corrects what it is in every file of the project. */
+export type FilamentChange = FilamentIdentity &
+  ({ spoolIds: string[] } | { correction: FilamentIdentity; spoolIds?: never });
+
+/** Sets a filament's spools, or corrects what it is in every file of the project. Several go one after the other. */
 export function useChangeFilament(workspaceId: string, projectId: string) {
-  return useProjectChange(
-    workspaceId,
-    (
-      body: FilamentIdentity &
-        ({ spoolIds: string[] } | { correction: FilamentIdentity; spoolIds?: never }),
-    ) =>
-      apiRequest(`${path(workspaceId, projectId)}/filament`, 'change filament', {
+  return useProjectChange(workspaceId, async (changes: FilamentChange[]) => {
+    for (const body of changes) {
+      await apiRequest(`${path(workspaceId, projectId)}/filament`, 'change filament', {
         method: 'PUT',
         body,
-      }),
-  );
+      });
+    }
+  });
 }

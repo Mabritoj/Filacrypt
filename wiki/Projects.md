@@ -27,7 +27,16 @@ This works with files from PrusaSlicer.
 
 Files that need the same color and material share one row, and their grams are added up. A file you print twice counts twice. What is marked as printed doesn't count any more.
 
-If a color or material is wrong, for example because the slicer had a default color, you can correct it. That changes it in every file of the project. When the corrected one is in the project already, the two rows become one.
+If a color or material is wrong, you can correct it. That changes it in every file of the project. When the corrected one is in the project already, the two rows become one.
+
+## Starter colors
+
+PrusaSlicer fills in a color for every tool and filament. They stay that way until you change them, so a file can say "pink" for something you'll print in black.
+
+When a file still has those colors, the project says so and asks which ones you want. Until you answer, no spool is suggested by color. You can also just choose a spool: that answers it too.
+
+- For a printer with several tools, this is when **all** its tool colors are the ones PrusaSlicer starts with. If you changed one, you've been there, and the others are taken as chosen.
+- This knows the starter colors of Prusa printers and of the common filament profiles.
 
 ## Which spools are suggested
 
@@ -56,6 +65,6 @@ A lamp needs 260 g of black PLA: 130 g for each of its two beds. You choose a bl
 
 ## Where in the code
 
-- Reading files: [`features/projects/reading/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects/reading)
+- Reading files: [`features/projects/reading/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects/reading), with the starter colors in `starterColors.ts`
 - The page: [`features/projects/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects)
 - The API: [`handlers/projects/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/handlers/projects), and the rules in [`project-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/project-service/index.ts)

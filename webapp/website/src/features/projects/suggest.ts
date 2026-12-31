@@ -10,6 +10,14 @@ export interface Suggestions {
   others: Spool[];
 }
 
+/** The color to look for. One the slicer filled in says nothing; the first spool chosen does. */
+export const wantedColor = ({
+  colorHex,
+  isStarterColor,
+  uses,
+}: Pick<AllocatedNeed, 'colorHex' | 'isStarterColor' | 'uses'>): string | undefined =>
+  isStarterColor ? uses[0]?.spool.colorHex : colorHex;
+
 /** How far a spool's color is from what's asked for. Unknown on either side is never close. */
 const distanceTo = (colorHex: string | undefined, spool: Spool) =>
   colorHex && spool.colorHex ? colorDistance(colorHex, spool.colorHex) : Infinity;
@@ -36,6 +44,7 @@ export function suggestSpools(
   const wantedG = need.missingG;
   const chosen = need.uses.map(({ spool }) => spool);
   const last = chosen.at(-1);
+  const wanted = wantedColor(need);
 
   const candidates = spools
     .filter(
@@ -50,8 +59,8 @@ export function suggestSpools(
         isEnough: left >= wantedG,
         isChosenKind: chosen.some((other) => sameFilament(other, spool)),
         isMaterial: !need.materialType || spool.materialType === need.materialType,
-        distance: distanceTo(need.colorHex, spool),
-        distanceToLast: distanceTo(last?.colorHex ?? need.colorHex, spool),
+        distance: distanceTo(wanted, spool),
+        distanceToLast: distanceTo(last?.colorHex ?? wanted, spool),
       };
     })
     .sort(

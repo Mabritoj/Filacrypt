@@ -34,10 +34,11 @@ import { CopiesDialog } from './CopiesDialog';
 import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { NeedRow } from './NeedRow';
-import type { PrintUnit } from './needs';
+import { identityOf, type PrintUnit } from './needs';
 import { ProjectNameDialog } from './ProjectNameDialog';
 import { projectSummary, readNeeds } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
+import { SetColorsDialog } from './SetColorsDialog';
 import { SpoolsPanel } from './SpoolsPanel';
 import { suggestSpools } from './suggest';
 import { useAddFiles } from './useAddFiles';
@@ -115,6 +116,7 @@ export function ProjectPage() {
 type Open =
   | { kind: 'rename' }
   | { kind: 'delete' }
+  | { kind: 'colors' }
   | { kind: 'spools'; key: string }
   | { kind: 'correct'; key: string }
   | { kind: 'copies'; fileId: string }
@@ -147,6 +149,8 @@ function ProjectDetails({
 
   const { files } = project;
   const needs = readNeeds(project, spools);
+  // Choosing a spool for one says what it should look like, too.
+  const unset = needs.filter(({ isStarterColor, status }) => isStarterColor && status === 'open');
   const canChange = canFilament(workspace, 'update');
   const isSaving = changeFiles.isPending || changeFilament.isPending || adding.isSaving;
   const close = () => setOpenState(null);
@@ -181,12 +185,9 @@ function ProjectDetails({
     });
   }
 
-  function removeSpool({ colorHex, materialType, uses }: AllocatedNeed, spoolId: string) {
-    changeFilament.mutate({
-      colorHex: colorHex ?? null,
-      materialType: materialType ?? null,
-      spoolIds: uses.map(({ spool }) => spool.id).filter((id) => id !== spoolId),
-    });
+  function removeSpool(need: AllocatedNeed, spoolId: string) {
+    const spoolIds = need.uses.map(({ spool }) => spool.id).filter((id) => id !== spoolId);
+    changeFilament.mutate([{ ...identityOf(need), spoolIds }]);
   }
 
   const addButton = canChange && (
@@ -262,6 +263,18 @@ function ProjectDetails({
           <Text variant="h2" className={styles.heading}>
             Filament
           </Text>
+          {canChange && unset.length > 0 && (
+            <div className={styles.unset}>
+              <Alert tone="warning" className={styles.unsetText}>
+                {unset.length === 1
+                  ? '1 filament still has the color PrusaSlicer starts with. Set the color you’ll print to see which spools match.'
+                  : `${unset.length} filaments still have the colors PrusaSlicer starts with. Set the colors you’ll print to see which spools match.`}
+              </Alert>
+              <Button onClick={() => setOpen({ kind: 'colors' })} disabled={isSaving}>
+                Set {unset.length === 1 ? 'color' : 'colors'}
+              </Button>
+            </div>
+          )}
           <div className={styles.rows}>
             {needs.map((need) => (
               <NeedRow
@@ -358,6 +371,15 @@ function ProjectDetails({
           projectId={project.id}
           need={openNeed}
           needs={needs}
+          onClose={close}
+        />
+      )}
+      {open?.kind === 'colors' && unset.length > 0 && (
+        <SetColorsDialog
+          needs={unset}
+          pending={changeFilament.isPending}
+          error={changeFilament.error?.message}
+          onSave={(changes) => changeFilament.mutate(changes, { onSuccess: close })}
           onClose={close}
         />
       )}

@@ -1,5 +1,5 @@
 import type { NewProjectFile, ProjectFileChange } from '../../api/projects';
-import type { Bed, ProjectFile } from '../../api/types';
+import type { Bed, FileFilament, ProjectFile } from '../../api/types';
 import { LIMITS } from '../../utils/limits';
 import type { ParsedFile } from './reading/types';
 
@@ -133,10 +133,11 @@ function toNewFile(file: ReadFile): NewProjectFile {
     bedCount: Math.min(file.bedCount, LIMITS.beds),
     filaments: file.filaments
       .slice(0, LIMITS.fileFilaments)
-      .map(({ index, colorHex, materialType, parts }) => ({
+      .map(({ index, colorHex, materialType, isStarterColor, parts }) => ({
         index,
         colorHex,
         materialType,
+        isStarterColor,
         parts: parts
           .map((part) => cut(part, LIMITS.name))
           .filter(Boolean)
@@ -149,6 +150,15 @@ function toNewFile(file: ReadFile): NewProjectFile {
     replaces: [],
   };
 }
+
+/** What was said about the starter colors of a file still holds for its next version. */
+const keepColors = (filaments: FileFilament[], before: FileFilament[]): FileFilament[] =>
+  filaments.map((filament) => {
+    const known = before.filter(({ index }) => index === filament.index);
+    return filament.isStarterColor && known.length === 1 && !known[0].isStarterColor
+      ? { ...filament, colorHex: known[0].colorHex, isStarterColor: undefined }
+      : filament;
+  });
 
 /** Puts a bed in a list, in the place of the one with its name. */
 export const withBed = (beds: Bed[], bed: Bed): Bed[] =>
@@ -186,6 +196,7 @@ export function planChanges(
       const addition = additions[add];
       addition.replaces.push(fileId);
       addition.copies = before.copies;
+      addition.filaments = keepColors(addition.filaments, before.filaments);
       // Another version of a model has to be sliced again. A sliced file is the same print.
       if (addition.kind === 'sliced' && before.beds[0]) {
         addition.beds = [{ ...addition.beds[0], printed: before.beds[0].printed }];

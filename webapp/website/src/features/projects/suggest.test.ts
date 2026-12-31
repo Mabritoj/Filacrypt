@@ -112,3 +112,13 @@ it('takes any material when the file doesn’t name one, and has no close ones w
     others: ['jet'],
   });
 });
+
+it('looks for no color that the slicer filled in, until a spool says which one it is', () => {
+  const spools = [spool('jet', JET), spool('galaxy', GALAXY), spool('white', '#ffffff')];
+  const pink = { colorHex: '#db5182', isStarterColor: true };
+  expect(suggest([black(600, [], { ...pink, colorHex: '#000000' })], spools).close).toEqual([]);
+  expect(suggest([black(600, ['jet'], pink)], spools)).toMatchObject({
+    close: ['galaxy'],
+    sameMaterial: ['white'],
+  });
+});

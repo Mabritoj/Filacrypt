@@ -1461,9 +1461,10 @@ paths:
       summary: Choose the spools for a filament, or correct it
       operationId: changeProjectFilament
       description: >
-        `colorHex` and `materialType` say which filament, as it is in the project now.
+        `colorHex`, `materialType` and `isStarterColor` say which filament, as it is in the project now.
         Send either `spoolIds`, the whole list, or `correction`, what the filament should
-        have been: that changes it in every file, and it keeps its spools. If the project
+        have been: that changes it in every file, and it keeps its spools. Its color counts
+        as chosen from then on, so it's no `isStarterColor` any more. If the project
         has the corrected filament already, the two become one. Nothing changes on the
         spools themselves. Needs filament `update`.
       requestBody:
@@ -2998,6 +2999,8 @@ components:
                 type: string
               materialType:
                 type: string
+              isStarterColor:
+                type: boolean
               spoolIds:
                 type: array
                 description: In the order they were chosen
@@ -3035,6 +3038,9 @@ components:
           type: string
           pattern: '^[A-Z0-9]{1,16}$'
           description: Left out when the file doesn't say
+        isStarterColor:
+          type: boolean
+          description: The slicer filled in the color, and nobody has said yet that it's the one they want
         parts:
           type: array
           maxItems: 20
@@ -3189,6 +3195,9 @@ components:
         - $ref: '#/components/schemas/ProjectFilament'
         - type: object
           properties:
+            isStarterColor:
+              type: boolean
+              description: Send it when the filament has it
             spoolIds:
               type: array
               maxItems: 10

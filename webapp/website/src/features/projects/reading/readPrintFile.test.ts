@@ -43,6 +43,37 @@ describe('a PrusaSlicer project', () => {
     expect(filaments.map(({ colorHex }) => colorHex)).toEqual(['#26272f', '#00ff00']);
   });
 
+  describe('knows a color that PrusaSlicer filled in', () => {
+    const MMU = '#FF8000;#DB5182;#3EC0FF;#FF4F4F;#FBEB7D';
+    it.each([
+      ['on every tool', { extruder_colour: MMU }, [true, true]],
+      ['on a printer with fewer tools', { extruder_colour: '#FF8000;#DB5182' }, [true, true]],
+      ['not once one is changed', { extruder_colour: MMU.replace('#3EC0FF', '#000000') }, []],
+      ['in a filament profile', { filament_colour: '#FF8000;#E8621D' }, [true, undefined]],
+      [
+        'not under the color of a tool',
+        { extruder_colour: '#111111;#222222', filament_colour: '#FF8000;#FF8000' },
+        [],
+      ],
+    ])('%s', async (_where, own, expected) => {
+      const file = await projectFile('lamp.3mf', { settings: { ...TWO_COLORS, ...own } });
+      const { filaments } = await readPrintFile(file);
+      expect(filaments).toHaveLength(2);
+      expect(filaments.map(({ isStarterColor }) => isStarterColor)).toEqual(
+        expected.length > 0 ? expected : [undefined, undefined],
+      );
+    });
+
+    it('but not for a color set at a height', async () => {
+      const heights = '<code print_z="10" type="0" extruder="1" color="#112233" gcode="M600"/>';
+      const settings = { ...TWO_COLORS, extruder_colour: MMU };
+      const { filaments } = await readPrintFile(
+        await projectFile('lamp.3mf', { ...oneObject(), settings, heights }),
+      );
+      expect(filaments.map(({ isStarterColor }) => isStarterColor)).toEqual([true, undefined]);
+    });
+  });
+
   it('knows how many beds it fills', async () => {
     expect((await readPrintFile(await projectFile('lamp.3mf', { beds: 3 }))).bedCount).toBe(3);
   });

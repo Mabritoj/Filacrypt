@@ -150,6 +150,27 @@ describe('correcting a filament', () => {
     expect(choices).toEqual([{ ...BLACK, spoolIds: ['jet', 'galaxy', 'prusa'] }]);
   });
 
+  it('settles a color the slicer filled in, also when it stays the same', async () => {
+    const STARTER = { ...ORANGE, isStarterColor: true };
+    // The same orange in two files: chosen in one, filled in by the slicer in the other.
+    await add({ filaments: [{ index: 1, ...ORANGE, parts: ['Shade'] }] });
+    await add({ filaments: [{ index: 1, ...STARTER, parts: ['Knob'] }] });
+    await choose(STARTER, 'prusa');
+    expect((await read()).choices).toEqual([{ ...STARTER, spoolIds: ['prusa'] }]);
+
+    await correct(STARTER, BLACK);
+    const { files, choices } = await read();
+    expect(files.map(({ filaments }) => filaments)).toEqual([
+      [{ index: 1, ...ORANGE, parts: ['Shade'] }],
+      [{ index: 1, ...BLACK, parts: ['Knob'] }],
+    ]);
+    expect(choices).toEqual([{ ...BLACK, spoolIds: ['prusa'] }]);
+
+    await add({ filaments: [{ index: 1, ...STARTER, parts: ['Clip'] }] });
+    await correct(STARTER, ORANGE);
+    expect((await read()).files[2].filaments).toEqual([{ index: 1, ...ORANGE, parts: ['Clip'] }]);
+  });
+
   it('into what it is already changes nothing', async () => {
     await add();
     const before = table.items();

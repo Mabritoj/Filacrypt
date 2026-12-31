@@ -127,7 +127,10 @@ function projectFilaments(
         changes.flatMap((change) => (change.index === index ? (change.colorHex ?? []) : [])),
       );
       colors.delete(filament.colorHex ?? '');
-      return [filament, ...[...colors].map((colorHex) => ({ ...filament, colorHex }))];
+      return [
+        filament,
+        ...[...colors].map((colorHex) => ({ ...filament, colorHex, isStarterColor: undefined })),
+      ];
     });
 }
 

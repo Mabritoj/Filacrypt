@@ -6,7 +6,7 @@ import { formatWeight, type WeightUnit } from '../../utils/units';
 import { SpoolPicker } from '../printers/SpoolPicker';
 import { pick, useSpoolChoices } from '../printers/useSpoolChoices';
 import { allocate, type AllocatedNeed } from './allocate';
-import { filamentName } from './needs';
+import { filamentName, identityOf } from './needs';
 import { listNames, partsText } from './projectText';
 import { suggestSpools } from './suggest';
 import styles from './SpoolsPanel.module.css';
@@ -60,10 +60,9 @@ export function SpoolsPanel({
       needs.map((other) => (other.key === need.key ? { ...other, spoolIds } : other)),
       spools,
     ).find(({ key }) => key === need.key);
-    changeFilament.mutate(
-      { colorHex: need.colorHex ?? null, materialType: need.materialType ?? null, spoolIds },
-      { onSuccess: () => after?.status !== 'short' && onClose() },
-    );
+    changeFilament.mutate([{ ...identityOf(need), spoolIds }], {
+      onSuccess: () => after?.status !== 'short' && onClose(),
+    });
   }
 
   const chosen = listNames(need.uses.map(({ spool }) => spool.materialName));
@@ -89,7 +88,7 @@ export function SpoolsPanel({
           weightUnit={weightUnit}
           canAddSpool={canAddSpool}
           pendingId={
-            changeFilament.isPending ? changeFilament.variables.spoolIds?.at(-1) : undefined
+            changeFilament.isPending ? changeFilament.variables[0].spoolIds?.at(-1) : undefined
           }
           pendingLabel="Saving…"
           onSelect={({ spool }) => add(spool)}

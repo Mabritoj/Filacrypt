@@ -7,6 +7,8 @@ export interface FileFilament {
   index: number;
   colorHex?: string;
   materialType?: MaterialType;
+  /** The slicer filled in its color, and nobody has said yet that it's the one they want. */
+  isStarterColor?: boolean;
   /** The parts printed with it. */
   parts: string[];
 }
@@ -43,6 +45,7 @@ export interface ProjectFile {
 export interface SpoolsForFilament {
   colorHex?: string;
   materialType?: MaterialType;
+  isStarterColor?: boolean;
   spoolIds: string[];
 }
 

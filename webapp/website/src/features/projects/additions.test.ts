@@ -115,6 +115,17 @@ it('replaces a file by its new version, and keeps what still holds', () => {
   ]);
 });
 
+it('keeps the colors that were set for a file that had starter ones', () => {
+  const starter = { index: 1, colorHex: '#ff8000', isStarterColor: true, parts: [] };
+  const read = [model('lamp.3mf', { filaments: [starter, { ...starter, index: 3 }] })];
+  const [lamp] = plan(read, [mockModel], true).add;
+  expect(lamp.filaments[0]).toMatchObject({ colorHex: '#000000', isStarterColor: undefined });
+  // Nobody said anything about this one yet.
+  expect(lamp.filaments[1]).toMatchObject({ colorHex: '#ff8000', isStarterColor: true });
+  const [apart] = plan(read, [mockModel], false).add;
+  expect(apart.filaments[0]).toMatchObject({ colorHex: '#ff8000', isStarterColor: true });
+});
+
 it('replaces the bed of a model that was sliced again', () => {
   const files = [{ ...mockModel, beds: [{ ...mockModel.beds[0], printed: 1 }] }];
   const read = [sliced('lamp_base.bgcode', 240)];
