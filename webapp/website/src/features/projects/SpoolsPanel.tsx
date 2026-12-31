@@ -7,7 +7,7 @@ import { SpoolPicker } from '../printers/SpoolPicker';
 import { pick, useSpoolChoices } from '../printers/useSpoolChoices';
 import { allocate, type AllocatedNeed } from './allocate';
 import { filamentName } from './needs';
-import { listNames } from './projectText';
+import { listNames, partsText } from './projectText';
 import { suggestSpools } from './suggest';
 import styles from './SpoolsPanel.module.css';
 
@@ -82,7 +82,7 @@ export function SpoolsPanel({
             ? `${chosen} chosen, ${formatWeight(need.missingG, weightUnit)} to go.`
             : need.grams > 0
               ? `Needs ${formatWeight(need.grams, weightUnit)}${chosen && `. ${chosen} chosen`}.`
-              : `For ${need.parts.join(', ')}.`}
+              : `Used for: ${partsText(need.parts)}.`}
         </Text>
         <SpoolPicker
           choices={choices}

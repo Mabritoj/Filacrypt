@@ -15,7 +15,7 @@ import { formatWeight, type WeightUnit } from '../../utils/units';
 import { findSpool, placeLabel } from '../printers/printers';
 import type { AllocatedNeed, SpoolUse } from './allocate';
 import { filamentName } from './needs';
-import { countNames, countOf, filamentInText, listNames } from './projectText';
+import { countNames, countOf, filamentInText, listNames, partsText } from './projectText';
 import styles from './NeedRow.module.css';
 
 export interface NeedRowProps {
@@ -96,7 +96,7 @@ export function NeedRow({
             {need.grams > 0 && `, ${formatWeight(need.grams, weightUnit)}`}
           </Text>
           <Text variant="meta" as="p" className={styles.parts}>
-            {need.parts.join(', ')}
+            {partsText(need.parts)}
           </Text>
           <Badge variant="status" tone={tone} className={styles.badge}>
             {text}
