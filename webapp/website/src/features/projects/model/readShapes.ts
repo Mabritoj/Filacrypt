@@ -42,6 +42,20 @@ const NOT_SEEN = ['NegativeVolume', 'SupportEnforcer', 'SupportBlocker', 'Parame
 /** For a triangle that isn't seen, or that was cut up into others. */
 const NONE = 255;
 
+/**
+ * Triangles and corners in one file together. The largest file that can be
+ * stored has fewer, but a small one can unpack into any number of them.
+ */
+const MAX_IN_FILE = 30_000_000;
+/**
+ * The same for what stands on the beds, where a shape counts each time it's
+ * used: a part can be made of eight parts, which are made of eight parts, and so on.
+ */
+const MAX_PLACED = 100_000_000;
+/** What one part counts for, whatever its size. */
+const PER_PART = 1000;
+const tooMuch = () => new UnreadableFile('This model has too much detail to show in 3D.');
+
 const TAGS =
   /<vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"|<triangle\s+v1="(\d+)"\s+v2="(\d+)"\s+v3="(\d+)"(?:[^>]*?mmu_segmentation="([0-9A-Fa-f]+)")?|<(?:\w+:)?(object|component|item)\s([^>]*)>/g;
 
@@ -106,7 +120,7 @@ const matrixOf = (text: string | undefined): Matrix => {
 };
 
 /** Reads what a 3MF looks like: every shape that will be printed, and the filament of each triangle. */
-export async function readShapes(file: Blob): Promise<Shapes> {
+export async function readShapes(file: Blob, signal?: AbortSignal): Promise<Shapes> {
   const zip = await openZip(file);
   const [settingsText, objectsText, model] = await Promise.all([
     zip.text(SETTINGS),
@@ -114,7 +128,7 @@ export async function readShapes(file: Blob): Promise<Shapes> {
     zip.stream(MODEL),
   ]);
   if (!model) throw new UnreadableFile("There's no model in this file.");
-  const { objects, items } = await readObjects(model);
+  const { objects, items } = await readObjects(model, signal);
 
   let filamentsOf: (id: number, count: number) => Uint8Array;
   if (objectsText) {
@@ -125,19 +139,22 @@ export async function readShapes(file: Blob): Promise<Shapes> {
     filamentsOf = (id, count) => new Uint8Array(count).fill(indexes.get(id) ?? 1);
   }
 
-  const meshes = new Map<number, Mesh>();
+  const meshes = new Map<string, Mesh>();
   const placed: Placed[] = [];
   /** `depth` stops a file whose objects contain each other. */
   function place(id: number, matrix: Matrix, owner: number, depth = 0) {
     const raw = objects.get(id);
     if (!raw || depth > 8) return;
+    left -= PER_PART + (raw.corners.length + raw.positions.length) / 3;
+    if (left < 0) throw tooMuch();
     if (raw.corners.length > 0) {
-      let mesh = meshes.get(id);
+      // Without settings, the color is that of the whole, not of what it's made of.
+      const colored = objectsText ? id : owner;
+      const key = `${id} ${colored}`;
+      let mesh = meshes.get(key);
       if (!mesh) {
-        // Without settings, the color is that of the whole, not of what it's made of.
-        const count = raw.corners.length / 3;
-        mesh = toMesh(raw, filamentsOf(objectsText ? id : owner, count));
-        meshes.set(id, mesh);
+        mesh = toMesh(raw, filamentsOf(colored, raw.corners.length / 3));
+        meshes.set(key, mesh);
       }
       if (mesh.groups.length > 0) placed.push({ mesh, matrix });
     }
@@ -145,6 +162,7 @@ export async function readShapes(file: Blob): Promise<Shapes> {
       place(part.id, multiply(matrix, part.matrix), owner, depth + 1);
     }
   }
+  let left = MAX_PLACED;
   for (const { id, matrix } of items) place(id, matrix, id);
   if (placed.length === 0) throw new UnreadableFile('There’s nothing to print in this file.');
 
@@ -159,37 +177,45 @@ export async function readShapes(file: Blob): Promise<Shapes> {
   };
 }
 
-async function readObjects(model: ReadableStream<Uint8Array>) {
+async function readObjects(model: ReadableStream<Uint8Array>, signal?: AbortSignal) {
   const objects = new Map<number, RawObject>();
   const items: { id: number; matrix: Matrix }[] = [];
   let current: RawObject | undefined;
+  let left = MAX_IN_FILE;
 
-  await readTags(model, (text) => {
-    for (const match of text.matchAll(TAGS)) {
-      const [, x, y, z, a, b, c, paint, tag, rest] = match;
-      if (x !== undefined) {
-        current?.positions.add(Number(x));
-        current?.positions.add(Number(y));
-        current?.positions.add(Number(z));
-      } else if (a !== undefined) {
-        current?.corners.add(Number(a));
-        current?.corners.add(Number(b));
-        current?.corners.add(Number(c));
-        if (current && paint) addPainted(current, paint, [Number(a), Number(b), Number(c)]);
-        else current?.paint.add(0);
-      } else {
-        const values = attributes(rest);
-        if (tag === 'object') {
-          current = newObject();
-          objects.set(Number(values.id), current);
-          continue;
+  await readTags(
+    model,
+    (text) => {
+      for (const match of text.matchAll(TAGS)) {
+        const [, x, y, z, a, b, c, paint, tag, rest] = match;
+        // A painted triangle has at most one piece for each letter of its code.
+        left -= tag ? PER_PART : 1 + (paint?.length ?? 0);
+        if (left < 0) throw tooMuch();
+        if (x !== undefined) {
+          current?.positions.add(Number(x));
+          current?.positions.add(Number(y));
+          current?.positions.add(Number(z));
+        } else if (a !== undefined) {
+          current?.corners.add(Number(a));
+          current?.corners.add(Number(b));
+          current?.corners.add(Number(c));
+          if (current && paint) addPainted(current, paint, [Number(a), Number(b), Number(c)]);
+          else current?.paint.add(0);
+        } else {
+          const values = attributes(rest);
+          if (tag === 'object') {
+            current = newObject();
+            objects.set(Number(values.id), current);
+            continue;
+          }
+          const one = { id: Number(values.objectid), matrix: matrixOf(values.transform) };
+          if (tag === 'component') current?.components.push(one);
+          else if (values.printable !== '0') items.push(one);
         }
-        const one = { id: Number(values.objectid), matrix: matrixOf(values.transform) };
-        if (tag === 'component') current?.components.push(one);
-        else if (values.printable !== '0') items.push(one);
       }
-    }
-  });
+    },
+    signal,
+  );
   return { objects, items };
 }
 
@@ -286,7 +312,22 @@ function toMesh({ positions, corners, paint, pieces }: RawObject, own: Uint8Arra
     sorted[to + 1] = all[i * 3 + 1];
     sorted[to + 2] = all[i * 3 + 2];
   }
-  return { positions: positions.done().slice(), corners: sorted, groups };
+  return { ...onlyUsed(positions.done(), sorted), groups };
+}
+
+/** Leaves out corners of what isn't seen, such as a support blocker: it would count for the size of the model. */
+function onlyUsed(all: Float32Array<ArrayBuffer>, corners: Uint32Array<ArrayBuffer>) {
+  /** Where each corner goes, from 1. */
+  const places = new Uint32Array(all.length / 3);
+  let count = 0;
+  for (const corner of corners) places[corner] ||= ++count;
+  if (count === places.length) return { positions: all.slice(), corners };
+
+  const positions = new Float32Array(count * 3);
+  places.forEach((place, corner) => {
+    if (place > 0) positions.set(all.subarray(corner * 3, corner * 3 + 3), (place - 1) * 3);
+  });
+  return { positions, corners: corners.map((corner) => places[corner] - 1) };
 }
 
 function joined<T extends Uint8Array | Uint32Array>(first: T, second: ArrayLike<number>): T {

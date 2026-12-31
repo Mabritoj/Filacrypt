@@ -34,6 +34,11 @@ test('moves a file', async () => {
   expect(requests).toEqual(['HEAD /pending/a', 'PUT /a', 'DELETE /pending/a']);
 });
 
+test('has moved a file also when the first one can’t be deleted: S3 clears that up', async () => {
+  answer([200, '', { 'content-length': '58' }], [200, '<CopyObjectResult/>'], [503]);
+  expect(await move('pending/a', 'a')).toBe(58);
+});
+
 test.each([403, 404])('says when there is no such file (%i)', async (status) => {
   answer([status]);
   expect(await move('pending/a', 'a')).toBeNull();

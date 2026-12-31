@@ -256,7 +256,7 @@ describe('input', () => {
 describe('stored models', () => {
   const MB = 1024 ** 2;
   const store = (fileId: string, bytes: number) => service.setModel('ws-1', id, fileId, bytes);
-  const used = () => service.getModelStorage('ws-1');
+  const used = () => (table.item(WS, 'MODELSTORAGE')?.bytes as number | undefined) ?? 0;
 
   it('count towards what the workspace has, until their file is gone', async () => {
     expect(await used()).toBe(0);
@@ -286,6 +286,8 @@ describe('stored models', () => {
     const [one, two] = [await add({ name: 'one.3mf' }), await add({ name: 'two.3mf' })];
     await store(one.id, 5 * 1024 * MB - 10);
     await expect(store(two.id, 11)).rejects.toMatchObject({ code: 'STORAGE_FULL' });
+    await expect(service.requireRoomFor('ws-1', 10)).resolves.toBeUndefined();
+    await expect(service.requireRoomFor('ws-1', 11)).rejects.toMatchObject({ statusCode: 409, code: 'STORAGE_FULL' });
     await store(one.id, 5 * 1024 * MB - 20);
     table.beforeNextTransaction(() => void table.seed({ ...table.item(WS, 'MODELSTORAGE'), bytes: 5 * 1024 * MB }));
     await expect(store(two.id, 11)).rejects.toMatchObject({ code: 'STORAGE_FULL' });

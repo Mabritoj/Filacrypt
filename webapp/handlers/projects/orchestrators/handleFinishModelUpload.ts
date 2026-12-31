@@ -1,6 +1,6 @@
 import { success } from 'http-response';
 import { ModelService } from 'model-service';
-import { ProjectService } from 'project-service';
+import { ProjectService, type ProjectFile } from 'project-service';
 import type { Response } from '../types.js';
 import { traceAsync } from 'logger';
 import { announce } from '../util/announce.js';
@@ -21,13 +21,18 @@ export const handleFinishModelUpload = traceAsync(logger, 'orchestrator', 'handl
   if (before.modelBytes) return success(200, { file: before }, correlationId);
 
   const modelBytes = await modelService.finishUpload(workspaceId, before);
+  let file: ProjectFile | null;
   try {
-    const file = await projectService.setModel(workspaceId, projectId, fileId, modelBytes);
-    await announce(workspaceId, projectId);
-    return success(200, { file }, correlationId);
+    file = await projectService.setModel(workspaceId, projectId, fileId, modelBytes);
   } catch (err) {
-    // The file was just removed, or there's no room: nothing would ever show or delete it.
-    await modelService.remove(workspaceId, [{ ...before, modelBytes }]);
-    throw err;
+    // It may be saved after all: by the same request sent twice, or when only the answer got lost.
+    file = await projectService.findFile(workspaceId, projectId, fileId);
+    if (!file?.modelBytes) {
+      // The file was just removed, or there's no room: nothing would ever show or delete it.
+      await modelService.remove(workspaceId, [{ ...before, modelBytes }]);
+      throw err;
+    }
   }
+  await announce(workspaceId, projectId);
+  return success(200, { file }, correlationId);
 });

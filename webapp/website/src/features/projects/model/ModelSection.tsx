@@ -72,7 +72,7 @@ export function ModelSection({
   const shapes = useQuery({
     queryKey: queryKeys.shapes(workspaceId, file.id),
     queryFn: async ({ signal }) =>
-      readShapes(upload?.content ?? (await fetchModel(workspaceId, file, signal))),
+      readShapes(upload?.content ?? (await fetchModel(workspaceId, file, signal)), signal),
     staleTime: Infinity,
     // Tens of millions of numbers: not kept for later, and not compared.
     gcTime: 0,
@@ -106,7 +106,10 @@ export function ModelSection({
     // Again and again, for when a phone has just taken the graphics memory back.
     const timer = setInterval(() => {
       const picture = takePicture(next.indexes);
-      if (picture) setPictures((drawn) => new Map(drawn).set(next.look, picture));
+      if (!picture) return;
+      // The page may take longer than this to draw the next one.
+      clearInterval(timer);
+      setPictures((drawn) => new Map(drawn).set(next.look, picture));
     }, PICTURE_EVERY_MS);
     return () => clearInterval(timer);
   }, [wanted, pictures, takePicture, canDraw, onPartPictures]);
@@ -159,9 +162,12 @@ export function ModelSection({
               ? shapes.error.message
               : 'The model couldn’t be loaded.'}
           </Alert>
-          <Button variant="secondary" onClick={() => void shapes.refetch()}>
-            Try again
-          </Button>
+          {/* What's in the file doesn't change by reading it again. */}
+          {!(shapes.error instanceof UnreadableFile) && (
+            <Button variant="secondary" onClick={() => void shapes.refetch()}>
+              Try again
+            </Button>
+          )}
         </>
       ) : (
         <div className={styles.waiting}>

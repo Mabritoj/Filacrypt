@@ -128,7 +128,7 @@ function sizeOf({ placed }: Shapes, center: number[]) {
 /** Draws shapes on a canvas, or `undefined` in a browser that can't. */
 export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing | undefined {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
-  if (!gl) return undefined;
+  if (!gl || gl.isContextLost()) return undefined;
 
   const { min, max } = shapes.bounds;
   const center = min.map((value, axis) => (value + max[axis]) / 2);
@@ -148,6 +148,8 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       gl.attachShader(program, shader);
+      // Goes once the program does.
+      gl.deleteShader(shader);
     }
     gl.linkProgram(program);
     gl.useProgram(program);
