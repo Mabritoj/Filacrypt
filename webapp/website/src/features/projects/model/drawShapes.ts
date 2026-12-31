@@ -17,13 +17,16 @@ export const START: Look = { turn: 0.5, tilt: 0.3, zoom: 1, moveX: 0, moveY: 0 }
 const between = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
 /** Keeps the model the right way up, and in sight. */
-export const limited = ({ turn, tilt, zoom, moveX, moveY }: Look): Look => ({
-  turn,
-  tilt: between(tilt, -Math.PI / 2, Math.PI / 2),
-  zoom: between(zoom, 0.6, 12),
-  moveX: between(moveX, -zoom, zoom),
-  moveY: between(moveY, -zoom, zoom),
-});
+export function limited({ turn, tilt, zoom: wanted, moveX, moveY }: Look): Look {
+  const zoom = between(wanted, 0.6, 12);
+  return {
+    turn,
+    tilt: between(tilt, -Math.PI / 2, Math.PI / 2),
+    zoom,
+    moveX: between(moveX, -zoom, zoom),
+    moveY: between(moveY, -zoom, zoom),
+  };
+}
 
 export interface Drawing {
   draw(look: Look): void;

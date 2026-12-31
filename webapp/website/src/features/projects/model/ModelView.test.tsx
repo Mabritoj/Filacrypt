@@ -36,11 +36,26 @@ function fakeGraphics() {
   };
   const gl = new Proxy({}, { get: (_target, name: string) => known[name] ?? (() => ({})) });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(gl as never);
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((draw) => {
     draw(0);
     return 1;
   });
   return { uniforms, draws };
+}
+
+/** jsdom has no pointer events, so this is a mouse's with what a finger adds. */
+function point(target: HTMLElement, type: string, pointerId: number, clientX: number) {
+  const event = new MouseEvent(type, { bubbles: true, clientX });
+  fireEvent(target, Object.assign(event, { pointerId }));
 }
 
 it('says so in a browser that can’t draw in 3D', () => {
@@ -67,9 +82,9 @@ it('turns by dragging and with the arrow keys, and zooms with the buttons and ke
   const [turn] = uniforms.angles;
   const [zoom] = uniforms.view;
 
-  fireEvent.pointerDown(model, { pointerId: 1, clientX: 0, clientY: 0 });
-  fireEvent.pointerMove(model, { pointerId: 1, clientX: 75, clientY: 0 });
-  fireEvent.pointerUp(model, { pointerId: 1 });
+  point(model, 'pointerdown', 1, 0);
+  point(model, 'pointermove', 1, 75);
+  point(model, 'pointerup', 1, 0);
   expect(uniforms.angles[0]).toBeCloseTo(turn - 0.5);
 
   fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
@@ -90,11 +105,10 @@ it('zooms with two fingers', () => {
   render(view());
   const model = screen.getByRole('img', { name: /Lamp in 3D/ });
   model.setPointerCapture = vi.fn();
-  Object.defineProperty(model, 'clientHeight', { value: 400 });
   const [zoom] = uniforms.view;
-  fireEvent.pointerDown(model, { pointerId: 1, clientX: 0, clientY: 0 });
-  fireEvent.pointerDown(model, { pointerId: 2, clientX: 100, clientY: 0 });
-  fireEvent.pointerMove(model, { pointerId: 2, clientX: 200, clientY: 0 });
+  point(model, 'pointerdown', 1, 0);
+  point(model, 'pointerdown', 2, 100);
+  point(model, 'pointermove', 2, 200);
   expect(uniforms.view[0]).toBeCloseTo(zoom * 2);
 });
 
