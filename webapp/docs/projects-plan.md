@@ -1,6 +1,6 @@
 # Projects plan
 
-Status: phases 1 to 3 built · Jira: IRB-58 · Date: 2026-12-30 · Scope: `website/`, `handlers/projects/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
+Status: phases 1 to 3 and 5 built, phase 4 to do · Jira: IRB-58 · Date: 2026-12-31 · Scope: `website/`, `handlers/projects/`, `handlers/model-cleanup/`, `layers/common/`. Replaces the old `feature/print-file-parser` branch (IRB-21), which won't be ported.
 
 ## 1. Summary
 
@@ -14,7 +14,7 @@ A project is something you want to print, made of one or more files. Filacrypt r
 - For each filament, offer the spools you own: right material first, then the nearest color.
 - When a file says how many grams it needs, keep suggesting spools until they add up.
 - When it doesn't, say nothing about grams and match on color alone.
-- Show what is being printed, when the file has it: its picture first, and later the model in 3D.
+- Show what is being printed, when the file has it: its picture, and the model in 3D.
 
 ### Not in this version
 
@@ -23,7 +23,7 @@ A project is something you want to print, made of one or more files. Filacrypt r
 - Marking a file printed by itself when a printer reports it.
 - The inventory assistant answering questions about projects.
 - Changing colors inside a file, slicing it, or sending it to a printer.
-- Keeping the files, until the 3D view (phase 5). Before that, Filacrypt saves what it read, not the file.
+- Keeping sliced files. Only a 3MF is stored, for the 3D view.
 
 ## 2. What the files say
 
@@ -72,7 +72,9 @@ The project and its spools are made up.
 ### Pictures and 3D
 
 - **Picture:** if a file has a preview picture, it is shown on the file and on its project. A file without one shows its colors instead. The browser shrinks the picture before sending it, so it fits in the file's own row.
-- **3D view, in the last phase:** a model you can turn, with each part in the color of the spool you picked for it. Before a spool is picked, the part has the color from the file. Only for a 3MF.
+- **3D view:** a model you can turn, with each part in the color of the spool you picked for it. Before a spool is picked, the part has the color from the file. Only for a 3MF.
+  - A file you just added opens by itself, because it's still on your device. A stored one can be large, so it shows its picture and a "View in 3D" button with its size.
+  - On a wide screen the model stays beside the list, so you see its colors change. On a narrower one it's above the list.
 
 ## 4. Finding a spool
 
@@ -124,7 +126,7 @@ So whole prints are fitted onto a spool first. Only when a print can't be done f
 
 ## 5. Reading a file
 
-**In the browser, not on the server.** Files can be over 100 MB and a request may be at most 64 KB. This way there's no file storage to pay for or clean up, and models stay on your computer until the 3D view needs them. Only the result is sent: names, colors, materials, grams and a small picture.
+**In the browser, not on the server.** Files can be over 100 MB and a request may be at most 64 KB. Only the result goes to the API: names, colors, materials, grams and a small picture. A 3MF is also stored for the 3D view, which goes straight from the browser to S3 (section 7).
 
 No new dependency: a 3MF is a zip, which browsers can unpack with `DecompressionStream`. Sliced files are read only at the start or the end, where the summary is, so a large one is as fast as a small one.
 
@@ -165,6 +167,7 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 | `POST /workspaces/{workspaceId}/projects/{projectId}/files` | Add what was read from a file |
 | `PATCH /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}` | Add or remove a bed's grams, set copies, mark printed |
 | `DELETE /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}` | Remove a file |
+| `POST`, `PUT` and `GET /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}/model` | Ask to store a 3MF, say it's uploaded, and get a link to download it |
 | `PUT /workspaces/{workspaceId}/projects/{projectId}/filament` | Set the spools for one filament, or correct its color or material |
 
 - Anyone who can see filament can see projects. Anyone who can update filament can change them.
@@ -173,12 +176,12 @@ One table, no new indexes, inside the workspace's folder, so deleting a workspac
 - A new live message, `project.changed`, keeps open pages current.
 - Picking a spool changes nothing on the spool. A deleted spool is left out when a project is read, so deleting one doesn't have to touch projects.
 - A project change and its files are saved together or not at all. If two people pick for the same filament, the last one counts, and the other sees it at once.
-- Nothing changes in IAM, the table or the pipeline until the 3D view. That needs a bucket (section 7) and new permissions in the policies that are published by hand.
+- The 3D view needs a bucket (section 7) and new permissions in the policies that are published by hand. The table stays as it is.
 - How the 3D view is made is in section 8.
 
 ## 7. Storing models
 
-For phase 5. Built so that it still holds if Filacrypt opens to the public, with many workspaces that must never see each other's files.
+Built so that it still holds if Filacrypt opens to the public, with many workspaces that must never see each other's files.
 
 **One private bucket, with a folder per workspace:**
 
@@ -200,11 +203,15 @@ The bucket blocks all public access, allows HTTPS only and encrypts what it hold
 
 | What | How |
 |---|---|
-| Size of one file | Part of the signed upload, so S3 refuses a larger one |
-| Space per workspace | A total kept in the table, checked before a link is given out and corrected after the upload |
+| Size of one file, 200 MB | Part of the signed upload: S3 takes only the exact size that was asked for |
+| Space per workspace, 5 GB | A total kept in the table. It's checked before an upload, and again when it's done, in the same step that saves the file |
 | Uploads nobody finished | They land in a `pending/` folder first, which S3 empties by itself after a day |
-| Deleted files, projects, workspaces and accounts | Their files are deleted too. Accounts and their workspaces are deleted by the identity function, which can't touch the bucket. It hands the folder over to be deleted in the background, together with the asynchronous account deletion in IRB-20 |
+| Deleted files, projects, workspaces and accounts | Their files are deleted too. Accounts and their workspaces are deleted by the identity function, which can't touch the bucket. It starts `filacrypt-model-cleanup`, which deletes the folder in the background and is tried again if it fails. The rest of the asynchronous account deletion is still IRB-20 |
 | Files that aren't what they claim | Only ever read in the browser as data. Served from S3's own address and never from the website's, so a file can't run as part of Filacrypt |
+
+### Why the whole 3MF
+
+Storing only the shapes was looked at too. For a real file of 58 MB they would take an estimated 35 MB, and a later version of Filacrypt couldn't read anything new from an old file. So the file is stored as it is.
 
 ### When there are many users
 
@@ -216,7 +223,7 @@ These can be added later without moving any files:
 
 ## 8. Showing a model in 3D
 
-For phase 5. **Proposed: write both the reading and the drawing ourselves.** Not decided yet.
+**Decided: both the reading and the drawing are our own**, without a new package. This is what it was weighed against.
 
 Two jobs that can be chosen separately: getting the shapes and colors out of the 3MF, and drawing them.
 
@@ -237,7 +244,7 @@ Download size of a minimal viewer that turns and zooms, packed:
 
 | Option | Size | License | Notes |
 |---|---|---|---|
-| **Our own, on WebGL 2** | 2 kB in the trial, perhaps 5 kB finished | ours | Does only what we need. We look after it |
+| **Our own, on WebGL 2** | 2 kB in the trial | ours | Does only what we need. We look after it |
 | OGL | 16 kB | Unlicense | Small, but few people maintain it |
 | three.js | 141 kB | MIT | The standard. Worth it for clicking parts, shadows or measuring |
 | react-three-fiber with drei | 258 kB | MIT | three.js, written as React components |
@@ -249,7 +256,8 @@ The view needs few things: turn, zoom, one light, and a color per filament that 
 - **What we'd take on:** touch gestures, keyboard control, and the browser taking the graphics memory back.
 - **If it turns out to be too little,** three.js can take over the drawing. The reading gives plain lists of numbers, which it accepts as they are.
 - **Work that no option saves:** parts placed and turned on a bed, and triangles that are painted in several colors, which have to be cut up first.
-- **Not tried yet:** a real phone or tablet. That is the first thing to do in IRB-67, before anything is built on it.
+- **Tested on two real PrusaSlicer files** of 58 MB and 3.6 million triangles each: read in about 2 seconds in Chromium on a computer.
+- **Not tried yet:** a real phone or tablet, and a real painted model.
 
 ## 9. Phases
 
@@ -261,7 +269,7 @@ The view needs few things: turn, zoom, one light, and a color per filament that 
 | **4. More files** | Bambu Studio, OrcaSlicer and painted models | 5 | IRB-65 |
 | **5. 3D view** | Turn the model around in the colors of your spools. Storing models (5), showing them (5) | 10 | IRB-66, IRB-67 |
 
-The 3D view is the least certain estimate, because painted models are harder to color than separate parts.
+Phase 5 was built before phase 4, to see Projects as a whole first.
 
 ## 10. Decisions
 
@@ -271,8 +279,13 @@ Settled on 2026-12-30:
 2. A file without grams is matched on color, and grams aren't mentioned.
 3. When a spool doesn't have enough, more are suggested until they add up.
 4. A project holds several files.
-5. What the file can show is shown: its picture now, the model in 3D later.
+5. What the file can show is shown: its picture, and the model in 3D.
 6. Projects has its own Lambda.
 7. "Mark printed", correcting a color, and not holding filament back between projects.
 8. A 3MF takes one sliced file per bed, and a file can be printed several times.
 9. Whole prints are fitted onto a spool before suggesting a swap.
+
+Settled on 2026-12-31, with phase 5:
+
+10. The 3D view is our own, without a library.
+11. The whole 3MF is stored, up to 200 MB each and 5 GB for a workspace.

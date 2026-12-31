@@ -33,7 +33,8 @@ const asked = (read: ReadFile[], files: ProjectFile[] = []) =>
   );
 
 it('adds files that have nothing to do with each other without asking', () => {
-  const read = [model('vase.3mf'), sliced('hook.gcode')];
+  const content = new Blob(['shapes']);
+  const read = [model('vase.3mf', { model: content }), sliced('hook.gcode')];
   expect(asked(read, [mockModel])).toEqual([]);
   expect(plan(read, [], true)).toEqual({
     add: [
@@ -44,6 +45,7 @@ it('adds files that have nothing to do with each other without asking', () => {
         beds: [{ name: 'hook.gcode', grams: [{ index: 1, grams: 50 }], printed: 0 }],
       }),
     ],
+    models: [content, undefined],
     change: [],
   });
 });
@@ -75,6 +77,7 @@ it('puts a sliced file in with a model that is in the project', () => {
   const read = [sliced('lamp_shade.bgcode')];
   expect(plan(read, [mockModel], true)).toEqual({
     add: [],
+    models: [],
     change: [
       {
         id: 'file-lamp',
@@ -132,6 +135,7 @@ it('replaces the bed of a model that was sliced again', () => {
   expect(asked(read, files)).toEqual(['lamp_base.bgcode again']);
   expect(plan(read, files, true)).toEqual({
     add: [],
+    models: [],
     change: [
       {
         id: 'file-lamp',

@@ -6,6 +6,8 @@ import type { ParsedFile } from './reading/types';
 /** A file that was read, with its picture made small enough to save. */
 export interface ReadFile extends Omit<ParsedFile, 'picture'> {
   picture?: string;
+  /** The 3MF itself, which has the shapes. */
+  model?: Blob;
 }
 
 /** Something about the new files that only the person knows. */
@@ -168,13 +170,13 @@ export const withBed = (beds: Bed[], bed: Bed): Bed[] =>
       )
     : [...beds, bed];
 
-/** What to add and change, given which questions were answered with yes. */
+/** What to add and change, given which questions were answered with yes. `models` go with `add`. */
 export function planChanges(
   read: ReadFile[],
   files: ProjectFile[],
   questions: Question[],
   yes: ReadonlySet<string>,
-): { add: NewProjectFile[]; change: ProjectFileChange[] } {
+): { add: NewProjectFile[]; models: (Blob | undefined)[]; change: ProjectFileChange[] } {
   const additions = read.map(toNewFile);
   const isPartOfAnother = new Set<number>();
   const beds = new Map<string, Bed[]>();
@@ -222,8 +224,10 @@ export function planChanges(
     }
   }
 
+  const isAdded = (_file: unknown, i: number) => !isPartOfAnother.has(i);
   return {
-    add: additions.filter((_file, i) => !isPartOfAnother.has(i)),
+    add: additions.filter(isAdded),
+    models: read.map(({ model }) => model).filter(isAdded),
     change: [...beds].map(([id, list]) => ({ id, beds: list })),
   };
 }

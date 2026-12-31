@@ -54,6 +54,11 @@ export function formatDuration(minutes: number): string {
   return `${Math.floor(whole / 60)}h\u00a0${String(whole % 60).padStart(2, '0')}m`;
 }
 
+/** How large a file is: "58 MB". */
+export function formatFileSize(bytes: number): string {
+  return `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
+}
+
 /** Minutes as hours: "4 h", "1.5 h". */
 export function formatHours(minutes: number): string {
   return `${Math.round((minutes / 60) * 10) / 10} h`;

@@ -91,23 +91,37 @@ export function useDeleteProject(workspaceId: string) {
 }
 
 /** What was read from a file, and the files it takes the place of. */
-export type NewProjectFile = Omit<ProjectFile, 'id' | 'projectId' | 'addedAt' | 'addedBy'> & {
+export type NewProjectFile = Omit<
+  ProjectFile,
+  'id' | 'projectId' | 'modelBytes' | 'addedAt' | 'addedBy'
+> & {
   replaces: string[];
 };
 export type ProjectFileChange = { id: string } & Partial<
   Pick<ProjectFile, 'copies' | 'printed' | 'beds'>
 >;
 
-/** Adds files and changes others, one after the other: each change builds on the one before it. */
+/**
+ * Adds files and changes others, one after the other: each change builds on the
+ * one before it. Gives the files it added, in the same order.
+ */
 export function useChangeFiles(workspaceId: string, projectId: string) {
   const files = `${path(workspaceId, projectId)}/files`;
   return useProjectChange(
     workspaceId,
     async ({ add = [], change = [] }: { add?: NewProjectFile[]; change?: ProjectFileChange[] }) => {
-      for (const body of add) await apiRequest(files, 'add file', { method: 'POST', body });
+      const added: ProjectFile[] = [];
+      for (const body of add) {
+        const { file } = await apiRequest<{ file: ProjectFile }>(files, 'add file', {
+          method: 'POST',
+          body,
+        });
+        added.push(file);
+      }
       for (const { id, ...body } of change) {
         await apiRequest(`${files}/${id}`, 'update file', { method: 'PATCH', body });
       }
+      return added;
     },
   );
 }

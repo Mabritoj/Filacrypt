@@ -4,18 +4,20 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { mockPrinters } from '../../api/mock/printers';
-import { mockModel, mockProject } from '../../api/mock/projects';
+import { mockModel, mockProject, mockSliced } from '../../api/mock/projects';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
 import type { Project, Spool, SpoolsForFilament } from '../../api/types';
+import { fakeGraphics } from '../../test/graphics';
 import { chooseFiles, refusal } from '../../test/helpers';
 import { server } from '../../test/msw/server';
-import { gcodeFile, projectFile } from '../../test/printFiles';
+import { gcodeFile, projectFile, solidFile } from '../../test/printFiles';
 import { ProjectPage } from './ProjectPage';
 
 const API = `${import.meta.env.VITE_API_URL}/workspaces/ws-1`;
 const LAMP = `${API}/projects/project-lamp`;
+const STORAGE = 'https://models.test';
 
 const [galaxyBlack, orange] = mockSpools;
 const jetBlack: Spool = {
@@ -33,12 +35,15 @@ const jetBlack: Spool = {
 /** What the API holds, and the changes it was asked for. */
 let project: Project | null;
 let spools: Spool[];
+/** What happened to a model that was added. */
+let stored: string[];
 let sent: { method: string; path: string; body?: Record<string, unknown> }[];
 
 beforeEach(() => {
   project = mockProject;
   spools = [...mockSpools, jetBlack];
   sent = [];
+  stored = [];
   const change =
     (apply: (body: never, id: string, current: Project) => Partial<Project>) =>
     async ({ request, params }: { request: Request; params: Record<string, unknown> }) => {
@@ -51,7 +56,7 @@ beforeEach(() => {
         ...(body && { body }),
       });
       project = { ...project!, ...apply(body as never, String(params.fileId), project!) };
-      return HttpResponse.json({ project });
+      return HttpResponse.json({ project, file: project.files.at(-1) });
     };
   server.use(
     http.get(`${import.meta.env.VITE_API_URL}/me`, () =>
@@ -84,6 +89,26 @@ beforeEach(() => {
         ],
       })),
     ),
+    http.post(`${LAMP}/files/:fileId/model`, async ({ request }) => {
+      stored.push(`asked for ${((await request.json()) as { bytes: number }).bytes} bytes`);
+      return HttpResponse.json({ upload: { url: STORAGE, fields: { key: 'pending/1' } } });
+    }),
+    http.post(STORAGE, ({ request }) => {
+      // Our sign-in is none of the storage's business.
+      stored.push(`sent${request.headers.has('authorization') ? ', signed in' : ''}`);
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.put(`${LAMP}/files/:fileId/model`, ({ params }) => {
+      stored.push('done');
+      project = {
+        ...project!,
+        files: project!.files.map((file) =>
+          file.id === params.fileId ? { ...file, modelBytes: 1 } : file,
+        ),
+      };
+      return HttpResponse.json({ file: project.files.at(-1) });
+    }),
+    http.get(`${LAMP}/files/:fileId/model`, () => HttpResponse.json({ url: `${STORAGE}/lamp` })),
     http.patch(
       `${LAMP}/files/:fileId`,
       change((updates: object, fileId, { files }) => ({
@@ -518,5 +543,110 @@ describe('the project itself', () => {
     expect(
       await screen.findByText('Something went wrong loading this project.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('the model in 3D', () => {
+  const view = () => screen.findByRole('img', { name: /^lamp\.3mf in 3D/ });
+  const section = () => within(screen.getByRole('region', { name: '3D view' }));
+  const addLamp = async () =>
+    chooseFiles(screen.getByRole('button', { name: 'Add files' }), await solidFile('lamp.3mf'));
+  /** The colors on screen: "rrggbb" for each filament drawn last. */
+  let drawn: () => string[];
+
+  beforeEach(() => {
+    const { colors } = fakeGraphics();
+    drawn = () => colors.slice(-2);
+    project = { ...mockProject, files: [] };
+  });
+
+  it('shows one that is added, in its own colors, and stores it', async () => {
+    await openPage();
+    await addLamp();
+    expect(await view()).toBeInTheDocument();
+    expect(drawn()).toEqual(['26272f', 'e8621d']);
+    await waitFor(() =>
+      expect(stored).toEqual([expect.stringMatching(/^asked for \d+ bytes$/), 'sent', 'done']),
+    );
+    await waitFor(() => expect(section().queryByRole('status')).not.toBeInTheDocument());
+  });
+
+  it('takes the color of a spool once it is chosen', async () => {
+    await openPage();
+    await addLamp();
+    await view();
+    click(/^Choose a spool/, need(/PLA/));
+    fireEvent.click(dialog().getByRole('button', { name: /Jet Black/ }));
+    await waitFor(() => expect(drawn()).toEqual(['17171a', 'e8621d']));
+  });
+
+  it('is only downloaded when asked for', async () => {
+    const download = vi.fn(async () =>
+      HttpResponse.arrayBuffer(await (await solidFile('lamp.3mf')).arrayBuffer()),
+    );
+    server.use(http.get(`${STORAGE}/lamp`, download));
+    project = { ...mockProject, files: [{ ...mockModel, modelBytes: 58_000_000 }, mockSliced] };
+    await openPage();
+    expect(section().getByText('58 MB to download')).toBeInTheDocument();
+    expect(download).not.toHaveBeenCalled();
+    click('View in 3D');
+    expect(await view()).toBeInTheDocument();
+  });
+
+  it('can be loaded again when that fails', async () => {
+    server.use(http.get(`${STORAGE}/lamp`, () => new HttpResponse(null, { status: 503 })));
+    project = { ...mockProject, files: [{ ...mockModel, modelBytes: 1 }] };
+    await openPage();
+    click('View in 3D');
+    expect(await section().findByRole('alert')).toHaveTextContent('couldn’t be loaded');
+    const content = await (await solidFile('lamp.3mf')).arrayBuffer();
+    server.use(http.get(`${STORAGE}/lamp`, () => HttpResponse.arrayBuffer(content)));
+    click('Try again', section());
+    expect(await view()).toBeInTheDocument();
+  });
+
+  it('is still shown when it can’t be stored, and says so', async () => {
+    server.use(
+      http.post(
+        `${LAMP}/files/:fileId/model`,
+        () =>
+          HttpResponse.json(
+            { error: { code: 'STORAGE_FULL', message: 'No room.' } },
+            { status: 409 },
+          ),
+        {
+          once: true,
+        },
+      ),
+    );
+    await openPage();
+    await addLamp();
+    expect(await view()).toBeInTheDocument();
+    expect(await section().findByText(/isn’t stored.* No room\.$/)).toBeInTheDocument();
+    click('Try again', section());
+    await waitFor(() => expect(stored.at(-1)).toBe('done'));
+    await waitFor(() => expect(section().queryByText(/isn’t stored/)).not.toBeInTheDocument());
+  });
+
+  it('can be any of several', async () => {
+    project = {
+      ...mockProject,
+      files: [
+        { ...mockModel, modelBytes: 1 },
+        { ...mockModel, id: 'file-vase', name: 'vase.3mf', modelBytes: 9_000_000 },
+        mockSliced,
+      ],
+    };
+    await openPage();
+    const model = section().getByRole('combobox', { name: 'Model' });
+    expect(within(model).getAllByRole('option')).toHaveLength(2);
+    fireEvent.change(model, { target: { value: 'file-vase' } });
+    expect(section().getByText('9 MB to download')).toBeInTheDocument();
+  });
+
+  it('isn’t there for a project without one', async () => {
+    project = mockProject;
+    await openPage();
+    expect(screen.queryByRole('region', { name: '3D view' })).not.toBeInTheDocument();
   });
 });

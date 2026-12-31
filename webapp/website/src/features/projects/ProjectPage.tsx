@@ -27,6 +27,7 @@ import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
+import { cx } from '../../utils/cx';
 import { canFilament } from '../../utils/permissions';
 import { AddFilesDialog } from './AddFilesDialog';
 import type { AllocatedNeed } from './allocate';
@@ -34,6 +35,8 @@ import { CopiesDialog } from './CopiesDialog';
 import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { NeedRow } from './NeedRow';
+import { ModelSection } from './model/ModelSection';
+import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
 import { ProjectNameDialog } from './ProjectNameDialog';
 import { projectSummary, readNeeds } from './projectText';
@@ -148,6 +151,7 @@ function ProjectDetails({
   const [open, setOpenState] = useState<Open | null>(null);
 
   const { files } = project;
+  const models = useShownModels(workspaceId, files);
   const needs = readNeeds(project, spools);
   // Choosing a spool for one says what it should look like, too.
   const unset = needs.filter(({ isStarterColor, status }) => isStarterColor && status === 'open');
@@ -256,73 +260,83 @@ function ProjectDetails({
       {files.length === 0 ? (
         <EmptyState title="Add your print files" action={addButton}>
           A 3MF from PrusaSlicer shows its colors, and a sliced file also how much filament it
-          takes. They are read on this device and never uploaded.
+          takes. They are read on this device. Only a 3MF is also stored, for the 3D view.
         </EmptyState>
       ) : (
-        <>
-          <Text variant="h2" className={styles.heading}>
-            Filament
-          </Text>
-          {canChange && unset.length > 0 && (
-            <div className={styles.unset}>
-              <Alert tone="warning" className={styles.unsetText}>
-                {unset.length === 1
-                  ? '1 filament still has the color PrusaSlicer starts with. Set the color you’ll print to see which spools match.'
-                  : `${unset.length} filaments still have the colors PrusaSlicer starts with. Set the colors you’ll print to see which spools match.`}
-              </Alert>
-              <Button onClick={() => setOpen({ kind: 'colors' })} disabled={isSaving}>
-                Set {unset.length === 1 ? 'color' : 'colors'}
-              </Button>
-            </div>
+        <div className={cx(styles.content, models.length > 0 && styles.withModel)}>
+          {models.length > 0 && (
+            <ModelSection
+              workspaceId={workspaceId}
+              files={models}
+              needs={needs}
+              className={styles.model}
+            />
           )}
-          <div className={styles.rows}>
-            {needs.map((need) => (
-              <NeedRow
-                key={need.key}
-                need={need}
-                printers={printers}
-                closeCount={suggestSpools(need, needs, spools).close.length}
-                weightUnit={weightUnit}
-                isSaving={isSaving}
-                {...(canChange && {
-                  onChoose: () => setOpen({ kind: 'spools', key: need.key }),
-                  onRemoveSpool: (spoolId: string) => removeSpool(need, spoolId),
-                  onCorrect: () => setOpen({ kind: 'correct', key: need.key }),
-                })}
-              />
-            ))}
-          </div>
+          <div className={styles.lists}>
+            <Text variant="h2" className={styles.heading}>
+              Filament
+            </Text>
+            {canChange && unset.length > 0 && (
+              <div className={styles.unset}>
+                <Alert tone="warning" className={styles.unsetText}>
+                  {unset.length === 1
+                    ? '1 filament still has the color PrusaSlicer starts with. Set the color you’ll print to see which spools match.'
+                    : `${unset.length} filaments still have the colors PrusaSlicer starts with. Set the colors you’ll print to see which spools match.`}
+                </Alert>
+                <Button onClick={() => setOpen({ kind: 'colors' })} disabled={isSaving}>
+                  Set {unset.length === 1 ? 'color' : 'colors'}
+                </Button>
+              </div>
+            )}
+            <div className={styles.rows}>
+              {needs.map((need) => (
+                <NeedRow
+                  key={need.key}
+                  need={need}
+                  printers={printers}
+                  closeCount={suggestSpools(need, needs, spools).close.length}
+                  weightUnit={weightUnit}
+                  isSaving={isSaving}
+                  {...(canChange && {
+                    onChoose: () => setOpen({ kind: 'spools', key: need.key }),
+                    onRemoveSpool: (spoolId: string) => removeSpool(need, spoolId),
+                    onCorrect: () => setOpen({ kind: 'correct', key: need.key }),
+                  })}
+                />
+              ))}
+            </div>
 
-          <Text variant="h2" className={styles.heading}>
-            Files
-          </Text>
-          <ul className={styles.rows}>
-            {files.map((file) => (
-              <FileRow
-                key={file.id}
-                file={file}
-                weightUnit={weightUnit}
-                isSaving={isSaving}
-                actions={
-                  canChange
-                    ? {
-                        onPrinted: (unit, printed) => setPrinted(file, unit, printed),
-                        onAddSliced: (chosen) => void adding.start(chosen, file),
-                        onRemoveSliced: (bed) =>
-                          changeFiles.mutate({
-                            change: [
-                              { id: file.id, beds: file.beds.filter((_bed, i) => i !== bed) },
-                            ],
-                          }),
-                        onSetCopies: () => setOpen({ kind: 'copies', fileId: file.id }),
-                        onRemove: () => setOpen({ kind: 'remove', fileId: file.id }),
-                      }
-                    : undefined
-                }
-              />
-            ))}
-          </ul>
-        </>
+            <Text variant="h2" className={styles.heading}>
+              Files
+            </Text>
+            <ul className={styles.rows}>
+              {files.map((file) => (
+                <FileRow
+                  key={file.id}
+                  file={file}
+                  weightUnit={weightUnit}
+                  isSaving={isSaving}
+                  actions={
+                    canChange
+                      ? {
+                          onPrinted: (unit, printed) => setPrinted(file, unit, printed),
+                          onAddSliced: (chosen) => void adding.start(chosen, file),
+                          onRemoveSliced: (bed) =>
+                            changeFiles.mutate({
+                              change: [
+                                { id: file.id, beds: file.beds.filter((_bed, i) => i !== bed) },
+                              ],
+                            }),
+                          onSetCopies: () => setOpen({ kind: 'copies', fileId: file.id }),
+                          onRemove: () => setOpen({ kind: 'remove', fileId: file.id }),
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+            </ul>
+          </div>
+        </div>
       )}
 
       <AddFilesDialog adding={adding} />

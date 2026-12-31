@@ -220,6 +220,8 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
   return {
     draw,
     setColors: (next) => {
+      // A page asks for the same ones each time it renders, and a large model takes a while to draw.
+      if ([...next].join() === [...colors].join()) return;
       colors = next;
       if (last) draw(last);
     },
