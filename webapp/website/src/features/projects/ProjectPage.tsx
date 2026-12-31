@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   useChangeFilament,
@@ -27,15 +27,14 @@ import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
-import { cx } from '../../utils/cx';
 import { canFilament } from '../../utils/permissions';
 import { AddFilesDialog } from './AddFilesDialog';
 import type { AllocatedNeed } from './allocate';
 import { CopiesDialog } from './CopiesDialog';
 import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
+import { FilesPane, type FilesTab } from './FilesPane';
 import { NeedRow } from './NeedRow';
-import { ModelSection } from './model/ModelSection';
 import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
 import { ProjectNameDialog } from './ProjectNameDialog';
@@ -144,7 +143,15 @@ function ProjectDetails({
 }: ProjectDetailsProps) {
   const navigate = useNavigate();
   const { weightUnit } = usePreferences();
-  const adding = useAddFiles(workspaceId, project);
+  const paneRef = useRef<HTMLDivElement>(null);
+  const [tab, setTab] = useState<FilesTab>('view');
+  const adding = useAddFiles(workspaceId, project, (added) => {
+    if (added.some(({ kind }) => kind === 'model')) setTab('view');
+  });
+  /** What the parts of each filament look like, by its key. */
+  const [partPictures, setPartPictures] = useState<ReadonlyMap<string, string>>(new Map());
+  /** The filament whose parts the model shows. */
+  const [highlightedKey, setHighlightedKey] = useState<string>();
   const renameProject = useRenameProject(workspaceId, project.id);
   const deleteProject = useDeleteProject(workspaceId);
   const changeFiles = useChangeFiles(workspaceId, project.id);
@@ -155,6 +162,7 @@ function ProjectDetails({
   const { files } = project;
   const models = useShownModels(workspaceId, files);
   const needs = readNeeds(project, spools);
+  const highlighted = needs.find(({ key }) => key === highlightedKey);
   const canChange = canFilament(workspace, 'update');
   const isSaving = changeFiles.isPending || changeFilament.isPending || adding.isSaving;
   const close = () => setOpenState(null);
@@ -189,6 +197,13 @@ function ProjectDetails({
     });
   }
 
+  function toggleHighlight(key: string) {
+    setHighlightedKey(key === highlightedKey ? undefined : key);
+    setTab('view');
+    // On a phone the model is further up.
+    paneRef.current?.scrollIntoView({ block: 'nearest' });
+  }
+
   function removeSpool(need: AllocatedNeed, spoolId: string) {
     const spoolIds = need.uses.map(({ spool }) => spool.id).filter((id) => id !== spoolId);
     changeFilament.mutate([{ ...identityOf(need), spoolIds }]);
@@ -197,6 +212,7 @@ function ProjectDetails({
   const addButton = canChange && (
     <FileButton
       variant={files.length === 0 ? 'primary' : 'secondary'}
+      size={files.length === 0 ? 'md' : 'sm'}
       icon={<PlusIcon />}
       accept={PRINT_FILES}
       multiple
@@ -247,19 +263,52 @@ function ProjectDetails({
           takes. They are read on this device. Only a 3MF is also stored, for the 3D view.
         </EmptyState>
       ) : (
-        <div className={cx(styles.content, models.length > 0 && styles.withModel)}>
-          {models.length > 0 && (
-            <ModelSection
+        <div className={styles.content}>
+          <div ref={paneRef} className={styles.side}>
+            <FilesPane
               workspaceId={workspaceId}
-              files={models}
+              fileCount={files.length}
+              models={models}
               needs={needs}
-              className={styles.model}
-            />
-          )}
+              tab={tab}
+              onTabChange={setTab}
+              addButton={addButton}
+              highlighted={highlighted}
+              onShowAll={() => setHighlightedKey(undefined)}
+              onPartPictures={setPartPictures}
+            >
+              <ul className={styles.rows}>
+                {files.map((file) => (
+                  <FileRow
+                    key={file.id}
+                    file={file}
+                    weightUnit={weightUnit}
+                    isSaving={isSaving}
+                    actions={
+                      canChange
+                        ? {
+                            onPrinted: (unit, printed) => setPrinted(file, unit, printed),
+                            onAddSliced: (chosen) => void adding.start(chosen, file),
+                            onRemoveSliced: (bed) =>
+                              changeFiles.mutate({
+                                change: [
+                                  { id: file.id, beds: file.beds.filter((_bed, i) => i !== bed) },
+                                ],
+                              }),
+                            onSetCopies: () => setOpen({ kind: 'copies', fileId: file.id }),
+                            onRemove: () => setOpen({ kind: 'remove', fileId: file.id }),
+                          }
+                        : undefined
+                    }
+                  />
+                ))}
+              </ul>
+            </FilesPane>
+          </div>
           <div className={styles.lists}>
-            <Text variant="h2" className={styles.heading}>
-              Filament
-            </Text>
+            <div className={styles.heading}>
+              <Text variant="h2">Filament</Text>
+            </div>
             <div className={styles.rows}>
               {needs.map((need) => (
                 <NeedRow
@@ -269,6 +318,9 @@ function ProjectDetails({
                   closeCount={suggestSpools(need, needs, spools).close.length}
                   weightUnit={weightUnit}
                   isSaving={isSaving}
+                  picture={partPictures.get(need.key)}
+                  isHighlighted={need.key === highlightedKey}
+                  onHighlight={() => toggleHighlight(need.key)}
                   {...(canChange && {
                     onChoose: () => setOpen({ kind: 'spools', key: need.key }),
                     onRemoveSpool: (spoolId: string) => removeSpool(need, spoolId),
@@ -277,37 +329,6 @@ function ProjectDetails({
                 />
               ))}
             </div>
-
-            <div className={styles.filesHeading}>
-              <Text variant="h2">Files</Text>
-              {addButton}
-            </div>
-            <ul className={styles.rows}>
-              {files.map((file) => (
-                <FileRow
-                  key={file.id}
-                  file={file}
-                  weightUnit={weightUnit}
-                  isSaving={isSaving}
-                  actions={
-                    canChange
-                      ? {
-                          onPrinted: (unit, printed) => setPrinted(file, unit, printed),
-                          onAddSliced: (chosen) => void adding.start(chosen, file),
-                          onRemoveSliced: (bed) =>
-                            changeFiles.mutate({
-                              change: [
-                                { id: file.id, beds: file.beds.filter((_bed, i) => i !== bed) },
-                              ],
-                            }),
-                          onSetCopies: () => setOpen({ kind: 'copies', fileId: file.id }),
-                          onRemove: () => setOpen({ kind: 'remove', fileId: file.id }),
-                        }
-                      : undefined
-                  }
-                />
-              ))}
-            </ul>
           </div>
         </div>
       )}

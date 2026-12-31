@@ -20,6 +20,25 @@
   overflow-wrap: anywhere;
 }
 
+/* Scoped to outrank the card's own width and border. */
+.head .show {
+  flex: none;
+  width: 90px;
+  height: 70px;
+  overflow: hidden;
+}
+
+.head .show[aria-pressed='true'] {
+  border-color: var(--color-brand);
+}
+
+.picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
 /* A model can have dozens. */
 .parts {
   display: -webkit-box;
@@ -114,6 +133,15 @@
 @media (max-width: 640px) {
   .need {
     padding: 14px;
+  }
+
+  .head {
+    gap: 12px;
+  }
+
+  .head .show {
+    width: 72px;
+    height: 56px;
   }
 
   /* The amount goes under the name, so both have room. */

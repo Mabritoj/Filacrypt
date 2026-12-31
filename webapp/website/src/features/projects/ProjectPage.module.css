@@ -17,38 +17,42 @@
   margin: 12px 0 0;
 }
 
+/* As high as the tabs on the other side, so the cards under them start on one line. */
 .heading {
-  margin-bottom: 12px;
-}
-
-.filesHeading {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  margin: 28px 0 12px;
+  gap: 12px;
+  min-height: 41px;
+  margin-bottom: 14px;
 }
 
-/* The model stays in sight beside the lists, also while a spool is chosen in the panel on the right. */
+/* Scoped to outrank the space that tabs keep on other pages. */
+.pane > :first-child {
+  min-height: 41px;
+  margin-bottom: 14px;
+}
+
 .content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 28px;
-  margin-top: 24px;
+  margin-top: 16px;
 }
 
+.side,
 .lists {
   min-width: 0;
 }
 
+/* The model stays in sight beside the filaments, also while a spool is chosen in the panel on the right. */
 @media (min-width: 1181px) {
-  .withModel {
+  .content {
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     align-items: start;
   }
 
-  .model {
+  .side {
     position: sticky;
     top: 90px;
   }

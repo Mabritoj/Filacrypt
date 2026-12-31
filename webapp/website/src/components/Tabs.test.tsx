@@ -49,4 +49,28 @@ describe('Tabs', () => {
     expect(panel).toHaveTextContent('General settings');
     expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-controls', panel.id);
   });
+
+  it('can keep the panel of a tab that isn’t open, out of sight', () => {
+    renderWithProviders(
+      <>
+        <Tabs id="account" tabs={tabs} activeId="general" onChange={vi.fn()} />
+        <TabPanel tabsId="account" tabId="members" hidden>
+          Member list
+        </TabPanel>
+      </>,
+    );
+
+    expect(screen.getByText('Member list')).not.toBeVisible();
+    expect(screen.queryByRole('tabpanel')).not.toBeInTheDocument();
+  });
+
+  it('has its actions beside the tabs, not among them', () => {
+    renderWithProviders(
+      <Tabs tabs={tabs} activeId="general" onChange={vi.fn()} actions={<button>Invite</button>} />,
+    );
+
+    expect(screen.getByRole('tablist')).not.toContainElement(
+      screen.getByRole('button', { name: 'Invite' }),
+    );
+  });
 });

@@ -165,6 +165,11 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
         ]}
         activeId={tab}
         onChange={setTab}
+        actions={
+          <Button size="sm" variant="secondary">
+            Invite
+          </Button>
+        }
       />
       <TabPanel tabsId={`${idPrefix}-tabs`} tabId={tab}>
         <Text variant="bodySm">Panel for {tab}. Arrow keys switch tabs.</Text>

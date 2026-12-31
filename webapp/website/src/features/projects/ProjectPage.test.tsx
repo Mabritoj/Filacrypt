@@ -332,6 +332,7 @@ describe('files', () => {
     await openPage();
     add(await projectFile('vase.3mf'), gcodeFile('hook.gcode', '10.85, 5.52'));
 
+    fireEvent.click(await screen.findByRole('tab', { name: 'Files (2)' }));
     expect(await screen.findByRole('heading', { name: 'vase.3mf' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'hook.gcode' })).toBeInTheDocument();
     expect(sent.map(({ path }) => path)).toEqual(['/files', '/files']);
@@ -541,7 +542,7 @@ describe('the project itself', () => {
 
 describe('the model in 3D', () => {
   const view = () => screen.findByRole('img', { name: /^lamp\.3mf in 3D/ });
-  const section = () => within(screen.getByRole('region', { name: '3D view' }));
+  const section = () => within(screen.getByRole('tabpanel', { name: '3D view' }));
   const addLamp = async () =>
     chooseFiles(screen.getByRole('button', { name: 'Add files' }), await solidFile('lamp.3mf'));
   /** The colors on screen: "rrggbb" for each filament drawn last. */
@@ -571,6 +572,40 @@ describe('the model in 3D', () => {
     click(/^Choose a spool/, need(/PLA/));
     fireEvent.click(dialog().getByRole('button', { name: /Jet Black/ }));
     await waitFor(() => expect(drawn()).toEqual(['17171a', 'e8621d']));
+  });
+
+  it('shows the parts of each filament, and only those when asked', async () => {
+    await openPage();
+    await addLamp();
+    await view();
+    // jsdom has no layout, and so no scrollIntoView.
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    const show = await screen.findByRole('button', { name: 'Show only these parts, Orange PETG' });
+    expect(show).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(show);
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(show).toHaveAttribute('aria-pressed', 'true');
+    expect(section().getByText('Showing the parts for Orange PETG.')).toBeInTheDocument();
+    // The body is glass now.
+    expect(drawn()).toEqual(['999999', '999999']);
+
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+
+    click('Show everything', section());
+    expect(show).toHaveAttribute('aria-pressed', 'false');
+    expect(drawn()).toEqual(['26272f', 'e8621d']);
+  });
+
+  it('stays while the files are looked at', async () => {
+    await openPage();
+    await addLamp();
+    const model = await view();
+    fireEvent.click(screen.getByRole('tab', { name: 'Files (1)' }));
+    expect(screen.getByRole('heading', { name: 'lamp.3mf' })).toBeVisible();
+    expect(model).not.toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: '3D view' }));
+    expect(await view()).toBe(model);
   });
 
   it('is only downloaded when asked for', async () => {
@@ -640,6 +675,6 @@ describe('the model in 3D', () => {
   it('isn’t there for a project without one', async () => {
     project = mockProject;
     await openPage();
-    expect(screen.queryByRole('region', { name: '3D view' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument();
   });
 });

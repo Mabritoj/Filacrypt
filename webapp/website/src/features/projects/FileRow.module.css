@@ -59,8 +59,11 @@
   margin-left: auto;
 }
 
-/* The picture, the name and the menu in one line, the buttons under them. */
-@media (max-width: 640px) {
+/*
+ * The picture, the name and the menu in one line, the buttons under them: on
+ * phones, and on wide screens, where the files are in the narrower column.
+ */
+@media (max-width: 640px), (min-width: 1181px) {
   .head {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;

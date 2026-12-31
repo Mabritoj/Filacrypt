@@ -75,6 +75,8 @@ The project and its spools are made up.
 - **3D view:** a model you can turn, with each part in the color of the spool you picked for it. Before a spool is picked, the part has the color from the file. Only for a 3MF.
   - A file you just added opens by itself, because it's still on your device. A stored one can be large, so it shows its picture and a "View in 3D" button with its size.
   - On a wide screen the model stays beside the list, so you see its colors change. On a narrower one it's above the list.
+  - The model and the files share one place, on two tabs: "3D view" and "Files". "Add files" is beside the tabs. A project without a 3MF has only the files there.
+- **What a filament is for:** while the model is open, each filament has a small picture of just its parts. A click on it shows those parts in the large view, with the rest as grey glass.
 
 ## 4. Finding a spool
 

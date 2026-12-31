@@ -29,6 +29,11 @@ export interface NeedRowProps {
   onRemoveSpool?: (spoolId: string) => void;
   /** Opens what changes its color or material. */
   onCorrect?: () => void;
+  /** Its parts in 3D, while there is a model to see them in. */
+  picture?: string;
+  /** Whether the model shows only these parts. */
+  isHighlighted?: boolean;
+  onHighlight?: () => void;
   /** A change to its spools is being saved. */
   isSaving?: boolean;
 }
@@ -82,6 +87,9 @@ export function NeedRow({
   onChoose,
   onRemoveSpool,
   onCorrect,
+  picture,
+  isHighlighted = false,
+  onHighlight,
   isSaving,
 }: NeedRowProps) {
   const headingId = useId();
@@ -118,6 +126,21 @@ export function NeedRow({
             {text}
           </Badge>
         </div>
+        {picture && (
+          <Card
+            as="button"
+            type="button"
+            tone="sunken"
+            padding="none"
+            interactive
+            aria-pressed={isHighlighted}
+            aria-label={`Show only these parts, ${name}`}
+            onClick={onHighlight}
+            className={styles.show}
+          >
+            <img src={picture} alt="" className={styles.picture} />
+          </Card>
+        )}
       </div>
 
       <div className={styles.spools}>

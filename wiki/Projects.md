@@ -52,6 +52,10 @@ If the spool you choose isn't enough, the next one is suggested, until it adds u
 
 A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the color of the spool you chose for it. Before you choose one, it has the color from the file.
 
+The project's files are on the tab beside it.
+
+Each filament also has a small picture of just its parts. Click it, and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so they are there once it's open.
+
 ```mermaid
 sequenceDiagram
     participant B as Your browser

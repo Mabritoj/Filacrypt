@@ -12,6 +12,10 @@ export interface ModelViewProps {
   shapes: Shapes;
   /** `#rrggbb` by filament. */
   colors: ReadonlyMap<number, string>;
+  /** Shows only the parts of these filaments in color. */
+  highlight?: number[];
+  /** Called with a way to take pictures of parts, and with nothing once that's over. */
+  onReady?: (takePictures: Drawing['takePictures'] | undefined) => void;
   /** What it shows, for someone who can't see it. */
   label: string;
   className?: string;
@@ -35,7 +39,14 @@ const KEYS: Record<string, (look: Look) => Partial<Look>> = {
 };
 
 /** A model to turn and zoom: drag, two fingers or the wheel, the buttons, or the keyboard. */
-export function ModelView({ shapes, colors, label, className }: ModelViewProps) {
+export function ModelView({
+  shapes,
+  colors,
+  highlight,
+  onReady,
+  label,
+  className,
+}: ModelViewProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const drawingRef = useRef<Drawing | undefined>(undefined);
   const lookRef = useRef(START);
@@ -60,6 +71,7 @@ export function ModelView({ shapes, colors, label, className }: ModelViewProps) 
     if (!drawing) return;
 
     drawing.draw(START);
+    onReady?.(drawing.takePictures);
     const observer = new ResizeObserver(() => drawing.draw(lookRef.current));
     observer.observe(canvas);
     // React's own listener can't keep the page from scrolling.
@@ -76,12 +88,14 @@ export function ModelView({ shapes, colors, label, className }: ModelViewProps) 
       cancelAnimationFrame(frameRef.current);
       observer.disconnect();
       canvas.removeEventListener('wheel', onWheel);
+      onReady?.(undefined);
       drawing.dispose();
       drawingRef.current = undefined;
     };
-  }, [shapes]);
+  }, [shapes, onReady]);
 
   useEffect(() => drawingRef.current?.setColors(colors), [colors, shapes]);
+  useEffect(() => drawingRef.current?.setHighlight(highlight), [highlight, shapes]);
 
   function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
     event.currentTarget.setPointerCapture(event.pointerId);
