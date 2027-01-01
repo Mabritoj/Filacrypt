@@ -1,7 +1,6 @@
 import { cx } from '../utils/cx';
-import { SpoolIcon } from './icons';
 import styles from './LoadingSpool.module.css';
-import spinStyles from './spoolSpin.module.css';
+import { VaultSpinner } from './VaultSpinner';
 
 export interface LoadingSpoolProps {
   /** What is loading, e.g. "Loading projects…". Also announced to screen readers. */
@@ -15,7 +14,7 @@ export interface LoadingSpoolProps {
 export function LoadingSpool({ message, size = 'lg', className }: LoadingSpoolProps) {
   return (
     <div className={cx(styles.wrap, styles[size], className)} role="status">
-      <SpoolIcon size={size === 'lg' ? 180 : 24} className={cx(styles.icon, spinStyles.spin)} />
+      <VaultSpinner size={size === 'lg' ? 180 : 24} className={styles.icon} />
       <p className={styles.message}>{message}</p>
     </div>
   );

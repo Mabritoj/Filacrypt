@@ -1,6 +1,6 @@
 import { Card } from '../../components/Card';
-import { ModelIcon, SpoolIcon } from '../../components/icons';
-import spinStyles from '../../components/spoolSpin.module.css';
+import { ModelIcon } from '../../components/icons';
+import { VaultSpinner } from '../../components/VaultSpinner';
 import { cx } from '../../utils/cx';
 import type { Picture } from './model/pictures';
 import styles from './PictureButton.module.css';
@@ -18,7 +18,7 @@ export function PictureButton({ picture, label, isPressed, onClick }: PictureBut
   if (picture.state === 'drawing') {
     return (
       <span className={cx(styles.show, styles.drawing)} aria-hidden="true">
-        <SpoolIcon size={26} className={spinStyles.spin} />
+        <VaultSpinner size={26} />
       </span>
     );
   }
