@@ -12,6 +12,7 @@ import { EmptyState } from './EmptyState';
 import { ErrorMessage } from './ErrorMessage';
 import { IconButton } from './IconButton';
 import { BellIcon, GearIcon } from './icons';
+import { LoadingSpool } from './LoadingSpool';
 import { Popover } from './Popover';
 import { Text } from './Text';
 import { VisuallyHidden } from './VisuallyHidden';
@@ -75,6 +76,11 @@ export function NotificationBell() {
         {isLoadingError && (
           <div className={styles.error}>
             <ErrorMessage message="Your notifications didn't load. Reload the page to try again." />
+          </div>
+        )}
+        {!data && !isLoadingError && (
+          <div className={styles.loading}>
+            <LoadingSpool message="Loading notifications…" size="sm" />
           </div>
         )}
         {data && notifications.length === 0 && (

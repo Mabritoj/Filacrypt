@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { Select } from '../../components/Select';
 import { Text } from '../../components/Text';
 import { formatRelativeTime } from '../../utils/format';
@@ -21,8 +22,11 @@ export interface ConnectionsSectionProps {
 /** Other programs that load spools and report prints, and which printers theirs are. */
 export function ConnectionsSection({ workspaceId }: ConnectionsSectionProps) {
   const headingId = useId();
-  const { data: connections, isLoadingError, error } = useConnections(workspaceId);
-  const { data: printers } = usePrinters(workspaceId);
+  const connectionsQuery = useConnections(workspaceId);
+  const printersQuery = usePrinters(workspaceId);
+  const { data: connections } = connectionsQuery;
+  const { data: printers } = printersQuery;
+  const failed = [connectionsQuery, printersQuery].find(({ isLoadingError }) => isLoadingError);
   const deleteConnection = useDeleteConnection(workspaceId);
   const [adding, setAdding] = useState(false);
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
@@ -42,7 +46,10 @@ export function ConnectionsSection({ workspaceId }: ConnectionsSectionProps) {
         <Button onClick={() => setAdding(true)}>Add connection</Button>
       </div>
 
-      {isLoadingError && <ErrorMessage message={error.message} />}
+      {failed?.error && <ErrorMessage message={failed.error.message} />}
+      {!failed && !(connections && printers) && (
+        <LoadingSpool message="Loading connections…" size="sm" className={styles.loading} />
+      )}
       {connections && printers && connections.length > 0 && (
         <ul className={styles.list}>
           {connections.map((connection) => (

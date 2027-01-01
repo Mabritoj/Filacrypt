@@ -3,6 +3,7 @@ import { useNotificationSettings, useUpdateNotificationSetting } from '../../api
 import type { NotificationKind, Workspace } from '../../api/types';
 import { usePreferences } from '../../api/user';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { Switch } from '../../components/Switch';
 import { Text } from '../../components/Text';
 import { canFilament } from '../../utils/permissions';
@@ -40,6 +41,7 @@ export function NotificationsSection({ workspace }: NotificationsSectionProps) {
       description="What the bell at the top tells you about. This is for you only, and saved right away."
     >
       {isLoadingError && <ErrorMessage message={error.message} />}
+      {!settings && !isLoadingError && <LoadingSpool message="Loading your settings…" size="sm" />}
       {update.error && <ErrorMessage message={update.error.message} />}
       <ul className={styles.list}>
         {canUpdate &&

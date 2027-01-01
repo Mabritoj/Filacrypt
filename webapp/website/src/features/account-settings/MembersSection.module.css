@@ -65,3 +65,7 @@
   display: flex;
   gap: 12px;
 }
+
+.loading {
+  margin-bottom: 20px;
+}

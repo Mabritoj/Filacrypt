@@ -6,11 +6,11 @@ import spinStyles from './spoolSpin.module.css';
 describe('LoadingSpool', () => {
   it('renders the given message', () => {
     render(<LoadingSpool message="Loading spool…" />);
-    expect(screen.getByText('Loading spool…')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading spool…');
   });
 
-  it('applies the shared spin animation to its icon', () => {
-    const { container } = render(<LoadingSpool message="Loading spool…" />);
+  it.each(['sm', 'lg'] as const)('spins at size %s', (size) => {
+    const { container } = render(<LoadingSpool message="Loading spool…" size={size} />);
     expect(container.querySelector('svg')).toHaveClass(spinStyles.spin);
   });
 });

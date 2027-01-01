@@ -17,13 +17,3 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-
-/* An outline about as tall as a printer, so the page doesn't jump. */
-.placeholder {
-  min-height: 216px;
-}
-
-.printers[aria-hidden] {
-  margin-top: 26px;
-  opacity: 0.5;
-}

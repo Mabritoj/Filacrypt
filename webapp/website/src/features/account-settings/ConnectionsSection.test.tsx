@@ -72,6 +72,17 @@ describe('ConnectionsSection', () => {
     expect(sent[0].body).toEqual({ printers: [{ id: 'theirs-core', printerId: 'printer-core' }] });
   });
 
+  it.each(['connections', 'printers'])(
+    'says that it loads, and when the %s did not',
+    async (what) => {
+      server.use(http.get(`${API}/${what}`, () => new HttpResponse(null, { status: 500 })));
+      show();
+      expect(screen.getByRole('status')).toHaveTextContent('Loading connections…');
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    },
+  );
+
   it('leaves a printer out, and says why it could not', async () => {
     server.use(
       http.patch(`${API}/connections/connection-1`, async ({ request }) => {

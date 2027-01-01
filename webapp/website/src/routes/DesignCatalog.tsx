@@ -13,6 +13,7 @@ import { Breadcrumb } from '../components/Breadcrumb';
 import { ColorSwatch } from '../components/ColorSwatch';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field } from '../components/Field';
+import { LoadingSpool } from '../components/LoadingSpool';
 import { FileButton } from '../components/FileButton';
 import { IconButton } from '../components/IconButton';
 import {
@@ -456,6 +457,13 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <ProgressBar label="Remaining" value={72} />
           <ProgressBar label="Low" value={12} tone="warning" />
           <ProgressBar label="Memory used" value={168} max={316} size="sm" />
+        </div>
+      </Section>
+
+      <Section title="LoadingSpool">
+        <div className={styles.row}>
+          <LoadingSpool message="Loading projects…" />
+          <LoadingSpool message="Loading spools…" size="sm" />
         </div>
       </Section>
 

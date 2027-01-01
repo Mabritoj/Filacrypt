@@ -5,6 +5,7 @@ import { usePreferences } from '../../api/user';
 import type { PrintOutcome, Spool, UsageEvent } from '../../api/types';
 import { Card } from '../../components/Card';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { IconButton } from '../../components/IconButton';
 import { ChevronDownIcon, MoreIcon } from '../../components/icons';
 import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
@@ -112,8 +113,13 @@ export function UsageHistory({ workspaceId, spool, canUpdate }: UsageHistoryProp
         </Text>
       </div>
       {isLoadingError && (
-        <div className={styles.error}>
+        <div className={styles.notice}>
           <ErrorMessage message="The history didn't load. Reload the page to try again." />
+        </div>
+      )}
+      {!entries && !isLoadingError && (
+        <div className={styles.notice}>
+          <LoadingSpool message="Loading the history…" size="sm" />
         </div>
       )}
       {entries && (
