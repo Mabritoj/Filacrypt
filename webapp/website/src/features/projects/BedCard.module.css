@@ -41,6 +41,15 @@
   font-weight: 600;
 }
 
+.buttons {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 50%;
+}
+
 @media (max-width: 640px) {
   .bed {
     padding: 14px;

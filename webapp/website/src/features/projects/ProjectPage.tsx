@@ -37,6 +37,7 @@ import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { FilesPane, type FilesTab } from './FilesPane';
 import { NeedRow } from './NeedRow';
+import { planBeds } from './planBeds';
 import type { Highlight } from './model/ModelSection';
 import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
@@ -48,6 +49,7 @@ import { SlicedHint } from './SlicedHint';
 import { SpoolsPanel } from './SpoolsPanel';
 import { suggestSpools } from './suggest';
 import { useAddFiles } from './useAddFiles';
+import { useReadBeds } from './useReadBeds';
 import styles from './ProjectPage.module.css';
 
 /** One project: the filament it needs, the spools for it, and its files. */
@@ -126,14 +128,15 @@ export function ProjectPage() {
 type Open =
   | { kind: 'rename' }
   | { kind: 'delete' }
-  | { kind: 'spools'; key: string }
+  | { kind: 'spools'; key: string; instead?: string[] }
   | { kind: 'correct'; key: string }
   | { kind: 'copies'; fileId: string }
   | { kind: 'remove'; fileId: string };
 
-/** What the 3D view shows of a model. Filaments go by key here too. */
-type Shown =
-  { kind: 'parts'; key: string } | { kind: 'bed'; key: string; fileId: string; bed: number };
+interface ShownBed {
+  fileId: string;
+  bed: number;
+}
 
 interface ProjectDetailsProps {
   workspaceId: string;
@@ -157,13 +160,17 @@ function ProjectDetails({
   const [tab, setTab] = useState<FilesTab>('view');
   const [list, setList] = useState('filament');
   const adding = useAddFiles(workspaceId, project, (added) => {
-    if (added.some(({ kind }) => kind === 'model')) setTab('view');
+    if (!added.some(({ kind }) => kind === 'model')) return;
+    setTab('view');
+    openModelOf(undefined);
   });
   const [pictures, setPictures] = useState<Pictures>(new Map());
-  /** The model in the 3D view. */
+  /** The model that was picked for the 3D view. */
   const [openId, setOpenId] = useState<string>();
-  /** What it shows: the parts of a filament, or a bed. */
-  const [shown, setShown] = useState<Shown>();
+  /** The filament it shows the parts of, by key. Until the other tab is opened. */
+  const [shownKey, setShownKey] = useState<string>();
+  /** The bed it shows on the tab with beds, or `null` for all of them. Until one is picked, the first. */
+  const [pickedBed, setPickedBed] = useState<ShownBed | null>();
   const renameProject = useRenameProject(workspaceId, project.id);
   const deleteProject = useDeleteProject(workspaceId);
   const changeFiles = useChangeFiles(workspaceId, project.id);
@@ -172,17 +179,27 @@ function ProjectDetails({
   const [open, setOpenState] = useState<Open | null>(null);
 
   const { files } = project;
-  const models = useShownModels(workspaceId, files);
   const needs = readNeeds(project, spools);
-  const highlighted = ((): Highlight | undefined => {
-    if (shown?.kind !== 'parts') return shown;
-    const need = needs.find(({ key }) => key === shown.key);
-    return need && { kind: 'parts', need };
-  })();
   // One that is asked about has to be open, for the pictures of its beds.
   const askedId = adding.choices.flatMap(({ model }) => ('fileId' in model ? model.fileId : []))[0];
+  const { models, openModel } = useShownModels(workspaceId, files, askedId ?? openId);
   const canChange = canFilament(workspace, 'update');
   const hasBeds = files.reduce((sum, { bedCount }) => sum + bedCount, 0) > 1;
+  const isByBed = hasBeds && list === 'beds';
+  // Only once it's asked for: it can take a download.
+  const beds = useReadBeds(workspaceId, isByBed ? files : [], canChange);
+  const plans = planBeds(beds.files, needs);
+  const shownBed = ((): ShownBed | undefined => {
+    if (!isByBed || pickedBed === null) return undefined;
+    if (pickedBed && models.some(({ id }) => id === pickedBed.fileId)) return pickedBed;
+    const first = plans.find(({ fileId, number }) => number && fileId === openModel?.id);
+    return first && { fileId: first.fileId, bed: first.number! };
+  })();
+  const highlighted = ((): Highlight | undefined => {
+    if (isByBed) return shownBed && { kind: 'bed', ...shownBed };
+    const need = needs.find(({ key }) => key === shownKey);
+    return need && { kind: 'parts', need };
+  })();
   const isSaving = changeFiles.isPending || changeFilament.isPending || adding.isSaving;
   const close = () => setOpenState(null);
   /** Starts clean: what went wrong the last time is over. */
@@ -216,10 +233,27 @@ function ProjectDetails({
     });
   }
 
-  /** Shows only this in 3D, or everything again when it did already. */
-  function toggle(next: Shown) {
-    setShown(next.key === shown?.key ? undefined : next);
-    if (next.kind === 'bed') setOpenId(next.fileId);
+  /** Another model starts at its first bed. */
+  function openModelOf(fileId?: string) {
+    setOpenId(fileId);
+    setPickedBed(undefined);
+  }
+
+  function showAll() {
+    if (isByBed) setPickedBed(null);
+    else setShownKey(undefined);
+  }
+
+  /** Shows only these parts in 3D, or everything again when it did already. */
+  function toggleParts(key: string) {
+    setShownKey(key === shownKey ? undefined : key);
+    showPane('view');
+  }
+
+  function toggleBed(next: ShownBed) {
+    const isShown = next.fileId === shownBed?.fileId && next.bed === shownBed.bed;
+    setPickedBed(isShown ? null : next);
+    setOpenId(next.fileId);
     showPane('view');
   }
 
@@ -254,8 +288,8 @@ function ProjectDetails({
           weightUnit={weightUnit}
           isSaving={isSaving}
           picture={pictures.get(need.key)}
-          isHighlighted={need.key === shown?.key}
-          onHighlight={() => toggle({ kind: 'parts', key: need.key })}
+          isHighlighted={need.key === shownKey}
+          onHighlight={() => toggleParts(need.key)}
           {...(canChange && {
             onChoose: () => setOpen({ kind: 'spools', key: need.key }),
             onRemoveSpool: (spoolId: string) => removeSpool(need, spoolId),
@@ -327,17 +361,14 @@ function ProjectDetails({
               workspaceId={workspaceId}
               fileCount={files.length}
               models={models}
+              openModel={openModel}
               needs={needs}
               tab={tab}
               onTabChange={setTab}
               addButton={addButton}
               highlighted={highlighted}
-              onShowAll={() => setShown(undefined)}
-              openId={askedId ?? openId}
-              onOpen={(id) => {
-                setOpenId(id);
-                if (shown?.kind === 'bed') setShown(undefined);
-              }}
+              onShowAll={showAll}
+              onOpen={openModelOf}
               startOver={list}
               onPictures={setPictures}
             >
@@ -382,26 +413,23 @@ function ProjectDetails({
                   activeId={list}
                   onChange={(next) => {
                     setList(next);
-                    setShown(undefined);
+                    setShownKey(undefined);
                   }}
                 />
                 {/* A new one for each tab, so it starts at its top. */}
                 <TabPanel key={list} tabsId={listsId} tabId={list}>
                   {list === 'beds' ? (
                     <BedList
-                      workspaceId={workspaceId}
-                      files={files}
-                      needs={needs}
+                      plans={plans}
+                      beds={beds}
                       printers={printers}
                       weightUnit={weightUnit}
                       pictures={pictures}
-                      highlightedKey={shown?.key}
-                      onHighlight={(fileId, bed) =>
-                        toggle({ kind: 'bed', key: bedKey(fileId, bed), fileId, bed })
-                      }
+                      highlightedKey={shownBed && bedKey(shownBed.fileId, shownBed.bed)}
+                      onHighlight={(fileId, bed) => toggleBed({ fileId, bed })}
                       isSaving={isSaving || adding.isBusy}
                       {...(canChange && {
-                        onChoose: (key) => setOpen({ kind: 'spools', key }),
+                        onChoose: (key, instead) => setOpen({ kind: 'spools', key, instead }),
                         onAddSliced: (chosen, model, bed) => void adding.start(chosen, model, bed),
                       })}
                     />
@@ -454,6 +482,7 @@ function ProjectDetails({
           workspaceId={workspaceId}
           projectId={project.id}
           need={openNeed}
+          instead={open.instead}
           needs={needs}
           spools={spools}
           printers={printers}
