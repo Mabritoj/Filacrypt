@@ -121,7 +121,7 @@ When it finishes, keep the terminal open — the **Outputs** section it prints h
 
 ## Step 7 — Create your user account
 
-Cognito self-signup is disabled, so you create your own account by hand. Sign-in is passwordless (an emailed 6-digit code), so there's no password to set here:
+Cognito self-signup is disabled, so you create your own account by hand. Sign-in is passwordless (an emailed 8-digit code), so there's no password to set here:
 ```bash
 aws cognito-idp admin-create-user \
   --user-pool-id <pool-id-from-step-6-outputs> \
@@ -149,6 +149,27 @@ Then:
 npm run dev
 ```
 Open [http://localhost:3000](http://localhost:3000), sign in with the email from Step 7, and enter the code that arrives.
+
+## Step 9 — Keep logs for 30 days
+
+Lambda makes a log group for each function by itself, and keeps what's in it forever. Set them to 30 days once, like the API's own log. Run this in [AWS CloudShell](https://console.aws.amazon.com/cloudshell/home), or in any shell with your credentials:
+
+```bash
+for name in chat cognito-triggers health identity model-cleanup permission-authorizer projects workspace; do
+  group="/aws/lambda/filacrypt-$name"
+  aws logs create-log-group --log-group-name "$group" --region us-east-1 2>/dev/null || true   # fails if it's there already, which is fine
+  aws logs put-retention-policy --log-group-name "$group" --retention-in-days 30 --region us-east-1
+done
+```
+
+To check, this lists all eight with `30` behind them:
+
+```bash
+aws logs describe-log-groups --log-group-name-prefix /aws/lambda/filacrypt- --region us-east-1 \
+  --query "logGroups[].[logGroupName,retentionInDays]" --output table
+```
+
+Logs older than 30 days are deleted within a few days. A new function needs the same once.
 
 ## Troubleshooting
 
