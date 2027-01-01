@@ -1,13 +1,14 @@
 import { COLOR_FAMILIES, SPOOL_STATUSES } from 'spool-service';
+import type { Step } from './stream.js';
 import { MATERIAL_TYPES, MATERIAL_TAGS } from './vocabularies.js';
 
 /**
- * The inventory tools the assistant may call, and how often it may call them.
- * Pure data: handleChat runs each tool, and assistant-service owns the model,
+ * The tools the assistant may call, and how often it may call them. Every one
+ * of them only reads. Pure data: handleChat runs each tool, and assistant-service owns the model,
  * prompt and token limit.
  */
 
-export const MAX_TOOL_ITERATIONS = 5;
+export const MAX_TOOL_ITERATIONS = 8;
 
 export const DIAMETERS_MM = [1.75, 2.85, 3];
 
@@ -21,7 +22,8 @@ export const TOOL_DEFINITIONS = [
     description:
       'Search the filament spools in this workspace. All parameters are optional and combine with AND. ' +
       'Call with no parameters to list every spool. Use this for any question about which spools exist, ' +
-      'what colours or materials are on hand, or what is running low.',
+      'what colours or materials are on hand, where a spool is, or what is running low. Returns how many ' +
+      'there are, their filament together in grams, and each spool. Its spools are shown as cards.',
     input_schema: {
       type: 'object',
       additionalProperties: false,
@@ -29,7 +31,9 @@ export const TOOL_DEFINITIONS = [
         colorFamily: {
           type: 'string',
           enum: [...COLOR_FAMILIES],
-          description: 'Filter by colour name, resolved from each spool\'s hex colour.',
+          description:
+            'Filter by colour name, resolved from each spool\'s hex colour. A spool can be called something else: ' +
+            'when this finds nothing, try the colour in nameContains.',
         },
         materialType: {
           type: 'string',
@@ -66,7 +70,7 @@ export const TOOL_DEFINITIONS = [
     description:
       'Get every field for one spool, including nozzle, bed and chamber temperatures, drying profile, ' +
       'purchase information and NFC tag state. Use this after search_spools when the question needs ' +
-      'print settings or other detail.',
+      'print settings or other detail. The spool is shown as a card.',
     input_schema: {
       type: 'object',
       additionalProperties: false,
@@ -78,7 +82,91 @@ export const TOOL_DEFINITIONS = [
     name: 'get_workspace_summary',
     description:
       'Totals across the whole workspace: spool count, total filament remaining in grams, number of ' +
-      'distinct brands, how many spools are low, and a count per material type.',
+      'distinct brands, how many spools are low, and the count and grams per material type.',
     input_schema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
   },
+  {
+    name: 'get_spool_history',
+    description:
+      'What happened to one spool, the latest first: the prints made from it, the times its weight was set by ' +
+      'hand, and when it was added. Returns how much prints took from it in total. The spool is shown as a card.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { spoolId: { type: 'string', description: 'The spool id from search_spools.' } },
+      required: ['spoolId'],
+    },
+  },
+  {
+    name: 'list_printers',
+    description:
+      'The printers, and which spool is in each of their slots now. Use this for what is loaded, which slots ' +
+      'are empty, or whether the loaded spools are enough. With nameContains, the loaded spools are shown as cards.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        nameContains: { type: 'string', description: 'Part of the name of the printer, when the question is about one.' },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'list_prints',
+    description:
+      'Prints, the latest first, and what they used. All parameters are optional and combine with AND. Returns ' +
+      'how many there are, how each ended, and the grams they used in total and per material, over all of them. ' +
+      'Only the latest are listed one by one. Use this for what was printed, when, on which printer, how much ' +
+      'filament prints used in some time, or which prints still need someone to say which spool they used.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        from: { type: 'string', description: 'The first day, as YYYY-MM-DD, in the time zone of the person.' },
+        to: { type: 'string', description: 'The last day, as YYYY-MM-DD. That day counts too.' },
+        nameContains: { type: 'string', description: 'Part of the name of what was printed.' },
+        printerNameContains: { type: 'string', description: 'Part of the name of the printer.' },
+        needsSpoolOnly: { type: 'boolean', description: 'Only prints for which a spool still has to be chosen.' },
+      },
+      required: [],
+    },
+  },
+  {
+    name: 'list_projects',
+    description:
+      'The projects, changed last first. A project is a set of print files with the spools chosen for them. ' +
+      'Returns how much of each is printed, and for each filament the grams still to print and whether the ' +
+      'chosen spools are enough.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { nameContains: { type: 'string', description: 'Part of the name of the project.' } },
+      required: [],
+    },
+  },
+  {
+    name: 'get_project',
+    description:
+      'One project in full: its files and beds with how often each is printed, and for each filament its parts, ' +
+      'the grams still to print, the chosen spools with what they have left, and how much is missing. To find ' +
+      'a spool for a filament that has none, use search_spools. The chosen spools are shown as cards.',
+    input_schema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { projectId: { type: 'string', description: 'The project id from list_projects.' } },
+      required: ['projectId'],
+    },
+  },
 ];
+
+/** What the page says is being looked at while a tool runs. */
+export const STEPS: Record<string, Step> = {
+  search_spools: 'spools',
+  get_spool_details: 'spools',
+  get_workspace_summary: 'spools',
+  get_spool_history: 'history',
+  list_printers: 'printers',
+  list_prints: 'prints',
+  list_projects: 'projects',
+  get_project: 'projects',
+};

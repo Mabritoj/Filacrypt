@@ -108,8 +108,8 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
     - material type, status and tag are filtered in DynamoDB;
     - colour, brand, name, location and diameter are filtered in code;
     - low stock means strictly below the threshold.
-  - `summarizeSpools(workspaceId, lowStockThresholdG)`: spool count, grams remaining, brand count, low-stock count, and a count per material.
-- **Used by:** workspace (spool routes), projects (`findExisting`), chat (the `search_spools`, `get_spool_details` and `get_workspace_summary` tools).
+  - `summarizeSpools(workspaceId, lowStockThresholdG)`: spool count, grams remaining, brand count, low-stock count, and a count and the grams remaining per material.
+- **Used by:** workspace (spool routes), projects (`findExisting`), chat (its tools).
 
 ### printer-service
 
@@ -127,7 +127,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `loadByTag`: the spool whose tag a printer read, or an empty slot when it isn't clear which that is. It remembers the tag, so reading it again never takes out what someone put there since.
   - `unloadSpool(spoolId)`: from whichever slot it is in.
   - `spoolsInSlot(printerId, slot, from, to)`: the spools that were there between two moments, from the load records.
-- **Used by:** workspace (printer and connection routes; DELETE spool; POST print).
+- **Used by:** workspace (printer and connection routes; DELETE spool; POST print), chat (its tools).
 
 ### print-service
 
@@ -140,9 +140,9 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **Main methods:**
   - `recordPrint(workspaceId, input, printer, spoolsInSlots, recordedBy, connectionName?)`: returns the print, whether it is new, and what it did to each spool's weight. The orchestrator finds the spools first, through spool-service (tags) and printer-service (load records).
   - `assignSpool`: chooses a spool for a slot that needs one, or moves all or part of a slot to another spool. 409 `PRINT_CHANGED` when someone else was first.
-  - `getPrint`, `listWaiting`
+  - `getPrint`, `listWaiting`, `listPrints` (all of a workspace, the latest first)
   - `stopWaiting(printerIds)`: forgets what these printers still have waiting, when they are left out.
-- **Used by:** workspace (print routes; PATCH connection).
+- **Used by:** workspace (print routes; PATCH connection), chat (its tools).
 
 ### connection-service
 
@@ -164,8 +164,8 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **A project and its files change together.** The project has a `version`, and every change is one transaction that only goes through if it is still what was read. Otherwise it starts over from what is there now, and after a few times it answers 409 `PROJECT_CHANGED`. So two people changing one project both get their change, and a filament that is corrected changes in every file or in none.
 - **A filament is its color and material**, not its number in a file: files that need the same one share its spools. Correcting one into another makes them one, and a choice goes when the last file that needs it does.
 - **Main methods:** `listProjects` (without the pictures of files), `getProject`, `createProject`, `renameProject`, `deleteProject`; `addFile`, `updateFile`, `deleteFile`; `changeFilament`; `findFile`, `setModel`, `requireRoomFor`. What removes files returns them, so their models can go too.
-- **What to print and which spool is enough** is worked out on the website, from these numbers and the spools.
-- **Used by:** projects. Its orchestrators check through spool-service that a chosen spool exists.
+- **What a project needs** is worked out from its files: on the website for its pages (`features/projects/needs.ts`), and by `projectNeeds` and `printProgress` in `needs.ts` here for the assistant. `handlers/__tests__/project-needs.test.ts` checks that both say the same.
+- **Used by:** projects, chat (its tools). Its orchestrators check through spool-service that a chosen spool exists.
 
 ### model-service
 
@@ -232,7 +232,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `deleteForSpool(spoolId)`
 
   Callers must confirm the spool belongs to the workspace first (see the key layout above).
-- **Used by:** workspace (POST and PATCH spool record the weight; GET spool usage; DELETE spool removes the spool's history too), account-service.
+- **Used by:** workspace (POST and PATCH spool record the weight; GET spool usage; DELETE spool removes the spool's history too), chat (`get_spool_history`), account-service.
 
 ### user-service
 
@@ -266,10 +266,10 @@ This is the one service allowed to use other services. member-service, workspace
 
 **The chat assistant: which model answers, what it is told, how long it may answer.**
 
-- **Owns:** the Bedrock model ID (Claude Haiku 4.5, through the `us.` inference profile), the system prompt and the token limit (4096).
-- **The model ID is pinned in two places.** The ChatFunction IAM policy in `template.yaml` allows exactly this inference profile, so changing the model means changing both.
-- **Main method:** `streamTurn(messages, tools, onText)` streams one model turn and returns the finished turn. The model client is passed in through the constructor.
-- **Not here:** the conversation loop and the tool schemas live in the chat handler (`orchestrators/handleChat.ts`, `util/tools.ts`), because running a tool means coordinating spool-service and workspace-service.
+- **Owns:** the Bedrock model ID (Claude Haiku 5.5, through the `us.` inference profile), the system prompt, the effort (`low`: it looks things up, it doesn't solve puzzles) and the token limit (8192, which also covers its thinking).
+- **The model ID is pinned in three places.** The ChatFunction IAM policy in `template.yaml` and the permissions boundary (`codepipeline/iam/webapp-boundary-policy.json`) allow exactly this inference profile, so changing the model means changing all three. The boundary is published by hand.
+- **Main method:** `streamTurn(messages, tools, context, onText)` streams one model turn and returns the finished turn. `context` is what is true for this question only, such as the date. It comes after the prompt, so the prompt and the tools can be cached. The model client is passed in through the constructor.
+- **Not here:** the conversation loop, the tool schemas and what the model gets to see of a record live in the chat handler (`orchestrators/handleChat.ts`, `util/tools.ts`, `util/answers.ts`), because running a tool means coordinating several services. Every tool gets its workspace from the request that was checked, never from the model.
 - **Used by:** chat.
 
 ---
@@ -387,7 +387,7 @@ fields @timestamp, @log, service, level, message, reason, status
 | **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage, live-update, notification | data-layer, live-channel |
 | **identity** | `/me`, `/me/deletion-impact`, `/me/notifications`, `/me/notification-settings`, `/user/setup` (Cognito JWT authorizer) | 9 | account (facade), user, notification | data-layer, user-directory, background-work |
 | **projects** | 12 API routes behind the permission authorizer | 12 | project, model, spool, member, live-update | data-layer, model-store, live-channel |
-| **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace | data-layer, assistant-model |
+| **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace, printer, print, project, usage | data-layer, assistant-model |
 | **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 2 (`handleAuthorize` for people, `handleAuthorizeConnection` for a connection's key) | member, connection | data-layer |
 | **model-cleanup** | Started by identity when a workspace is deleted | 1 (`handleRemoveModels`) | model | model-store |
 | **cognito-triggers** | Cognito `CustomMessage` trigger | 1 (`handleSignInCodeMessage`) | none | none |

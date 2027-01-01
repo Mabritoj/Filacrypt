@@ -26,7 +26,7 @@ function answerWith(...events: object[]) {
   server.use(http.post(CHAT, () => HttpResponse.text(lines.join(''))));
 }
 
-const badge = () => screen.getByRole('button', { name: /inventory assistant chat/i });
+const badge = () => screen.getByRole('button', { name: /assistant chat/i });
 
 function openChat() {
   renderWithProviders(<ChatWidget />);
@@ -60,11 +60,11 @@ describe('ChatWidget', () => {
 
   test('opens and closes from its button, and closes from inside', () => {
     openChat();
-    expect(badge()).toHaveAccessibleName('Close inventory assistant chat');
+    expect(badge()).toHaveAccessibleName('Close assistant chat');
 
     fireEvent.click(badge());
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(badge()).toHaveAccessibleName('Open inventory assistant chat');
+    expect(badge()).toHaveAccessibleName('Open assistant chat');
 
     fireEvent.click(badge());
     fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
@@ -93,6 +93,64 @@ describe('ChatWidget', () => {
 
     expect(await screen.findByRole('link', { name: /galaxy black/i })).toBeInTheDocument();
     expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  test('offers questions, and asks the one that is chosen', async () => {
+    answerWith({ type: 'text', delta: 'Nothing is low.' });
+    openChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Am I running low on anything?' }));
+
+    expect(await screen.findByText('Nothing is low.')).toBeInTheDocument();
+    expect(screen.getByText('Am I running low on anything?').closest('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /black filament/ })).not.toBeInTheDocument();
+  });
+
+  test('says what it is looking at while the answer is on its way', async () => {
+    let finish!: () => void;
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            `{"type":"step","lookingAt":"projects"}\n{"type":"spools","ids":["${mockSpools[0].id}"]}\n`,
+          ),
+        );
+        finish = () => {
+          controller.enqueue(
+            new TextEncoder().encode('{"type":"text","delta":"All done."}\n{"type":"done"}\n'),
+          );
+          controller.close();
+        };
+      },
+    });
+    server.use(http.post(CHAT, () => new HttpResponse(body)));
+    ask('What is left?');
+
+    expect(await screen.findByText('Looking at the projects…')).toBeInTheDocument();
+    expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'true');
+    // Cards wait for the answer, or they would be above it.
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    finish();
+    expect(await screen.findByText('All done.')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'false'));
+    expect(
+      screen.getByRole('link', { name: new RegExp(mockSpools[0].materialName) }),
+    ).toBeVisible();
+  });
+
+  test('can start over', async () => {
+    answerWith({ type: 'text', delta: 'Three.' });
+    ask('How many?');
+    await screen.findByText('Three.');
+
+    const startOver = screen.getByRole('button', { name: 'New chat' });
+    await waitFor(() => expect(startOver).toBeEnabled());
+    fireEvent.click(startOver);
+
+    expect(screen.queryByText('Three.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /black filament/ })).toBeInTheDocument();
+    expect(startOver).not.toBeInTheDocument();
   });
 
   test('shows what went wrong', async () => {

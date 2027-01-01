@@ -5,6 +5,8 @@ import { omitDynamoKeys } from 'dynamo-utils';
 import { color, identifier, invalidInput, isDistinct, LIMITS, materialType, positiveAmount, text, z } from 'input-validation';
 import { createLogger, traceMethods } from 'logger';
 
+export { projectNeeds, printProgress, type FilamentNeed } from './needs.js';
+
 const logger = createLogger('project-service');
 
 /** How often a change starts over because someone else changed the project first. */

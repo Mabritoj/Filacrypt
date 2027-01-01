@@ -93,7 +93,7 @@ test('hitting the round limit is a warning, not "answered"', async () => {
   await chat(Array.from({ length: 10 }, () => toolTurn(['get_workspace_summary', {}])));
 
   const last = logLines().at(-1)!;
-  expect(last).toMatchObject({ level: 'WARN', message: 'Chat stopped at the tool-round limit', correlationId: 'req-chat', rounds: 5, toolCalls: 5 });
+  expect(last).toMatchObject({ level: 'WARN', message: 'Chat stopped at the tool-round limit', correlationId: 'req-chat', rounds: 8, toolCalls: 8 });
   expect(logLines().map((line) => line.message)).not.toContain('Chat answered');
 });
 

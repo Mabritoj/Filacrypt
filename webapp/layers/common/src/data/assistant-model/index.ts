@@ -15,14 +15,24 @@ export interface ModelMessage {
   content: unknown;
 }
 
+/** A piece of what the model is told. `cache_control` marks the end of what every request has in common. */
+export interface SystemBlock {
+  type: 'text';
+  text: string;
+  cache_control?: { type: 'ephemeral' };
+}
+
 export interface ModelRequest {
   model: string;
   max_tokens: number;
-  system: string;
+  /** How much it thinks before it answers. */
+  output_config: { effort: 'low' | 'medium' | 'high' };
+  system: SystemBlock[];
   tools: unknown[];
   messages: ModelMessage[];
 }
 
+/** It may also be thinking, which goes back to the model exactly as it came. */
 export interface ContentBlock {
   type: string;
   text?: string;

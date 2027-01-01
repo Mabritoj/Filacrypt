@@ -185,7 +185,7 @@ describe('App', () => {
     );
     open('/inventory');
 
-    fireEvent.click(await screen.findByRole('button', { name: /open inventory assistant/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /open assistant chat/i }));
     fireEvent.change(screen.getByLabelText('Ask a question'), { target: { value: 'How many?' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('You have three.')).toBeInTheDocument();
@@ -200,9 +200,20 @@ describe('App', () => {
     open('/inventory');
     expect(await screen.findByText('Galaxy Black')).toBeInTheDocument();
 
+    server.use(
+      http.post(CHAT, () =>
+        HttpResponse.text('{"type":"text","delta":"You have three."}\n{"type":"done"}\n'),
+      ),
+    );
+    fireEvent.click(screen.getByRole('button', { name: /open assistant chat/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Am I running low on anything?' }));
+    expect(await screen.findByText('You have three.')).toBeInTheDocument();
+    await waitFor(() => expect(JSON.stringify(sessionStorage)).toContain('You have three.'));
+
     fireEvent.click(screen.getByRole('button', { name: /profile|account menu/i }));
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Sign out' }));
     await waitFor(() => expect(path()).toBe('/'));
+    await waitFor(() => expect(JSON.stringify(sessionStorage)).not.toContain('You have three.'));
 
     server.use(
       http.get(`${API}/me`, () =>

@@ -1,15 +1,18 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useSpools } from '../../api/spools';
-import { usePreferences } from '../../api/user';
+import { usePreferences, useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { Alert } from '../../components/Alert';
 import { Button } from '../../components/Button';
 import { IconButton } from '../../components/IconButton';
 import { CloseIcon, SpoolIcon } from '../../components/icons';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
 import { SpoolCard } from '../inventory/SpoolCard';
+import { chatPage } from './chatPages';
 import { CHAT_LIMITS, useChatStream } from './useChatStream';
 import styles from './ChatWidget.module.css';
 import spinStyles from '../../components/spoolSpin.module.css';
@@ -19,7 +22,13 @@ export function ChatWidget() {
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState('');
 
-  const { messages, isStreaming, error, send } = useChatStream(workspaceId);
+  const { questions, viewing } = chatPage(useLocation().pathname);
+  const { data: user } = useUser();
+  const { messages, activity, isStreaming, error, send, startOver } = useChatStream({
+    workspaceId,
+    userId: user?.id,
+    viewing,
+  });
   const spoolsQuery = useSpools(workspaceId, { enabled: isOpen });
   const workspaceQuery = useWorkspace(workspaceId);
   const preferences = usePreferences();
@@ -34,11 +43,37 @@ export function ChatWidget() {
 
   const lowStockThresholdG = workspaceQuery.data?.lowStockThresholdG ?? 0;
 
+  // Follows the answer as it comes in, until its question is at the top: an
+  // answer is read from its start. Someone who scrolls is left where they are.
+  const logRef = useRef<HTMLDivElement>(null);
+  const questionRef = useRef<HTMLDivElement>(null);
+  const followedTo = useRef<number | null>(0);
+  useEffect(() => {
+    const log = logRef.current;
+    if (!log || followedTo.current === null) return;
+    const question = questionRef.current;
+    log.scrollTop = question
+      ? log.scrollTop + question.getBoundingClientRect().top - log.getBoundingClientRect().top - 14
+      : log.scrollHeight;
+    followedTo.current = log.scrollTop;
+  }, [messages, activity, error, isOpen]);
+
+  const lastQuestion = messages.map(({ role }) => role).lastIndexOf('user');
+
+  function ask(question: string) {
+    followedTo.current = 0;
+    void send(question);
+  }
+
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
-    const text = draft;
     setDraft('');
-    void send(text);
+    ask(draft);
+  }
+
+  /** For a button that goes away when it's used: the keyboard stays in the chat. */
+  function keepFocus() {
+    logRef.current?.focus();
   }
 
   return (
@@ -48,17 +83,30 @@ export function ChatWidget() {
         className={styles.badge}
         data-open={isOpen}
         onClick={() => setIsOpen((open) => !open)}
-        aria-label={isOpen ? 'Close inventory assistant chat' : 'Open inventory assistant chat'}
+        aria-label={isOpen ? 'Close assistant chat' : 'Open assistant chat'}
       >
         <SpoolIcon size={28} className={isStreaming ? spinStyles.spin : undefined} />
       </button>
 
       {isOpen && (
-        <div className={styles.panel}>
+        <section className={styles.panel} aria-label="Assistant chat">
           <div className={styles.header}>
-            <Text variant="title" as="h2">
-              Inventory assistant
+            <Text variant="title" as="h2" className={styles.title}>
+              Assistant
             </Text>
+            {messages.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isStreaming}
+                onClick={() => {
+                  startOver();
+                  keepFocus();
+                }}
+              >
+                New chat
+              </Button>
+            )}
             <IconButton
               label="Close chat"
               size="sm"
@@ -67,36 +115,74 @@ export function ChatWidget() {
             />
           </div>
 
-          <div className={styles.log}>
+          <div
+            ref={logRef}
+            className={styles.log}
+            tabIndex={-1}
+            onScroll={({ currentTarget: log }) => {
+              const { current } = followedTo;
+              if (current !== null && Math.abs(log.scrollTop - current) > 2) {
+                followedTo.current = null;
+              }
+            }}
+          >
             {messages.length === 0 && (
-              <p className={styles.empty}>
-                Try &ldquo;what black filament do I have?&rdquo; or &ldquo;am I low on
-                anything?&rdquo;
-              </p>
+              <>
+                <p className={styles.empty}>
+                  Ask about your spools, printers, prints and projects. For example:
+                </p>
+                <ul className={styles.questions}>
+                  {questions.map((question) => (
+                    <li key={question}>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          ask(question);
+                          keepFocus();
+                        }}
+                      >
+                        {question}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
 
-            {messages.map((message, index) => (
-              <div key={index} className={message.role === 'user' ? styles.user : styles.assistant}>
-                {message.text}
-                {message.spoolIds.length > 0 && (
-                  <div className={styles.cards}>
-                    {message.spoolIds
-                      .map((id) => spoolsById.get(id))
-                      .filter((spool) => spool !== undefined)
-                      .map((spool) => (
-                        <SpoolCard
-                          key={spool.id}
-                          spool={spool}
-                          lowStockThresholdG={lowStockThresholdG}
-                          weightUnit={preferences.weightUnit}
-                          temperatureUnit={preferences.temperatureUnit}
-                        />
-                      ))}
+            {/* Read aloud once the answer is complete, not word by word. */}
+            <div className={styles.messages} role="log" aria-busy={isStreaming}>
+              {messages.map((message, index) =>
+                // One that failed is empty.
+                message.text || (message.spoolIds.length > 0 && !isStreaming) ? (
+                  <div
+                    key={index}
+                    ref={index === lastQuestion ? questionRef : undefined}
+                    className={message.role === 'user' ? styles.user : styles.assistant}
+                  >
+                    {message.text}
+                    {/* Once the answer is there, or they would push it out of sight. */}
+                    {message.spoolIds.length > 0 && !(isStreaming && index > lastQuestion) && (
+                      <div className={styles.cards}>
+                        {message.spoolIds
+                          .map((id) => spoolsById.get(id))
+                          .filter((spool) => spool !== undefined)
+                          .map((spool) => (
+                            <SpoolCard
+                              key={spool.id}
+                              spool={spool}
+                              lowStockThresholdG={lowStockThresholdG}
+                              weightUnit={preferences.weightUnit}
+                              temperatureUnit={preferences.temperatureUnit}
+                            />
+                          ))}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            ))}
+                ) : null,
+              )}
+            </div>
 
+            {activity && <LoadingSpool size="sm" message={activity} />}
             {error && <Alert tone="error">{error}</Alert>}
           </div>
 
@@ -106,14 +192,14 @@ export function ChatWidget() {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               maxLength={CHAT_LIMITS.question}
-              placeholder="Ask about your spools…"
+              placeholder="Ask a question…"
               aria-label="Ask a question"
             />
             <Button type="submit" loading={isStreaming} disabled={!draft.trim()}>
               Send
             </Button>
           </form>
-        </div>
+        </section>
       )}
     </>
   );

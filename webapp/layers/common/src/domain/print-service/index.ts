@@ -329,6 +329,15 @@ export class PrintService {
     return item ? toPrint(item as unknown as Record<string, unknown>) : null;
   }
 
+  /** Every print, the latest first. */
+  async listPrints(workspaceId: string): Promise<Print[]> {
+    const items = await this.table.query({
+      KeyConditionExpression: 'PK = :pk AND begins_with(SK, :skPrefix)',
+      ExpressionAttributeValues: { ':pk': partition(workspaceId), ':skPrefix': 'PRINT#' },
+    });
+    return items.map(toPrint).sort((a, b) => b.endedAt.localeCompare(a.endedAt));
+  }
+
   /** The parts of prints that need a spool, the latest first. */
   async listWaiting(workspaceId: string): Promise<WaitingPart[]> {
     const items = await this.table.query({

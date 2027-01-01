@@ -31,7 +31,7 @@ test('searchSpools returns a trimmed record, not the full item', async () => {
     id: 'spool-1', brand: 'Prusament', materialType: 'PLA',
     materialName: 'Galaxy Black', colorHex: '#000000', tags: ['glitter'],
     filamentDiameterMm: 1.75, remainingWeightG: 720, netWeightG: 1000,
-    status: 'in_use', storageLocation: 'Shelf A',
+    status: 'in_use', storageLocation: 'Shelf A', createdAt: expect.any(String),
   });
   expect(result[0]).not.toHaveProperty('addedBy');
   expect(result[0]).not.toHaveProperty('PK');
@@ -173,6 +173,7 @@ test('summarizeSpools aggregates across all spools', async () => {
     brandCount: 2,
     lowStockCount: 1,
     byMaterial: { PLA: 2, PETG: 1 },
+    remainingGByMaterial: { PLA: 600, PETG: 800 },
   });
 });
 
@@ -196,5 +197,6 @@ test('summarizeSpools of an empty workspace is all zeros', async () => {
     brandCount: 0,
     lowStockCount: 0,
     byMaterial: {},
+    remainingGByMaterial: {},
   });
 });

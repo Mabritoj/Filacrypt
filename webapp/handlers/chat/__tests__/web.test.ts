@@ -29,7 +29,7 @@ const GENERIC = { type: 'error', message: 'Something went wrong answering that.'
 const DONE = { type: 'done' };
 const NOT_SENT = {
   type: 'error',
-  message: "Your question couldn't be sent. Keep it under 2,000 characters, or refresh the page to start a new chat.",
+  message: "Your question couldn't be sent. Keep it under 2,000 characters, or start a new chat.",
 };
 const QUESTION = { workspaceId: 'ws-1', messages: [{ role: 'user', content: 'hi' }] };
 

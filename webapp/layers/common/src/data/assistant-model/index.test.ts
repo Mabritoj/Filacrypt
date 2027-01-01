@@ -1,4 +1,4 @@
-import { createAssistantModel, getAssistantModel, type BedrockClient } from './index.js';
+import { createAssistantModel, getAssistantModel, type BedrockClient, type ModelRequest } from './index.js';
 
 /** A fake client whose stream replays `events` and then resolves `final`. */
 function fakeClient(events: unknown[], final: unknown) {
@@ -19,10 +19,11 @@ function fakeClient(events: unknown[], final: unknown) {
   return { client, calls };
 }
 
-const REQUEST = {
+const REQUEST: ModelRequest = {
   model: 'm',
   max_tokens: 10,
-  system: 's',
+  output_config: { effort: 'low' },
+  system: [{ type: 'text', text: 's' }],
   tools: [],
   messages: [{ role: 'user', content: 'hi' }],
 };
@@ -36,10 +37,11 @@ test('passes the request through unchanged', async () => {
 });
 
 test('forwards only text deltas, in order, and resolves with the final turn', async () => {
-  const final = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Hello there' }] };
+  const final = { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: 'Hello there' }] };
   const { client } = fakeClient(
     [
       { type: 'message_start' },
+      { type: 'content_block_delta', delta: { type: 'signature_delta', signature: 'x' } },
       { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hello' } },
       { type: 'content_block_delta', delta: { type: 'input_json_delta', partial_json: '{}' } },
       { type: 'content_block_delta', delta: { type: 'text_delta', text: ' there' } },
