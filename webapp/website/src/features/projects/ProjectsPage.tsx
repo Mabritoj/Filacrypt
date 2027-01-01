@@ -10,9 +10,9 @@ import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { PlusIcon } from '../../components/icons';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
-import { VisuallyHidden } from '../../components/VisuallyHidden';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
 import { ProjectNameDialog } from './ProjectNameDialog';
@@ -44,14 +44,9 @@ export function ProjectsPage() {
 
   if (!projects || !spools || !workspace) {
     return (
-      <PageShell>
-        <AppHeader />
-        <Text variant="h1">Projects</Text>
-        <VisuallyHidden role="status">Loading projects…</VisuallyHidden>
-        <div className={styles.projects} aria-hidden="true">
-          {[1, 2, 3].map((key) => (
-            <Card key={key} padding="none" className={styles.placeholder} />
-          ))}
+      <PageShell centered header={<AppHeader />}>
+        <div role="status">
+          <LoadingSpool message="Loading projects…" />
         </div>
       </PageShell>
     );
