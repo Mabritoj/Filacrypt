@@ -62,4 +62,4 @@ Choose **Edit**. The basics and print settings are open, and the rest is folded:
 
 ## Delete it
 
-Choose **Edit**, and **Delete spool** at the bottom. Its usage history goes too, and you can't undo it. If you only finished the spool, give it the status **Empty** instead.
+Open the menu beside the spool's name and choose **Delete spool**. Its usage history goes too, and you can't undo it. If you only finished the spool, give it the status **Empty** instead.

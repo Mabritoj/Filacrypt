@@ -60,19 +60,11 @@ export interface EditSpoolPanelProps {
   spool: Spool;
   /** Start at this field, with its group open. */
   focusField?: SpoolField;
-  /** Leave out for someone who may not delete it. */
-  onDelete?: () => void;
   onClose: () => void;
 }
 
 /** Everything about a spool except how much is left, which has its own slider. */
-export function EditSpoolPanel({
-  workspaceId,
-  spool,
-  focusField,
-  onDelete,
-  onClose,
-}: EditSpoolPanelProps) {
+export function EditSpoolPanel({ workspaceId, spool, focusField, onClose }: EditSpoolPanelProps) {
   const updateSpool = useUpdateSpool(workspaceId);
   const form = useSpoolForm(spool);
   const [openGroups, setOpenGroups] = useState<string[]>(() =>
@@ -165,13 +157,6 @@ export function EditSpoolPanel({
             <SpoolFields form={form} fields={fields} />
           </Disclosure>
         ))}
-        {onDelete && (
-          <div className={styles.end}>
-            <Button variant="destructive" onClick={onDelete} disabled={updateSpool.isPending}>
-              Delete spool
-            </Button>
-          </div>
-        )}
       </form>
     </SidePanel>
   );

@@ -643,8 +643,8 @@ describe('FilamentDetail', () => {
 
     async function askToDelete() {
       await openSpool();
-      click('Edit');
-      click('Delete spool');
+      click('Spool options');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete spool' }));
     }
 
     it('asks first, and is not dismissed by a click outside', async () => {
@@ -655,13 +655,12 @@ describe('FilamentDetail', () => {
       expect(deleteCalled).toBe(false);
     });
 
-    it('Escape cancels it and leaves the edit panel open', async () => {
+    it('Escape cancels it', async () => {
       await askToDelete();
       // Escape reaches a <dialog> as a cancelable `cancel` event.
       fireEvent(confirmation(), new Event('cancel', { cancelable: true }));
 
       expect(screen.queryByText('Delete this spool?')).not.toBeInTheDocument();
-      expect(editPanel()).toBeInTheDocument();
       expect(deleteCalled).toBe(false);
     });
 
@@ -688,25 +687,26 @@ describe('FilamentDetail', () => {
       mockSpool({ vendor: undefined });
       await openSpool();
 
-      for (const name of ['Edit', 'Update weight', 'Delete spool', 'Add vendor']) {
+      for (const name of ['Edit', 'Update weight', 'Spool options', 'Add vendor']) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
       }
     });
 
-    it('leaves Delete out of the panel for someone who may only update', async () => {
+    it('offers no menu to someone who may only update', async () => {
       mockPermissions({ update: true, delete: false });
       await openSpool();
-      click('Edit');
 
-      expect(screen.queryByRole('button', { name: 'Delete spool' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Spool options' })).not.toBeInTheDocument();
     });
 
-    it('puts Delete in the header for someone who may delete but not edit', async () => {
+    it('offers the menu to someone who may delete but not edit', async () => {
       mockPermissions({ update: false, delete: true });
       await openSpool();
 
       expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-      click('Delete spool');
+      click('Spool options');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Delete spool' }));
       expect(screen.getByRole('dialog', { name: 'Delete this spool?' })).toBeInTheDocument();
     });
   });
