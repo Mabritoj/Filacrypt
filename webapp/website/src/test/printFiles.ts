@@ -114,12 +114,15 @@ export function projectFile(
   });
 }
 
-/** The same with shapes in it: a triangle for each of the two. */
-export function solidFile(name?: string): Promise<File> {
+/** The same with shapes in it: a triangle for each of the two, and the lid on a bed of its own if there are two. */
+export function solidFile(name?: string, beds = 1): Promise<File> {
   const shape =
     '<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="9" y="0" z="0"/><vertex x="0" y="9" z="9"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>';
+  const lidX = beds > 1 ? 450 : 0;
   return projectFile(name, {
-    model: `<resources><object id="1" type="model">${shape}</object><object id="2" type="model">${shape}</object></resources><build><item objectid="1" printable="1"/><item objectid="2" printable="1"/></build>`,
+    beds,
+    settings: { ...TWO_COLORS, bed_shape: '0x0,250x0,250x210,0x210' },
+    model: `<resources><object id="1" type="model">${shape}</object><object id="2" type="model">${shape}</object></resources><build><item objectid="1" printable="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 ${lidX} 0 0" printable="1"/></build>`,
   });
 }
 

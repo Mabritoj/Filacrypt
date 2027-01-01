@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useStoreModel } from '../../api/models';
 import { useChangeFiles, type NewProjectFile, type ProjectFileChange } from '../../api/projects';
 import type { Project, ProjectFile } from '../../api/types';
-import { answerBed, bedChoices, chosenBeds, placeBeds } from './bedChoices';
+import { answerBed, bedChoices, chosenBeds, placeBeds, type BedChoice } from './bedChoices';
 import { bedOf, planChanges, questionsAbout, unknownFilaments, withBed } from './additions';
 import type { Question, ReadFile } from './additions';
 import { bedInName } from './needs';
@@ -21,6 +21,11 @@ interface Changes {
   /** The 3MF of each one in `add`, if it is one. */
   models: (Blob | undefined)[];
   change: ProjectFileChange[];
+}
+
+/** A model that isn't in the project yet, with the 3MF itself. */
+export interface NewModel extends Pick<NewProjectFile, 'name' | 'filaments'> {
+  content: Blob;
 }
 
 /** Files that were read, and wait for an answer. */
@@ -192,6 +197,14 @@ export function useAddFiles(
   }
 
   const choices = waiting ? choicesOf(waiting) : [];
+  const chosen = chosenBeds(choices, waiting?.beds ?? new Map());
+  /** A model that's added in the same go, so it isn't in the 3D view yet. */
+  const newModel = ({ model }: BedChoice): NewModel | undefined => {
+    if (!waiting || !('place' in model)) return undefined;
+    const { add, models } = waiting.plan(waiting.yes);
+    const content = models[model.place];
+    return content && { ...add[model.place], content };
+  };
   return {
     start,
     isBusy: isReading || isPending,
@@ -210,7 +223,8 @@ export function useAddFiles(
     choices: choices.map((choice) => ({
       ...choice,
       picture: waiting?.pictures.get(choice.name),
-      chosen: chosenBeds(choices, waiting?.beds ?? new Map()).get(choice.id),
+      chosen: chosen.get(choice.id),
+      newModel: newModel(choice),
     })),
     chooseBed: (id: string, number: number) =>
       setWaiting(

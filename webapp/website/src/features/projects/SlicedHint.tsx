@@ -48,12 +48,12 @@ export function SlicedHint({
   const what = isOne ? 'the sliced file' : 'the sliced files';
 
   return (
-    <Card padding="none" className={styles.hint}>
+    <Card tone="warning" padding="none" className={styles.hint}>
       <div className={styles.text}>
-        <Text as="p" className={styles.title}>
+        <Text as="p" tone="warning" className={styles.title}>
           {hasGrams ? unsliced(left) : 'Only colors so far'}
         </Text>
-        <Text variant="meta" as="p">
+        <Text variant="meta" tone="default" as="p">
           {hasGrams
             ? `Add ${what} from PrusaSlicer to count that filament too.`
             : `Add ${what} from PrusaSlicer to see how many grams each filament takes, and if a spool is enough.`}

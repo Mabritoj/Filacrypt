@@ -45,4 +45,13 @@
   .bed {
     padding: 14px;
   }
+
+  /* The button goes below when the name would get too little room. */
+  .head {
+    flex-wrap: wrap;
+  }
+
+  .head .text {
+    flex-basis: 150px;
+  }
 }

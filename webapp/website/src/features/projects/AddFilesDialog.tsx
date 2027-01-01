@@ -4,7 +4,8 @@ import { Modal } from '../../components/Modal';
 import { Radio } from '../../components/Radio';
 import { Text } from '../../components/Text';
 import type { Question } from './additions';
-import { ProjectPicture } from './ProjectPicture';
+import { BedPictures } from './BedPictures';
+import type { Pictures } from './model/pictures';
 import { countOf } from './projectText';
 import type { AddFiles } from './useAddFiles';
 import styles from './dialogs.module.css';
@@ -26,7 +27,7 @@ function wording(question: Question): { ask: string; yes: string; no: string } {
 }
 
 /** What has to be known before the files are added, and which ones can't be. */
-export function AddFilesDialog({ adding }: { adding: AddFiles }) {
+export function AddFilesDialog({ adding, pictures }: { adding: AddFiles; pictures: Pictures }) {
   const { waiting, isSaving, error, answer, choices, chooseBed, confirm, close } = adding;
   if (!waiting) return null;
   const { failures, questions, yes, count } = waiting;
@@ -78,17 +79,20 @@ export function AddFilesDialog({ adding }: { adding: AddFiles }) {
             </fieldset>
           );
         })}
-        {choices.map(({ id, name, modelName, picture, options, chosen }) => (
+        {choices.map(({ id, name, modelName, options, chosen, ...choice }) => (
           <fieldset key={id} className={styles.question} disabled={isSaving}>
             <legend className={styles.legend}>
               Which bed of {modelName} is {name}?
             </legend>
             <div className={styles.beds}>
-              {picture && (
-                <div className={styles.picture}>
-                  <ProjectPicture picture={picture} filaments={[]} size="lg" />
-                </div>
-              )}
+              <BedPictures
+                sliced={choice.picture}
+                model={choice.model}
+                newModel={choice.newModel}
+                options={options}
+                chosen={chosen}
+                pictures={pictures}
+              />
               <div className={styles.question}>
                 {options.map(({ number, filaments, replaces }) => (
                   <Radio

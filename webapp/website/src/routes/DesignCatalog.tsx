@@ -444,6 +444,9 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
               Accent
             </Text>
           </Card>
+          <Card tone="warning">
+            <Text variant="bodySm">Something is missing, and can be added here</Text>
+          </Card>
           <Card tone="destructive" padding="lg">
             <Text variant="title" as="span">
               Destructive, large

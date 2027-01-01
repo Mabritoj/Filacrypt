@@ -33,13 +33,13 @@ export function FilesPane({
 
   if (models.length === 0) {
     return (
-      <>
+      <div className={styles.pane}>
         <div className={styles.heading}>
           <Text variant="h2">Files</Text>
           {addButton}
         </div>
-        {children}
-      </>
+        <div>{children}</div>
+      </div>
     );
   }
 

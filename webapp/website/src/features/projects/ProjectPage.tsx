@@ -37,9 +37,10 @@ import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { FilesPane, type FilesTab } from './FilesPane';
 import { NeedRow } from './NeedRow';
-import type { PartPictures } from './model/ModelSection';
+import type { Highlight } from './model/ModelSection';
 import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
+import { bedKey, type Pictures } from './model/pictures';
 import { ProjectNameDialog } from './ProjectNameDialog';
 import { projectSummary, readNeeds } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
@@ -108,7 +109,7 @@ export function ProjectPage() {
   }
 
   return (
-    <PageShell header={header(project.name)}>
+    <PageShell header={header(project.name)} fitsWindow>
       <ProjectDetails
         key={project.id}
         workspaceId={workspaceId}
@@ -129,6 +130,10 @@ type Open =
   | { kind: 'correct'; key: string }
   | { kind: 'copies'; fileId: string }
   | { kind: 'remove'; fileId: string };
+
+/** What the 3D view shows of a model. Filaments go by key here too. */
+type Shown =
+  { kind: 'parts'; key: string } | { kind: 'bed'; key: string; fileId: string; bed: number };
 
 interface ProjectDetailsProps {
   workspaceId: string;
@@ -154,9 +159,11 @@ function ProjectDetails({
   const adding = useAddFiles(workspaceId, project, (added) => {
     if (added.some(({ kind }) => kind === 'model')) setTab('view');
   });
-  const [partPictures, setPartPictures] = useState<PartPictures>(new Map());
-  /** The filament whose parts the model shows. */
-  const [highlightedKey, setHighlightedKey] = useState<string>();
+  const [pictures, setPictures] = useState<Pictures>(new Map());
+  /** The model in the 3D view. */
+  const [openId, setOpenId] = useState<string>();
+  /** What it shows: the parts of a filament, or a bed. */
+  const [shown, setShown] = useState<Shown>();
   const renameProject = useRenameProject(workspaceId, project.id);
   const deleteProject = useDeleteProject(workspaceId);
   const changeFiles = useChangeFiles(workspaceId, project.id);
@@ -167,7 +174,13 @@ function ProjectDetails({
   const { files } = project;
   const models = useShownModels(workspaceId, files);
   const needs = readNeeds(project, spools);
-  const highlighted = needs.find(({ key }) => key === highlightedKey);
+  const highlighted = ((): Highlight | undefined => {
+    if (shown?.kind !== 'parts') return shown;
+    const need = needs.find(({ key }) => key === shown.key);
+    return need && { kind: 'parts', need };
+  })();
+  // One that is asked about has to be open, for the pictures of its beds.
+  const askedId = adding.choices.flatMap(({ model }) => ('fileId' in model ? model.fileId : []))[0];
   const canChange = canFilament(workspace, 'update');
   const hasBeds = files.reduce((sum, { bedCount }) => sum + bedCount, 0) > 1;
   const isSaving = changeFiles.isPending || changeFilament.isPending || adding.isSaving;
@@ -203,8 +216,10 @@ function ProjectDetails({
     });
   }
 
-  function toggleHighlight(key: string) {
-    setHighlightedKey(key === highlightedKey ? undefined : key);
+  /** Shows only this in 3D, or everything again when it did already. */
+  function toggle(next: Shown) {
+    setShown(next.key === shown?.key ? undefined : next);
+    if (next.kind === 'bed') setOpenId(next.fileId);
     showPane('view');
   }
 
@@ -238,10 +253,9 @@ function ProjectDetails({
           closeCount={suggestSpools(need, needs, spools).close.length}
           weightUnit={weightUnit}
           isSaving={isSaving}
-          picture={partPictures.get(need.key)}
-          isDrawing={partPictures.has(need.key) && !partPictures.get(need.key)}
-          isHighlighted={need.key === highlightedKey}
-          onHighlight={() => toggleHighlight(need.key)}
+          picture={pictures.get(need.key)}
+          isHighlighted={need.key === shown?.key}
+          onHighlight={() => toggle({ kind: 'parts', key: need.key })}
           {...(canChange && {
             onChoose: () => setOpen({ kind: 'spools', key: need.key }),
             onRemoveSpool: (spoolId: string) => removeSpool(need, spoolId),
@@ -318,8 +332,14 @@ function ProjectDetails({
               onTabChange={setTab}
               addButton={addButton}
               highlighted={highlighted}
-              onShowAll={() => setHighlightedKey(undefined)}
-              onPartPictures={setPartPictures}
+              onShowAll={() => setShown(undefined)}
+              openId={askedId ?? openId}
+              onOpen={(id) => {
+                setOpenId(id);
+                if (shown?.kind === 'bed') setShown(undefined);
+              }}
+              startOver={list}
+              onPictures={setPictures}
             >
               <ul className={styles.rows}>
                 {files.map((file) => (
@@ -360,9 +380,13 @@ function ProjectDetails({
                     { id: 'beds', label: 'By bed' },
                   ]}
                   activeId={list}
-                  onChange={setList}
+                  onChange={(next) => {
+                    setList(next);
+                    setShown(undefined);
+                  }}
                 />
-                <TabPanel tabsId={listsId} tabId={list}>
+                {/* A new one for each tab, so it starts at its top. */}
+                <TabPanel key={list} tabsId={listsId} tabId={list}>
                   {list === 'beds' ? (
                     <BedList
                       workspaceId={workspaceId}
@@ -370,6 +394,11 @@ function ProjectDetails({
                       needs={needs}
                       printers={printers}
                       weightUnit={weightUnit}
+                      pictures={pictures}
+                      highlightedKey={shown?.key}
+                      onHighlight={(fileId, bed) =>
+                        toggle({ kind: 'bed', key: bedKey(fileId, bed), fileId, bed })
+                      }
                       isSaving={isSaving || adding.isBusy}
                       {...(canChange && {
                         onChoose: (key) => setOpen({ kind: 'spools', key }),
@@ -382,18 +411,18 @@ function ProjectDetails({
                 </TabPanel>
               </div>
             ) : (
-              <>
+              <div className={styles.pane}>
                 <div className={styles.heading}>
                   <Text variant="h2">Filament</Text>
                 </div>
-                {filamentRows}
-              </>
+                <div>{filamentRows}</div>
+              </div>
             )}
           </div>
         </div>
       )}
 
-      <AddFilesDialog adding={adding} />
+      <AddFilesDialog adding={adding} pictures={pictures} />
       {open?.kind === 'rename' && (
         <ProjectNameDialog
           title="Rename project"

@@ -62,5 +62,5 @@ export function closeGaps(placed: Placed[]): Placed[] {
       end = Math.max(end, to);
     }
   }
-  return placed.map(({ mesh }, i) => ({ mesh, matrix: matrices[i] }));
+  return placed.map((one, i) => ({ ...one, matrix: matrices[i] }));
 }

@@ -1,4 +1,5 @@
-import type { Shapes } from './readShapes';
+import { boundsOf } from './geometry';
+import { bedsOf, type Placed, type Shapes } from './readShapes';
 
 /** Where it's looked at from. */
 export interface Look {
@@ -28,14 +29,22 @@ export function limited({ turn, tilt, zoom: wanted, moveX, moveY }: Look): Look 
   };
 }
 
+/** What to show of a model. */
+export interface Selection {
+  /** The parts of these filaments, with the rest as glass. */
+  filaments?: number[];
+  /** What is on this bed, from up close, and nothing of the other beds. */
+  bed?: number;
+}
+
 export interface Drawing {
   draw(look: Look): void;
   /** `#rrggbb` by filament. */
   setColors(colors: ReadonlyMap<number, string>): void;
-  /** Shows the parts of these filaments, and the rest as glass. Without any, all of it. */
-  setHighlight(filaments: number[] | undefined): void;
-  /** A small picture of the parts of some filaments, or nothing when it can't be drawn now. */
-  takePicture(filaments: number[]): string | undefined;
+  /** Without one, all of it is shown. */
+  setSelection(selection: Selection | undefined): void;
+  /** A small picture of a part of the model, or nothing when it can't be drawn now. */
+  takePicture(selection: Selection): string | undefined;
   dispose(): void;
 }
 
@@ -46,8 +55,8 @@ const MARGIN = 0.92;
 const UNKNOWN: Rgb = [0.6, 0.6, 0.6];
 const GLASS: Rgb = [0.6, 0.6, 0.6];
 const GLASS_SEEN = 0.34;
-/** In pixels: twice as many as they're shown with, for a sharp screen. */
-const PICTURE = { width: 176, height: 136 };
+/** In pixels: twice as many as they're shown with at most, for a sharp screen. */
+const PICTURE = { width: 400, height: 310 };
 
 type Rgb = [red: number, green: number, blue: number];
 const rgbOf = (hex: string): Rgb =>
@@ -102,7 +111,7 @@ void main() {
 const SAMPLES = 20_000;
 
 /** Half the width it needs while it turns around, and half the height it has at the start. */
-function sizeOf({ placed }: Shapes, center: number[]) {
+function sizeOf(placed: Placed[], center: number[]) {
   const [sin, cos] = [Math.sin(START.turn), Math.cos(START.turn)];
   let [around, tall] = [0, 0];
   for (const { mesh, matrix: m } of placed) {
@@ -125,17 +134,38 @@ function sizeOf({ placed }: Shapes, center: number[]) {
   return { around: around || 1, tall: tall || 1 };
 }
 
+/** What is drawn, and what it takes to have all of it in sight. */
+interface Frame {
+  placed: Placed[];
+  center: number[];
+  radius: number;
+  around: number;
+  tall: number;
+}
+
+function frameOf(placed: Placed[], { min, max } = boundsOf(placed)): Frame {
+  const center = min.map((value, axis) => (value + max[axis]) / 2);
+  const radius = Math.hypot(...min.map((value, axis) => max[axis] - value)) / 2 || 1;
+  return { placed, center, radius, ...sizeOf(placed, center) };
+}
+
 /** Draws shapes on a canvas, or `undefined` in a browser that can't. */
 export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing | undefined {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
   if (!gl || gl.isContextLost()) return undefined;
 
-  const { min, max } = shapes.bounds;
-  const center = min.map((value, axis) => (value + max[axis]) / 2);
-  const radius = Math.hypot(...min.map((value, axis) => max[axis] - value)) / 2 || 1;
-  const { around, tall } = sizeOf(shapes, center);
+  const whole = frameOf(shapes.placed, shapes.bounds);
+  const beds = new Map<number, Frame>();
+  /** A bed without anything on it has nothing to fit, so all of it is shown. */
+  function frameFor(bed: number | undefined): Frame {
+    const onBed = shapes.placed.filter((one) => one.bed === bed);
+    if (bed === undefined || onBed.length === 0) return whole;
+    const frame = beds.get(bed) ?? frameOf(onBed);
+    beds.set(bed, frame);
+    return frame;
+  }
   let colors: ReadonlyMap<number, string> = new Map();
-  let highlight: number[] | undefined;
+  let selection: Selection | undefined;
   let last: Look | undefined;
 
   function setUp(gl: WebGL2RenderingContext) {
@@ -200,12 +230,12 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       Math.round(size * Math.min(2, window.devicePixelRatio)),
     );
     // Without a size it's on a tab that isn't open.
-    if (width > 0 && height > 0) drawAt(look, width, height, highlight);
+    if (width > 0 && height > 0) drawAt(look, width, height, selection);
   }
 
-  function drawParts(isShown: (filament: number) => boolean, glass?: Rgb) {
+  function drawParts(placed: Placed[], isShown: (filament: number) => boolean, glass?: Rgb) {
     if (!gl) return;
-    for (const { mesh, matrix } of shapes.placed) {
+    for (const { mesh, matrix } of placed) {
       gl.bindVertexArray(ready.arrays.get(mesh)!);
       gl.uniformMatrix4x3fv(ready.place, false, matrix);
       for (const { filament, start, count } of mesh.groups) {
@@ -217,8 +247,10 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
     }
   }
 
-  function drawAt(look: Look, width: number, height: number, only: number[] | undefined) {
+  function drawAt(look: Look, width: number, height: number, shown: Selection = {}) {
     if (!gl || gl.isContextLost()) return;
+    const { filaments: only, bed } = shown;
+    const { placed, center, radius, around, tall } = frameFor(bed);
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     gl.viewport(0, 0, width, height);
@@ -233,17 +265,17 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
     gl.uniform4f(ready.view, fits * look.zoom, height / width, distance, radius);
     gl.uniform2f(ready.move, look.moveX, look.moveY);
     gl.uniform1f(ready.seen, 1);
-    drawParts((filament) => !only || only.includes(filament));
+    drawParts(placed, (filament) => !only || only.includes(filament));
     if (!only) return;
 
     // Where the glass is nearest first, and then only that: what's behind it would add up to a fog.
     const isGlass = (filament: number) => !only.includes(filament);
     gl.colorMask(false, false, false, false);
-    drawParts(isGlass, GLASS);
+    drawParts(placed, isGlass, GLASS);
     gl.colorMask(true, true, true, true);
     gl.enable(gl.BLEND);
     gl.uniform1f(ready.seen, GLASS_SEEN);
-    drawParts(isGlass, GLASS);
+    drawParts(placed, isGlass, GLASS);
     gl.disable(gl.BLEND);
   }
 
@@ -264,15 +296,15 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       colors = next;
       if (last) draw(last);
     },
-    setHighlight: (next) => {
-      if (next?.join() === highlight?.join()) return;
-      highlight = next;
+    setSelection: (next) => {
+      if (JSON.stringify(next) === JSON.stringify(selection)) return;
+      selection = next;
       if (last) draw(last);
     },
-    takePicture(filaments) {
+    takePicture(part) {
       if (gl.isContextLost()) return undefined;
       // On the same canvas, so the shapes aren't in memory twice. The screen only sees what's drawn last.
-      drawAt(START, PICTURE.width, PICTURE.height, filaments);
+      drawAt(START, PICTURE.width, PICTURE.height, part);
       const picture = canvas.toDataURL();
       if (last) draw(last);
       return picture;
@@ -286,4 +318,25 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       gl.deleteProgram(ready.program);
     },
   };
+}
+
+/**
+ * A picture of each bed of a model that isn't on the page: drawn once, and then
+ * its memory is given back. Without any in a browser that can't draw in 3D.
+ */
+export function pictureBeds(
+  shapes: Shapes,
+  colors: ReadonlyMap<number, string>,
+): ReadonlyMap<number, string> {
+  const pictures = new Map<number, string>();
+  const canvas = document.createElement('canvas');
+  const drawing = drawShapes(canvas, shapes);
+  drawing?.setColors(colors);
+  for (const bed of bedsOf(shapes)) {
+    const picture = drawing?.takePicture({ bed });
+    if (picture) pictures.set(bed, picture);
+  }
+  drawing?.dispose();
+  canvas.getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+  return pictures;
 }

@@ -11,7 +11,7 @@ import { IconButton } from '../../../components/IconButton';
 import { MinusIcon, PlusIcon } from '../../../components/icons';
 import { Text } from '../../../components/Text';
 import { cx } from '../../../utils/cx';
-import { drawShapes, limited, START, type Drawing, type Look } from './drawShapes';
+import { drawShapes, limited, START, type Drawing, type Look, type Selection } from './drawShapes';
 import type { Shapes } from './readShapes';
 import styles from './ModelView.module.css';
 
@@ -19,8 +19,10 @@ export interface ModelViewProps {
   shapes: Shapes;
   /** `#rrggbb` by filament. */
   colors: ReadonlyMap<number, string>;
-  /** Shows only the parts of these filaments in color. */
-  highlight?: number[];
+  /** Shows only this of it. */
+  selection?: Selection;
+  /** Goes back to how it was at the start when this changes. */
+  startOver?: string;
   /** Called with the way to take pictures of parts: nothing while there's none, and `null` if there won't be. */
   onReady?: (takePicture: Drawing['takePicture'] | null | undefined) => void;
   /** What it shows, for someone who can't see it. */
@@ -49,7 +51,8 @@ const KEYS: Record<string, (look: Look) => Partial<Look>> = {
 export function ModelView({
   shapes,
   colors,
-  highlight,
+  selection,
+  startOver,
   onReady,
   label,
   className,
@@ -101,7 +104,13 @@ export function ModelView({
   }, [shapes, onReady, change]);
 
   useEffect(() => drawingRef.current?.setColors(colors), [colors, shapes]);
-  useEffect(() => drawingRef.current?.setHighlight(highlight), [highlight, shapes]);
+  useEffect(() => drawingRef.current?.setSelection(selection), [selection, shapes]);
+  useEffect(() => {
+    if (lookRef.current === START) return;
+    cancelAnimationFrame(frameRef.current);
+    lookRef.current = START;
+    drawingRef.current?.draw(START);
+  }, [startOver]);
 
   function handlePointerDown(event: PointerEvent<HTMLCanvasElement>) {
     event.currentTarget.setPointerCapture(event.pointerId);
