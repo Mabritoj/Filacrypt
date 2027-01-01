@@ -103,7 +103,7 @@ webapp/website/src/
 └── utils/          # Pure helpers
 ```
 
-**Backend (`webapp/`)** — [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) (Node.js/TypeScript Lambda), API Gateway HTTP API, and a single-table DynamoDB design. How it all works, in plain words: [`wiki/`](wiki/Home.md). Full API reference: [`webapp/docs/api.md`](webapp/docs/api.md) and [`webapp/openapi.yaml`](webapp/openapi.yaml).
+**Backend (`webapp/`)** — [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) (Node.js/TypeScript Lambda), API Gateway HTTP API, and a single-table DynamoDB design. How it all works, in plain words: [how it's built](wiki/Home.md#how-its-built). Full API reference: [`webapp/docs/api.md`](webapp/docs/api.md) and [`webapp/openapi.yaml`](webapp/openapi.yaml).
 
 ```
 webapp/
@@ -116,7 +116,12 @@ codepipeline/        # CodePipeline stack: verify + deploy backend and website
 
 ## Screenshots
 
-_Coming soon._
+| | |
+| --- | --- |
+| ![Your spools, grouped by material](wiki/images/inventory.webp) | ![Printers, with the spools in their slots](wiki/images/printers.webp) |
+| ![A project: the model in 3D, and the filament it needs](wiki/images/project.webp) | ![A spool: what is left, and how to print with it](wiki/images/spool.webp) |
+
+There are more in the [manual](wiki/Home.md#manual), which explains every page step by step.
 
 ## License
 

@@ -1,13 +1,34 @@
 **[Filacrypt](Home.md)**
 
-**Start here**
-- [How it fits together](How-it-fits-together.md)
-
-**Features**
-- [Live updates](Live-updates.md)
-- [Notifications](Notifications.md)
+**Manual**
+- [Getting started](Getting-started.md)
+- [Inventory](Inventory.md)
+- [Add a spool](Add-a-spool.md)
+- [A spool's page](Spool-page.md)
+- [Printers](Printers.md)
+- [Prints](Prints.md)
 - [Projects](Projects.md)
+- [Notifications](Notifications.md)
+- [Assistant](Assistant.md)
+- [Account settings](Account-settings.md)
+- [Share a workspace](Share-a-workspace.md)
+- [Connections](Connections.md)
+- [Troubleshooting](Troubleshooting.md)
 
-**Under the hood**
+**How it's built**
+- [How it fits together](How-it-fits-together.md)
+- [Backend](Backend.md)
+- [API](API.md)
+- [Sign-in and permissions](Sign-in-and-permissions.md)
 - [Database](Database.md)
+- [Database fields](Database-fields.md)
+- [How a print is charged](How-a-print-is-charged.md)
+- [How projects work](How-projects-work.md)
+- [How the assistant works](How-the-assistant-works.md)
+- [Live updates](Live-updates.md)
+- [Notification rules](Notification-rules.md)
 - [Website](Website.md)
+- [When the website fetches data](Website-data.md)
+- [Hosting and deployment](Hosting.md)
+- [Logs](Logs.md)
+- [Testing](Testing.md)

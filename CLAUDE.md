@@ -6,7 +6,7 @@ React 19 + TypeScript 5.x single-page application (`webapp/website/`) backed by 
 
 - `webapp/` — the whole application: backend (`handlers/`, `layers/`, `infrastructure/`, `template.yaml`, `openapi.yaml`), `website/`, and `docs/`. Every path below is relative to `webapp/` unless it says otherwise.
 - `codepipeline/` — AWS CodePipeline stack (plain CloudFormation, deployed with `sam deploy`).
-- `wiki/` — how Filacrypt works, in plain words; the pages of the GitHub wiki (see **Wiki** below).
+- `wiki/` — the pages of the GitHub wiki: a manual for using the site, and how it's built (see **Wiki** below).
 - Root keeps only repo-level files: `README.md`, `LICENSE`, `CLAUDE.md`, `.gitignore`, `.gitattributes`.
 
 ## Commands
@@ -176,10 +176,18 @@ Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls 
 
 The GitHub wiki is a copy of `wiki/`: `.github/workflows/wiki.yml` publishes it when `main` changes, and overwrites edits made in the wiki itself. A change to how something works updates its page in the same commit.
 
-- One question per page, with the answer first; then a table or a small Mermaid diagram (about 10 boxes), one real example, and "Where in the code". Plain words, no em dashes, only how it works today: no plans, history or Jira keys.
-- A fact lives on one page and the others link to it. Link pages as `[Live updates](Live-updates.md)` (publishing drops the `.md`) and code by its full `blob/main` address. A new page also goes in `_Sidebar.md` and `Home.md`.
+It has two parts, and a page belongs to one of them:
+
+- **Manual**, for someone who uses the site: what a page is for, then numbered steps, with the exact words on the buttons in bold. Nothing about how it works inside. A change to a button, a form or a page updates its manual page, and its picture if it looks different.
+- **How it's built**, for someone who works on the code: the answer first, then a table or a small Mermaid diagram (about 10 boxes), one real example, and "Where in the code".
+
+For both:
+
+- Plain words, no em dashes, only how it works today: no plans, history or Jira keys.
+- A fact lives on one page and the others link to it, also from one part to the other. Link pages as `[Live updates](Live-updates.md)` (publishing drops the `.md`) and code by its full `blob/main` address. A new page also goes in `_Sidebar.md` and `Home.md`.
+- Pictures are screenshots in `wiki/images/`: WebP, at twice the size, in the dark theme, with made-up people and spools. Never a real name, email or print file.
 - The repo is public, so never write account IDs, ARNs with one, or addresses of real resources.
-- `handlers/__tests__/wiki.test.ts` fails when a row type, live message or notification kind isn't on its page, a link leads nowhere, or a page isn't in the sidebar.
+- `handlers/__tests__/wiki.test.ts` fails when a row type, field, route, function, live message or notification kind isn't on its page, a link or picture leads nowhere, a picture isn't used, or a page isn't in the sidebar.
 - Look at a new or changed diagram before committing it: one with a mistake shows up as an error box.
 
 ## CodePipeline (`codepipeline/`)

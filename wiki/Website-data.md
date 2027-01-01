@@ -1,4 +1,4 @@
-# Website: when data is fetched
+# When the website fetches data
 
 The website fetches data the first time a page needs it, and keeps it in memory. Going back to a page shows it right away, without another request. [Live updates](Live-updates.md) say when something in memory is out of date.
 
