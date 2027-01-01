@@ -81,20 +81,10 @@ export function FilamentDetail() {
   }
 
   // Deleting lives in the edit panel, except for someone who can't open it.
-  const manage = canUpdate ? (
+  const edit = canUpdate && (
     <Button variant="secondary" size={isPhone ? 'lg' : 'md'} onClick={() => setEditing({})}>
       Edit
     </Button>
-  ) : (
-    canDelete && (
-      <Button
-        variant="secondary"
-        size={isPhone ? 'lg' : 'md'}
-        onClick={() => setConfirmingDelete(true)}
-      >
-        Delete spool
-      </Button>
-    )
   );
   const details = (
     <SpoolDetails spool={spool} onAdd={canUpdate ? (field) => setEditing({ field }) : undefined} />
@@ -105,7 +95,7 @@ export function FilamentDetail() {
     <PageShell>
       <AppHeader
         breadcrumb={[INVENTORY, { label: spool.materialName }]}
-        actions={!isPhone && manage}
+        actions={!isPhone && edit}
       />
 
       <div className={styles.page}>
@@ -113,7 +103,8 @@ export function FilamentDetail() {
           workspaceId={workspaceId}
           spool={spool}
           canUpdate={canUpdate}
-          action={isPhone && manage}
+          action={isPhone && edit}
+          onDelete={canDelete ? () => setConfirmingDelete(true) : undefined}
         />
         <LoadedIn workspaceId={workspaceId} spool={spool} canUpdate={canUpdate} />
         {spool.tag && <TagStrip tag={spool.tag} />}
@@ -135,7 +126,6 @@ export function FilamentDetail() {
           workspaceId={workspaceId}
           spool={spool}
           focusField={editing.field}
-          onDelete={canDelete ? () => setConfirmingDelete(true) : undefined}
           onClose={() => setEditing(null)}
         />
       )}
@@ -152,7 +142,7 @@ export function FilamentDetail() {
           }
           onCancel={() => setConfirmingDelete(false)}
         >
-          <p>This can&apos;t be undone.</p>
+          <p>Its usage history goes too. This can&apos;t be undone.</p>
         </ConfirmDialog>
       )}
     </PageShell>

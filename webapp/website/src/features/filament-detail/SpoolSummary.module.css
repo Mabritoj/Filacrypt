@@ -27,6 +27,13 @@
   gap: 8px 12px;
 }
 
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .name {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -150,6 +157,21 @@
   .name {
     font-size: var(--text-3xl);
     line-height: 1.1;
+  }
+
+  /* The menu goes up beside the brand, so the name keeps the full width. */
+  .identity {
+    position: relative;
+  }
+
+  .brand {
+    padding-right: 36px;
+  }
+
+  .menu {
+    position: absolute;
+    top: -8px;
+    right: -8px;
   }
 
   .weight,

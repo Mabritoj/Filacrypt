@@ -9,7 +9,8 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { IconButton } from '../../components/IconButton';
-import { MinusIcon, PlusIcon } from '../../components/icons';
+import { MinusIcon, MoreIcon, PlusIcon } from '../../components/icons';
+import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
 import { Slider } from '../../components/Slider';
 import { SpoolGraphic } from '../../components/SpoolGraphic';
 import { Text } from '../../components/Text';
@@ -32,6 +33,8 @@ export interface SpoolSummaryProps {
   canUpdate: boolean;
   /** A control to show beside "Update weight", where the header has no room for it. */
   action?: ReactNode;
+  /** Leave out for someone who may not delete it. */
+  onDelete?: () => void;
 }
 
 /**
@@ -39,7 +42,13 @@ export interface SpoolSummaryProps {
  * swaps the print settings for a slider, and the drawing and the numbers
  * follow it as it moves.
  */
-export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSummaryProps) {
+export function SpoolSummary({
+  workspaceId,
+  spool,
+  canUpdate,
+  action,
+  onDelete,
+}: SpoolSummaryProps) {
   const preferences = usePreferences();
   const updateSpool = useUpdateSpool(workspaceId);
   const isPhone = useIsPhone();
@@ -111,13 +120,36 @@ export function SpoolSummary({ workspaceId, spool, canUpdate, action }: SpoolSum
 
       <div className={styles.content}>
         <div className={styles.identity}>
-          <Text variant="bodySm" tone="muted" as="p">
+          <Text variant="bodySm" tone="muted" as="p" className={styles.brand}>
             {spool.brand}
           </Text>
           <div className={styles.nameRow}>
-            <Text variant="display" className={styles.name}>
-              {spool.materialName}
-            </Text>
+            <div className={styles.titleRow}>
+              <Text variant="display" className={styles.name}>
+                {spool.materialName}
+              </Text>
+              {/* On a phone the name steps aside for the slider, and its menu with it. */}
+              {onDelete && !(isPhone && adjusting) && (
+                <div className={styles.menu}>
+                  <Menu
+                    label="Spool options"
+                    trigger={(triggerProps) => (
+                      <IconButton
+                        {...triggerProps}
+                        label="Spool options"
+                        icon={<MoreIcon size={18} />}
+                      />
+                    )}
+                  >
+                    <MenuGroup>
+                      <MenuItem tone="destructive" onClick={onDelete}>
+                        Delete spool
+                      </MenuItem>
+                    </MenuGroup>
+                  </Menu>
+                </div>
+              )}
+            </div>
             <div className={styles.badges}>
               <Badge>{spool.materialType}</Badge>
               {spool.tags[0] && <Badge>{humanizeEnum(spool.tags[0])}</Badge>}
