@@ -1,6 +1,7 @@
 import type { NewProjectFile, ProjectFileChange } from '../../api/projects';
 import type { Bed, FileFilament, ProjectFile } from '../../api/types';
 import { LIMITS } from '../../utils/limits';
+import { bedNumber, withCopies } from './needs';
 import type { ParsedFile } from './reading/types';
 
 /** A file that was read, with its picture made small enough to save. */
@@ -203,6 +204,7 @@ export function planChanges(
       const addition = additions[add];
       addition.replaces.push(fileId);
       addition.copies = before.copies;
+      if (addition.bedCount === before.bedCount) addition.bedCopies = before.bedCopies;
       addition.filaments = keepColors(addition.filaments, before.filaments);
       // Another version of a model has to be sliced again. A sliced file is the same print.
       if (addition.kind === 'sliced' && before.beds[0]) {
@@ -225,7 +227,11 @@ export function planChanges(
     } else {
       addition.picture ??= fileWith(sliced).picture;
       addition.replaces.push(sliced);
-      addition.copies = Math.max(addition.copies, fileWith(sliced).copies);
+      const number = bedNumber(addition, bed);
+      Object.assign(
+        addition,
+        withCopies(addition, number ? [number] : [], fileWith(sliced).copies),
+      );
     }
   }
 

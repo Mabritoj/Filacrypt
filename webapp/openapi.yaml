@@ -1380,7 +1380,7 @@ paths:
       operationId: updateProjectFile
       description: >
         Partial update: send only the fields you want to change; `beds` is the whole
-        list. More printed than there are copies counts as all of them. Needs filament
+        list, and `bedCopies` has one number for each bed. More printed than there are copies counts as all of them. Needs filament
         `update`.
       requestBody:
         required: true
@@ -3275,6 +3275,14 @@ components:
           minimum: 1
           maximum: 99
           default: 1
+        bedCopies:
+          type: array
+          maxItems: 16
+          description: How often each bed is printed, in their order, one number for each. `copies` is then only for a sliced file that isn't known to be a certain bed. Left out when all beds have the same.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 99
         printed:
           type: integer
           minimum: 0
@@ -3324,6 +3332,14 @@ components:
           type: integer
           minimum: 1
           maximum: 99
+        bedCopies:
+          type: array
+          maxItems: 16
+          description: How often each bed is printed, in their order, one number for each. `copies` is then only for a sliced file that isn't known to be a certain bed. Left out when all beds have the same.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 99
         printed:
           type: integer
           minimum: 0

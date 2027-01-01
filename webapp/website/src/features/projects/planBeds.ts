@@ -1,6 +1,6 @@
 import type { Project, ProjectFile, Spool } from '../../api/types';
 import type { AllocatedNeed } from './allocate';
-import { bedNumber, filamentKey, isUnread as hasUnreadBeds, unslicedBeds } from './needs';
+import { bedNumber, copiesOf, filamentKey, isUnread as hasUnreadBeds, unslicedBeds } from './needs';
 
 /** One filament of a bed. */
 export interface BedFilament {
@@ -19,9 +19,11 @@ export interface BedPlan {
   fileId: string;
   /** Its place in the model, from 1, when that's known. */
   number?: number;
+  /** The numbers of all the beds it is, as far as they are known. */
+  numbers: number[];
   title: string;
-  /** The files it comes from, when the title doesn't say. */
-  files: string[];
+  /** The name of its model, or of the file that was added sliced. */
+  fileName: string;
   copies: number;
   printed: number;
   filaments: BedFilament[];
@@ -41,9 +43,14 @@ export const planBeds = (files: Project['files'], needs: AllocatedNeed[]): BedPl
 const LAST = 1000;
 
 function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
-  const { id, name, kind, bedCount, filaments, beds, copies } = file;
+  const { id, name, bedCount, filaments, beds } = file;
   const isSeveral = bedCount > 1;
   const isUnread = hasUnreadBeds(file);
+
+  const printing = (numbers: number[], printed: number) => {
+    const copies = copiesOf(file, numbers);
+    return { fileId: id, fileName: name, numbers, copies, printed: Math.min(printed, copies) };
+  };
 
   const sliced = beds.map((bed, i) => {
     const number = bedNumber(file, bed);
@@ -53,14 +60,11 @@ function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
     const here = own.filter(({ onBeds }) => !onBeds || !number || onBeds.includes(number));
     const isMissing = own.some(({ index }) => !here.some((other) => other.index === index));
     return {
+      ...printing(number ? [number] : [], bed.printed),
       number,
-      fileId: id,
       isSliced: true,
       key: `${id} ${i}`,
-      title: isSeveral && number ? `Bed ${number}` : bed.name,
-      files: kind === 'sliced' ? [] : isSeveral && number ? [name, bed.name] : [name],
-      copies,
-      printed: bed.printed,
+      title: !isSeveral ? name : number ? `Bed ${number}` : bed.name,
       // What the sliced file says goes: the model may have changed since.
       filaments: filamentsOf(isMissing && grams.size > 0 ? own : here, needs, bed.name, grams),
       isMixed: false,
@@ -69,18 +73,12 @@ function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
   });
 
   const left = unslicedBeds(file);
-  const rest = {
-    fileId: id,
-    isSliced: false,
-    files: isSeveral ? [name] : [],
-    copies,
-    printed: file.printed,
-  };
   const unsliced =
     left && !isUnread
       ? left.map((number) => ({
-          ...rest,
+          ...printing([number], file.printed),
           number,
+          isSliced: false,
           key: `${id} bed ${number}`,
           title: isSeveral ? `Bed ${number}` : name,
           filaments: filamentsOf(
@@ -93,8 +91,9 @@ function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
       : bedCount > beds.length
         ? [
             {
-              ...rest,
+              ...printing(left ?? [], file.printed),
               number: undefined,
+              isSliced: false,
               key: `${id} rest`,
               title: restTitle(bedCount - beds.length, beds.length > 0),
               filaments: filamentsOf(filaments, needs),

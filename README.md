@@ -1,3 +1,5 @@
+<img src="webapp/website/public/icon-192.png" width="80" alt="" />
+
 # Filacrypt
 
 **Every spool, tracked to the gram.**

@@ -21,3 +21,14 @@
   min-height: 240px;
   max-height: min(var(--model-max-height, 60vh), 560px);
 }
+
+.files {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.files dd {
+  margin: 0;
+}

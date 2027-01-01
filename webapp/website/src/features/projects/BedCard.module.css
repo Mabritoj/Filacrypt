@@ -17,6 +17,14 @@
   overflow-wrap: anywhere;
 }
 
+.aside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
 .filaments {
   display: grid;
   margin: 0;
@@ -55,12 +63,23 @@
     padding: 14px;
   }
 
-  /* The button goes below when the name would get too little room. */
+  /* The buttons go below when the name would get too little room. */
   .head {
     flex-wrap: wrap;
   }
 
   .head .text {
     flex-basis: 150px;
+  }
+
+  .aside {
+    flex: 1 1 auto;
+    flex-flow: row-reverse wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .aside:empty {
+    display: none;
   }
 }

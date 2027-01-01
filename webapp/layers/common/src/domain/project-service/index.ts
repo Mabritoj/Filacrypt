@@ -28,6 +28,8 @@ const beds = z
   .refine((list) => isDistinct(list.map(({ name }) => name)), { error: 'has the same sliced file twice' })
   .refine((list) => isDistinct(list.flatMap(({ number }) => number ?? [])), { error: 'has two sliced files for the same bed' });
 const copies = z.int().min(1).max(LIMITS.copies);
+/** How often each bed is printed, in their order. */
+const bedCopies = z.array(copies).max(LIMITS.beds);
 /** The beds a filament is used on, from 1. */
 const onBeds = z.array(z.int().min(1).max(LIMITS.beds)).max(LIMITS.beds).refine(isDistinct, { error: 'has the same bed twice' });
 
@@ -59,6 +61,7 @@ export const newFileSchema = z.strictObject({
     .regex(/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/, { error: 'must be a small WebP, JPEG or PNG as a data URL' })
     .optional(),
   copies: copies.default(1),
+  bedCopies: bedCopies.optional(),
   printed: count(LIMITS.copies).default(0),
   /** Files this one takes the place of, such as the version from before. */
   replaces: z.array(identifier()).max(LIMITS.beds).default([]),
@@ -70,7 +73,7 @@ export const newFileSchema = z.strictObject({
  * before they were read.
  */
 export const fileChangeSchema = z
-  .strictObject({ copies, printed: count(LIMITS.copies), beds, filamentBeds: z.array(onBeds).max(LIMITS.fileFilaments) })
+  .strictObject({ copies, bedCopies, printed: count(LIMITS.copies), beds, filamentBeds: z.array(onBeds).max(LIMITS.fileFilaments) })
   .partial();
 
 /** What makes two filaments the same one here. `null` is for one the file doesn't say. */
@@ -119,7 +122,10 @@ export interface ProjectFile {
   bedCount: number;
   filaments: FileFilament[];
   beds: Bed[];
+  /** How often it's printed. */
   copies: number;
+  /** How often each of its beds is printed, in their order, when they have their own. `copies` is then for a bed without a known number. */
+  bedCopies?: number[];
   /** How many copies are printed of what isn't in `beds`. Each bed has its own. */
   printed: number;
   picture?: string;
@@ -185,6 +191,12 @@ const isSame = (a: Filament, b: Filament) =>
 
 const byAdded = (a: ProjectFile, b: ProjectFile) => a.addedAt.localeCompare(b.addedAt) || a.id.localeCompare(b.id);
 
+/** How often a bed is printed, at most when it isn't known which one it is. */
+function copiesOf({ bedCount, copies: all, bedCopies: own = [] }: ProjectFile, bed?: number): number {
+  if (bedCount === 1) return all;
+  return (bed && own[bed - 1]) || Math.max(all, ...own);
+}
+
 /** No more printed than there are copies, and nothing about filaments or beds the file doesn't have. */
 function checkedFile(file: ProjectFile): ProjectFile {
   const known = new Set(file.filaments.map((filament) => filament.index));
@@ -198,10 +210,14 @@ function checkedFile(file: ProjectFile): ProjectFile {
     ...file.filaments.flatMap(({ onBeds = [] }, i) =>
       onBeds.some((bed) => bed > file.bedCount) ? [{ field: `filaments.${i}.onBeds`, message: "has a bed this file doesn't have" }] : [],
     ),
+    ...(file.bedCopies && file.bedCopies.length !== file.bedCount ? [{ field: 'bedCopies', message: 'must have one number for each bed of the file' }] : []),
   ];
   if (problems.length > 0) throw invalidInput(problems);
-  const atMostCopies = (printed: number) => Math.min(printed, file.copies);
-  return { ...file, printed: atMostCopies(file.printed), beds: file.beds.map((bed) => ({ ...bed, printed: atMostCopies(bed.printed) })) };
+  return {
+    ...file,
+    printed: Math.min(file.printed, copiesOf(file)),
+    beds: file.beds.map((bed) => ({ ...bed, printed: Math.min(bed.printed, copiesOf(file, bed.number)) })),
+  };
 }
 
 /**

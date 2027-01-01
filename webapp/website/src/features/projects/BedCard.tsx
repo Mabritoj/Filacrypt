@@ -14,11 +14,14 @@ import type { Picture } from './model/pictures';
 import { PictureButton } from './PictureButton';
 import type { BedFilament, BedPlan } from './planBeds';
 import { countOf } from './projectText';
+import { Quantity } from './Quantity';
 import { PRINT_FILES } from './reading/readPrintFile';
 import styles from './BedCard.module.css';
 
 export interface BedCardProps {
   plan: BedPlan;
+  /** Says which model it's of, when beds of several are shown. */
+  isOfSeveral?: boolean;
   /** Its 3MF is being read to find out what it needs, or was, and doesn't say. */
   reading?: 'busy' | 'unsaid';
   printers: Printer[];
@@ -35,12 +38,15 @@ export interface BedCardProps {
   onChoose?: (key: string, instead?: string[]) => void;
   /** Takes the sliced file of this bed. Leave out for someone who may only look. */
   onAddSliced?: (files: File[]) => void;
+  /** Sets how often it's printed. Leave out for someone who may only look. */
+  onQuantity?: (quantity: number) => void;
   isSaving?: boolean;
 }
 
 /** One bed: the filaments to have in the printer for it, and where their spools are. */
 export function BedCard({
   plan,
+  isOfSeveral = false,
   reading,
   printers,
   weightUnit,
@@ -49,17 +55,21 @@ export function BedCard({
   onHighlight,
   onChoose,
   onAddSliced,
+  onQuantity,
   isSaving,
 }: BedCardProps) {
   const headingId = useId();
-  const { title, files, copies, printed, filaments, isSliced, isMixed, isUnread } = plan;
+  const { title, fileName, copies, printed, filaments, isSliced, isMixed, isUnread } = plan;
   const isPrinted = printed >= copies;
-  const total = filaments.reduce((sum, { grams }) => sum + (grams ?? NaN), 0);
+  /** How often it's still printed, or how often it was. */
+  const times = isPrinted ? copies : copies - printed;
+  const each = filaments.reduce((sum, { grams }) => sum + (grams ?? NaN), 0);
+  const weight = (grams: number) => formatWeight(grams, weightUnit);
   const about = [
     countOf(filaments.length, 'filament'),
-    total > 0 && `${formatWeight(total, weightUnit)}${copies > 1 ? ' each' : ''}`,
+    each > 0 && `${weight(each * times)}${times > 1 ? ` (${weight(each)} each)` : ''}`,
     !isSliced && 'Not sliced yet',
-    copies > 1 && `${printed} of ${copies} printed`,
+    printed > 0 && !isPrinted && `${printed} of ${copies} printed`,
   ];
 
   return (
@@ -77,33 +87,36 @@ export function BedCard({
           <Text variant="title" as="h3" id={headingId}>
             {title}
           </Text>
-          {files.length > 0 && (
+          {isOfSeveral && (
             <Text variant="meta" as="p">
-              {files.join(' · ')}
+              {fileName}
             </Text>
           )}
           <Text variant="meta" as="p">
             {about.filter(Boolean).join(' · ')}
           </Text>
         </div>
-        {isPrinted && (
-          <Badge variant="status" tone="success">
-            Printed
-          </Badge>
-        )}
-        {onAddSliced && !isSliced && !isPrinted && (
-          <FileButton
-            variant="secondary"
-            size="sm"
-            accept={PRINT_FILES}
-            multiple={isMixed}
-            aria-label={`${isMixed ? 'Add sliced files' : 'Add sliced file'}, ${title}`}
-            onFiles={onAddSliced}
-            disabled={isSaving}
-          >
-            {isMixed ? 'Add sliced files' : 'Add sliced file'}
-          </FileButton>
-        )}
+        <div className={styles.aside}>
+          {isPrinted && (
+            <Badge variant="status" tone="success">
+              Printed
+            </Badge>
+          )}
+          <Quantity of={title} value={copies} onChange={onQuantity} />
+          {onAddSliced && !isSliced && !isPrinted && (
+            <FileButton
+              variant="secondary"
+              size="sm"
+              accept={PRINT_FILES}
+              multiple={isMixed}
+              aria-label={`${isMixed ? 'Add sliced files' : 'Add sliced file'}, ${title}`}
+              onFiles={onAddSliced}
+              disabled={isSaving}
+            >
+              {isMixed ? 'Add sliced files' : 'Add sliced file'}
+            </FileButton>
+          )}
+        </div>
       </div>
       {isMixed &&
         (reading === 'busy' ? (
@@ -113,7 +126,7 @@ export function BedCard({
             {reading === 'unsaid'
               ? 'The file doesn’t say which bed needs which of these. Maybe a part stands beside the beds.'
               : 'Filacrypt doesn’t know which bed needs which of these.'}
-            {isUnread && !reading && ` Add ${files[0]} again to find out.`}
+            {isUnread && !reading && ` Add ${fileName} again to find out.`}
           </Text>
         ))}
       <ul className={styles.filaments}>
@@ -126,7 +139,7 @@ export function BedCard({
               </Text>
               {filament.grams !== undefined && !isPrinted && (
                 <Text variant="meta" as="p">
-                  {formatWeight(filament.grams, weightUnit)} needed{copies > 1 && ' for each'}
+                  {weight(filament.grams * times)} needed
                 </Text>
               )}
               {!isPrinted && <Spools filament={filament} printers={printers} />}

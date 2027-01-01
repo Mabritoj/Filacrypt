@@ -3,7 +3,7 @@ import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { FileButton } from '../../components/FileButton';
 import { Text } from '../../components/Text';
-import { unslicedBeds } from './needs';
+import { printUnits, unslicedBeds } from './needs';
 import { listNames } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
 import styles from './SlicedHint.module.css';
@@ -19,8 +19,10 @@ export interface SlicedHintProps {
   isSaving?: boolean;
 }
 
-const isLeft = ({ kind, beds, bedCount, printed, copies }: ProjectFile) =>
-  kind === 'model' && beds.length < bedCount && printed < copies;
+/** Whether it has beds that aren't sliced, and are still to print. */
+const isLeft = (file: ProjectFile) =>
+  file.kind === 'model' &&
+  printUnits(file).some(({ bed, printed, copies }) => bed === undefined && printed < copies);
 
 /** What isn't sliced, as the start of a sentence. */
 function unsliced(files: ProjectFile[]): string {
