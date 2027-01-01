@@ -5,7 +5,8 @@
   text-align: left;
 }
 
-.count {
+/* A choice and the line that explains it. */
+.choice {
   display: flex;
   flex-direction: column;
   gap: 6px;

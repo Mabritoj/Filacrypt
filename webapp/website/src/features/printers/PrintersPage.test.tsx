@@ -382,9 +382,11 @@ describe('managing printers', () => {
     expect(choices.getAllByRole('radio').map((choice) => choice.textContent)).toEqual([
       ...['1', '4', '5', '8', 'Other'],
     ]);
+    expect(dialog.queryByRole('radio', { name: 'Tool' })).not.toBeInTheDocument();
     fireEvent.click(choices.getByRole('radio', { name: '5' }));
     expect(dialog.queryByLabelText('How many')).not.toBeInTheDocument();
-    fireEvent.click(dialog.getByRole('radio', { name: 'Tools' }));
+    fireEvent.click(dialog.getByRole('radio', { name: 'Tool' }));
+    expect(dialog.getByText('Filacrypt will say “XL, tool 2”.')).toBeInTheDocument();
     click('Add printer', dialog);
 
     expect(await screen.findByRole('region', { name: 'XL' })).toHaveTextContent(

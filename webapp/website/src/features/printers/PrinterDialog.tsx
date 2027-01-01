@@ -38,9 +38,10 @@ export function PrinterDialog({ workspaceId, printer, onClose }: PrinterDialogPr
   const [otherCount, setOtherCount] = useState(isCommon ? '' : savedCount);
   const [slotWord, setSlotWord] = useState(printer?.slotWord ?? 'slot');
 
+  const slotCount = Number(slotChoice === OTHER ? otherCount : slotChoice);
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
-    const slotCount = Number(slotChoice === OTHER ? otherCount : slotChoice);
     savePrinter.mutate(
       { id: printer?.id, name: name.trim(), slotCount, slotWord },
       { onSuccess: onClose },
@@ -78,7 +79,7 @@ export function PrinterDialog({ workspaceId, printer, onClose }: PrinterDialogPr
             required
           />
         </Field>
-        <div className={styles.count}>
+        <div className={styles.choice}>
           <SegmentedControl
             label="Spools it holds at once"
             value={slotChoice}
@@ -102,15 +103,23 @@ export function PrinterDialog({ workspaceId, printer, onClose }: PrinterDialogPr
             />
           </Field>
         )}
-        <SegmentedControl
-          label="It calls them"
-          value={slotWord}
-          onChange={setSlotWord}
-          options={[
-            { value: 'slot', label: 'Slots' },
-            { value: 'tool', label: 'Tools' },
-          ]}
-        />
+        {/* A printer that holds one is only called by its name. */}
+        {slotCount > 1 && (
+          <div className={styles.choice}>
+            <SegmentedControl
+              label="Call each one a"
+              value={slotWord}
+              onChange={setSlotWord}
+              options={[
+                { value: 'slot', label: 'Slot' },
+                { value: 'tool', label: 'Tool' },
+              ]}
+            />
+            <Text variant="meta" as="p">
+              Filacrypt will say “{name.trim() || 'MK4S'}, {slotWord} 2”.
+            </Text>
+          </div>
+        )}
         {savePrinter.isError && <ErrorMessage message={savePrinter.error.message} />}
       </form>
     </Modal>
