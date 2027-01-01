@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react';
 import { cx } from '../utils/cx';
 import { ActionElement, type ActionProps } from './ActionElement';
-import { SpoolIcon } from './icons';
 import styles from './Button.module.css';
-import spinStyles from './spoolSpin.module.css';
+import { VaultSpinner } from './VaultSpinner';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'dashed' | 'destructive';
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -53,7 +52,7 @@ export function Button({
         disabled={disabled || loading}
         aria-busy={loading || undefined}
       >
-        {loading ? <SpoolIcon size={14} className={cx(styles.spinner, spinStyles.spin)} /> : icon}
+        {loading ? <VaultSpinner size={16} className={styles.spinner} /> : icon}
         {children}
       </ActionElement>
     );

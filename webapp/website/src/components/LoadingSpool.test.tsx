@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { LoadingSpool } from './LoadingSpool';
-import spinStyles from './spoolSpin.module.css';
+import spinnerStyles from './VaultSpinner.module.css';
 
 describe('LoadingSpool', () => {
   it('renders the given message', () => {
@@ -9,8 +9,8 @@ describe('LoadingSpool', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading spool…');
   });
 
-  it.each(['sm', 'lg'] as const)('spins at size %s', (size) => {
+  it.each(['sm', 'lg'] as const)('turns at size %s', (size) => {
     const { container } = render(<LoadingSpool message="Loading spool…" size={size} />);
-    expect(container.querySelector('svg')).toHaveClass(spinStyles.spin);
+    expect(container.querySelector(`.${spinnerStyles.wheel}`)).toBeInTheDocument();
   });
 });

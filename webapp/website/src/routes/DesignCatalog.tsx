@@ -467,6 +467,7 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
         <div className={styles.row}>
           <LoadingSpool message="Loading projects…" />
           <LoadingSpool message="Loading spools…" size="sm" />
+          <Button loading>Saving…</Button>
         </div>
       </Section>
 

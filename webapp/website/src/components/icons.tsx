@@ -195,10 +195,10 @@ export function ModelIcon(props: IconProps) {
 }
 
 /**
- * Top-down filament spool: dashed winding rings around a hub. Doubles as the
- * app's loading indicator -- add `spoolSpin.module.css`'s `spin` class to
- * rotate it. The outer flange stays a neutral border color; the windings
- * follow currentColor.
+ * Top-down filament spool: dashed winding rings around a hub. The inventory
+ * assistant's picture, which turns while it answers (`spoolSpin.module.css`);
+ * a wait for data is drawn with `VaultSpinner`. The outer flange stays a
+ * neutral border color; the windings follow currentColor.
  */
 export function SpoolIcon(props: IconProps) {
   const ring = { stroke: 'currentColor', strokeWidth: 1.2, strokeLinecap: 'round' } as const;
