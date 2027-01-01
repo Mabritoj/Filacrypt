@@ -609,7 +609,7 @@ Add what was read from a print file. The browser reads it, and the file itself n
 
 ### `PATCH /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}`
 
-Change `copies`, `printed` or `beds`. Partial: send only the fields you want to change. `beds` is the whole list. More printed than there are copies counts as all of them.
+Change `copies`, `printed`, `beds` or `filamentBeds`. Partial: send only the fields you want to change. `beds` is the whole list. More printed than there are copies counts as all of them. `filamentBeds` has the `onBeds` of every filament, in the order of `filaments`, such as `[[1, 2], [2]]`: for a file that was added before they were read.
 
 - **200** → `{ "file": {...} }`
 - **400** → `error.fields` lists every wrong field

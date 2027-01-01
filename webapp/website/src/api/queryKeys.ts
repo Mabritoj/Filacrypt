@@ -17,6 +17,8 @@ export const queryKeys = {
   project: (workspaceId: string, projectId: string) => ['projects', workspaceId, projectId],
   /** The shapes in a file. A file never changes, a new version is another one. */
   shapes: (workspaceId: string, fileId: string) => ['shapes', workspaceId, fileId],
+  /** The beds of each filament in a file, for one that was added before they were read. */
+  beds: (workspaceId: string, fileId: string) => ['beds', workspaceId, fileId],
   /** Models on their way to be stored. */
   modelUploads: (workspaceId: string) => ['modelUploads', workspaceId],
   /** Every spool's history. */

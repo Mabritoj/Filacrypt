@@ -14,7 +14,7 @@ import type { AllocatedNeed } from '../allocate';
 import { filamentName } from '../needs';
 import { UnreadableFile } from '../reading/types';
 import type { Drawing } from './drawShapes';
-import { colorsText, modelColors, modelParts } from './modelColors';
+import { modelColors, modelParts } from './modelColors';
 import { ModelView } from './ModelView';
 import { readShapes } from './readShapes';
 import styles from './ModelSection.module.css';
@@ -139,7 +139,7 @@ export function ModelSection({
             onReady={handleReady}
             label={`${file.name} in 3D`}
           />
-          {highlighted && highlight ? (
+          {highlighted && highlight && (
             <div className={styles.open}>
               <Text variant="meta" role="status">
                 Showing the parts for {filamentName(highlighted)}.
@@ -148,10 +148,6 @@ export function ModelSection({
                 Show everything
               </Button>
             </div>
-          ) : (
-            <Text variant="meta" as="p">
-              {colorsText(file, needs)}
-            </Text>
           )}
         </>
       ) : shapes.isError ? (
