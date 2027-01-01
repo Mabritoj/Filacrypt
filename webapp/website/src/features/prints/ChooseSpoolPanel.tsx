@@ -5,6 +5,7 @@ import { useSpools } from '../../api/spools';
 import { usePreferences } from '../../api/user';
 import type { PrintPlace, Spool } from '../../api/types';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { Field } from '../../components/Field';
 import { NumberInput } from '../../components/NumberInput';
 import { SidePanel } from '../../components/SidePanel';
@@ -103,9 +104,7 @@ export function ChooseSpoolPanel({ workspaceId, print, from, onClose }: ChooseSp
         {spoolsFailed || printersFailed ? (
           <ErrorMessage message="Something went wrong loading your spools." />
         ) : !spools || !printers ? (
-          <Text tone="muted" role="status">
-            Loading spools…
-          </Text>
+          <LoadingSpool message="Loading spools…" size="sm" />
         ) : (
           <SpoolPicker
             choices={choices}

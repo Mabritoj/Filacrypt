@@ -1,4 +1,4 @@
-/** Print files made for the tests, laid out like PrusaSlicer's. */
+/** Print files made for the tests, laid out like PrusaSlicer's and Bambu Studio's. */
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const pack = async (bytes: Uint8Array<ArrayBuffer>, format: CompressionFormat) =>
@@ -120,6 +120,66 @@ export function solidFile(name?: string): Promise<File> {
     '<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="9" y="0" z="0"/><vertex x="0" y="9" z="9"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>';
   return projectFile(name, {
     model: `<resources><object id="1" type="model">${shape}</object><object id="2" type="model">${shape}</object></resources><build><item objectid="1" printable="1"/><item objectid="2" printable="1"/></build>`,
+  });
+}
+
+export interface BambuOptions {
+  settings?: Record<string, string | string[]>;
+  /** Inside `<config>`. */
+  config?: string;
+  /** Inside `<model>`. */
+  model?: string;
+  /** Shapes in files of their own, by their path. */
+  shapes?: Record<string, string>;
+  more?: Record<string, string>;
+}
+
+export const bambuPart = (
+  id: number,
+  own: Record<string, string | number> = {},
+  subtype = 'normal_part',
+) => `<part id="${id}" subtype="${subtype}">${metadata(own)}</part>`;
+
+/** A plate, with the copies on it: the ID of an object, and which of its copies. */
+export const bambuPlate = (id: number, copies: [id: number, copy: number][], own = {}) =>
+  `<plate>${metadata({ plater_id: id, ...own })}${copies.map(([object_id, instance_id]) => `<model_instance>${metadata({ object_id, instance_id })}</model_instance>`).join('')}</plate>`;
+
+/** A Bambu Studio project: one object of a black body and an orange lid, whose shapes are in another file. */
+export function bambuFile(
+  name = 'lamp.3mf',
+  {
+    settings,
+    config = `<object id="3">${metadata({ name: 'Lamp', extruder: 1 })}${bambuPart(1, { name: 'Body.stl' })}${bambuPart(2, { name: 'Lid.stl', extruder: 2 })}</object>${bambuPlate(1, [[3, 0]])}`,
+    model = '<resources><object id="3" type="model"><components><component p:path="/3D/Objects/lamp_1.model" objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/><component p:path="/3D/Objects/lamp_1.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 9"/></components></object></resources><build><item objectid="3" transform="1 0 0 0 1 0 0 0 1 128 128 0" printable="1"/></build>',
+    shapes,
+    more,
+  }: BambuOptions = {},
+): Promise<File> {
+  const shape =
+    '<mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="9" y="0" z="0"/><vertex x="0" y="9" z="9"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh>';
+  const files = shapes ?? {
+    '3D/Objects/lamp_1.model': `<object id="1">${shape}</object><object id="2">${shape}</object>`,
+  };
+  return zipFile(name, {
+    '3D/3dmodel.model': `<?xml version="1.0"?><model unit="millimeter" xmlns:p="p">${model}</model>`,
+    ...Object.fromEntries(
+      Object.entries(files).map(([path, objects]) => [
+        path,
+        `<?xml version="1.0"?><model><resources>${objects}</resources></model>`,
+      ]),
+    ),
+    'Metadata/project_settings.config': JSON.stringify({
+      filament_colour: ['#26272F', '#E8621D', '#FFFFFF', '#2F78C4'],
+      filament_type: ['PLA', 'PETG', 'PLA', 'PLA-CF'],
+      // The color of the nozzle, not of a filament.
+      extruder_colour: ['#018001'],
+      wall_filament: '1',
+      sparse_infill_filament: '1',
+      solid_infill_filament: '1',
+      ...settings,
+    }),
+    'Metadata/model_settings.config': `<?xml version="1.0"?><config>${config}</config>`,
+    ...more,
   });
 }
 

@@ -1,19 +1,12 @@
-import { attributes, scanModel } from '../reading/modelScan';
+import { isBambu, matchParts, platesOf, readBambuProject } from '../reading/bambu';
+import { attributes, innerPath, MODEL, scanModel } from '../reading/modelScan';
 import { cutPainted } from '../reading/painting';
 import { readTags } from '../reading/readTags';
 import { Settings } from '../reading/settings';
-import {
-  defaultFilaments,
-  MODEL,
-  OBJECTS,
-  ownSettings,
-  parseXml,
-  plainIndexes,
-  SETTINGS,
-  withOwn,
-} from '../reading/threeMf';
+import { defaultFilaments, OBJECTS, plainIndexes, SETTINGS, withOwn } from '../reading/threeMf';
 import { UnreadableFile } from '../reading/types';
-import { openZip } from '../reading/zip';
+import { ownSettings, parseXml } from '../reading/xml';
+import { openZip, type ZipFile } from '../reading/zip';
 import { boundsOf, closeGaps, IDENTITY, multiply, type Bounds, type Matrix } from './geometry';
 
 /** The triangles of one shape, sorted by the filament they're printed with. */
@@ -57,7 +50,7 @@ const PER_PART = 1000;
 const tooMuch = () => new UnreadableFile('This model has too much detail to show in 3D.');
 
 const TAGS =
-  /<vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"|<triangle\s+v1="(\d+)"\s+v2="(\d+)"\s+v3="(\d+)"(?:[^>]*?mmu_segmentation="([0-9A-Fa-f]+)")?|<(?:\w+:)?(object|component|item)\s([^>]*)>/g;
+  /<vertex\s+x="([^"]+)"\s+y="([^"]+)"\s+z="([^"]+)"|<triangle\s+v1="(\d+)"\s+v2="(\d+)"\s+v3="(\d+)"(?:[^>]*?(?:mmu_segmentation|paint_color)="([0-9A-Fa-f]+)")?|<(?:\w+:)?(object|component|item)\s([^>]*)>/g;
 
 type Numbers = Float32Array<ArrayBuffer> | Uint32Array<ArrayBuffer> | Uint8Array<ArrayBuffer>;
 
@@ -98,7 +91,35 @@ interface RawObject {
     paint: List<Uint8Array<ArrayBuffer>>;
     of: List<Uint32Array<ArrayBuffer>>;
   };
-  components: { id: number; matrix: Matrix }[];
+  components: Component[];
+}
+
+interface Component {
+  /** The file inside the 3MF that has it, when it's not the main one. */
+  path?: string;
+  id: number;
+  matrix: Matrix;
+}
+
+interface Item {
+  id: number;
+  matrix: Matrix;
+  isPrinted: boolean;
+}
+
+/** Which filament each triangle of a shape has, before it's painted. */
+interface Look {
+  /** The same for shapes that look the same. */
+  key: string;
+  filaments(count: number): Uint8Array;
+}
+
+/** How each slicer says what a shape is printed with, and what is printed at all. */
+interface Looks {
+  isPrinted(item: Item, place: number): boolean;
+  ofItem(id: number): Look;
+  /** Of everything an object is made of, when that isn't how the whole looks. */
+  ofComponents?(id: number, components: Component[]): Look[] | undefined;
 }
 
 const newObject = (): RawObject => ({
@@ -119,51 +140,52 @@ const matrixOf = (text: string | undefined): Matrix => {
   return values.length === 12 && values.every(Number.isFinite) ? values : IDENTITY;
 };
 
+const keyOf = ({ path, id }: { path?: string; id: number }) => `${path ?? ''} ${id}`;
+
 /** Reads what a 3MF looks like: every shape that will be printed, and the filament of each triangle. */
 export async function readShapes(file: Blob, signal?: AbortSignal): Promise<Shapes> {
   const zip = await openZip(file);
-  const [settingsText, objectsText, model] = await Promise.all([
-    zip.text(SETTINGS),
-    zip.text(OBJECTS),
-    zip.stream(MODEL),
-  ]);
+  const reader = new ObjectReader(signal);
+  const model = await zip.stream(MODEL);
   if (!model) throw new UnreadableFile("There's no model in this file.");
-  const { objects, items } = await readObjects(model, signal);
-
-  let filamentsOf: (id: number, count: number) => Uint8Array;
-  if (objectsText) {
-    const pieces = readPieces(new Settings(settingsText ?? ''), parseXml(objectsText));
-    filamentsOf = (id, count) => fill(count, pieces.get(id));
-  } else {
-    const indexes = plainIndexes(await scanModel((await zip.stream(MODEL))!));
-    filamentsOf = (id, count) => new Uint8Array(count).fill(indexes.get(id) ?? 1);
+  await reader.read(model);
+  const looks = await readLooks(zip, reader.items);
+  const printed = reader.items.filter((item, i) => looks.isPrinted(item, i));
+  // Shapes can be in files of their own.
+  const paths = new Set(
+    printed.flatMap(({ id }) => (reader.get({ id })?.components ?? []).map(({ path }) => path)),
+  );
+  for (const path of paths) {
+    const shapes = path && (await zip.stream(path));
+    if (shapes) await reader.read(shapes, path);
   }
 
   const meshes = new Map<string, Mesh>();
   const placed: Placed[] = [];
+  let left = MAX_PLACED;
   /** `depth` stops a file whose objects contain each other. */
-  function place(id: number, matrix: Matrix, owner: number, depth = 0) {
-    const raw = objects.get(id);
+  function place(part: Component, look: Look, depth = 0) {
+    const raw = reader.get(part);
     if (!raw || depth > 8) return;
     left -= PER_PART + (raw.corners.length + raw.positions.length) / 3;
     if (left < 0) throw tooMuch();
     if (raw.corners.length > 0) {
-      // Without settings, the color is that of the whole, not of what it's made of.
-      const colored = objectsText ? id : owner;
-      const key = `${id} ${colored}`;
+      const key = `${keyOf(part)} ${look.key}`;
       let mesh = meshes.get(key);
       if (!mesh) {
-        mesh = toMesh(raw, filamentsOf(colored, raw.corners.length / 3));
+        mesh = toMesh(raw, look.filaments(raw.corners.length / 3));
         meshes.set(key, mesh);
       }
-      if (mesh.groups.length > 0) placed.push({ mesh, matrix });
+      if (mesh.groups.length > 0) placed.push({ mesh, matrix: part.matrix });
     }
-    for (const part of raw.components) {
-      place(part.id, multiply(matrix, part.matrix), owner, depth + 1);
-    }
+    // IDs of the slicer are those in the main file.
+    const own = part.path ? undefined : looks.ofComponents?.(part.id, raw.components);
+    raw.components.forEach((component, i) => {
+      const matrix = multiply(part.matrix, component.matrix);
+      place({ ...component, matrix }, own?.[i] ?? look, depth + 1);
+    });
   }
-  let left = MAX_PLACED;
-  for (const { id, matrix } of items) place(id, matrix, id);
+  for (const { id, matrix } of printed) place({ id, matrix }, looks.ofItem(id));
   if (placed.length === 0) throw new UnreadableFile('There’s nothing to print in this file.');
 
   const close = closeGaps(placed);
@@ -177,46 +199,101 @@ export async function readShapes(file: Blob, signal?: AbortSignal): Promise<Shap
   };
 }
 
-async function readObjects(model: ReadableStream<Uint8Array>, signal?: AbortSignal) {
-  const objects = new Map<number, RawObject>();
-  const items: { id: number; matrix: Matrix }[] = [];
-  let current: RawObject | undefined;
-  let left = MAX_IN_FILE;
+/** Collects the objects of a 3MF, from each file in it that has some. */
+class ObjectReader {
+  readonly items: Item[] = [];
+  private readonly objects = new Map<string, RawObject>();
+  private left = MAX_IN_FILE;
 
-  await readTags(
-    model,
-    (text) => {
-      for (const match of text.matchAll(TAGS)) {
-        const [, x, y, z, a, b, c, paint, tag, rest] = match;
-        // A painted triangle has at most one piece for each letter of its code.
-        left -= tag ? PER_PART : 1 + (paint?.length ?? 0);
-        if (left < 0) throw tooMuch();
-        if (x !== undefined) {
-          current?.positions.add(Number(x));
-          current?.positions.add(Number(y));
-          current?.positions.add(Number(z));
-        } else if (a !== undefined) {
-          current?.corners.add(Number(a));
-          current?.corners.add(Number(b));
-          current?.corners.add(Number(c));
-          if (current && paint) addPainted(current, paint, [Number(a), Number(b), Number(c)]);
-          else current?.paint.add(0);
-        } else {
-          const values = attributes(rest);
-          if (tag === 'object') {
-            current = newObject();
-            objects.set(Number(values.id), current);
-            continue;
+  constructor(private readonly signal?: AbortSignal) {}
+
+  get(object: { path?: string; id: number }): RawObject | undefined {
+    return this.objects.get(keyOf(object));
+  }
+
+  async read(model: ReadableStream<Uint8Array>, path?: string) {
+    let current: RawObject | undefined;
+    await readTags(
+      model,
+      (text) => {
+        for (const match of text.matchAll(TAGS)) {
+          const [, x, y, z, a, b, c, paint, tag, rest] = match;
+          // A painted triangle has at most one piece for each letter of its code.
+          this.left -= tag ? PER_PART : 1 + (paint?.length ?? 0);
+          if (this.left < 0) throw tooMuch();
+          if (x !== undefined) {
+            current?.positions.add(Number(x));
+            current?.positions.add(Number(y));
+            current?.positions.add(Number(z));
+          } else if (a !== undefined) {
+            current?.corners.add(Number(a));
+            current?.corners.add(Number(b));
+            current?.corners.add(Number(c));
+            if (current && paint) addPainted(current, paint, [Number(a), Number(b), Number(c)]);
+            else current?.paint.add(0);
+          } else {
+            const values = attributes(rest);
+            if (tag === 'object') {
+              current = newObject();
+              this.objects.set(keyOf({ path, id: Number(values.id) }), current);
+              continue;
+            }
+            const one = { id: Number(values.objectid), matrix: matrixOf(values.transform) };
+            if (tag === 'component') {
+              current?.components.push({ ...one, path: innerPath(values['p:path']) ?? path });
+            } else if (!path) {
+              this.items.push({ ...one, isPrinted: values.printable !== '0' });
+            }
           }
-          const one = { id: Number(values.objectid), matrix: matrixOf(values.transform) };
-          if (tag === 'component') current?.components.push(one);
-          else if (values.printable !== '0') items.push(one);
         }
-      }
-    },
-    signal,
-  );
-  return { objects, items };
+      },
+      this.signal,
+    );
+  }
+}
+
+const oneFilament = (filament: number): Look => ({
+  key: `${filament}`,
+  filaments: (count) => new Uint8Array(count).fill(filament),
+});
+
+async function readLooks(zip: ZipFile, items: Item[]): Promise<Looks> {
+  if (isBambu(zip)) {
+    const project = await readBambuProject(zip);
+    const plates = platesOf(project, items);
+    return {
+      isPrinted: (_item, place) => plates[place] !== undefined,
+      ofItem: (id) => oneFilament(project.objects.get(id)?.filaments[0] ?? 1),
+      ofComponents(id, components) {
+        const object = project.objects.get(id);
+        if (!object) return undefined;
+        const ids = components.map((component) => component.id);
+        return matchParts(object.parts, ids).map((part) => {
+          if (part && !part.isSeen) return oneFilament(NONE);
+          return oneFilament((part ?? object).filaments[0]);
+        });
+      },
+    };
+  }
+  const [settingsText, objectsText] = await Promise.all([zip.text(SETTINGS), zip.text(OBJECTS)]);
+  if (!objectsText) {
+    const indexes = plainIndexes(await scanModel((await zip.stream(MODEL))!));
+    // The color is that of the whole, not of what it's made of.
+    return {
+      isPrinted: ({ isPrinted }) => isPrinted,
+      ofItem: (id) => oneFilament(indexes.get(id) ?? 1),
+    };
+  }
+  const pieces = readPieces(new Settings(settingsText ?? ''), parseXml(objectsText));
+  const ofItem = (id: number): Look => ({
+    key: `of ${id}`,
+    filaments: (count) => fill(count, pieces.get(id)),
+  });
+  return {
+    isPrinted: ({ isPrinted }) => isPrinted,
+    ofItem,
+    ofComponents: (_id, components) => components.map(({ id }) => ofItem(id)),
+  };
 }
 
 function addPainted(

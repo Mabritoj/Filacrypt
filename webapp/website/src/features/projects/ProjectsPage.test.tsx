@@ -70,6 +70,13 @@ it('shows each project with how far along it is', async () => {
   );
 });
 
+it('shows that it is loading', async () => {
+  openPage();
+  expect(screen.getByRole('status')).toHaveTextContent('Loading projects…');
+  expect(await screen.findByRole('link', { name: /Desk lamp/ })).toBeInTheDocument();
+  expect(screen.queryByText('Loading projects…')).not.toBeInTheDocument();
+});
+
 it('shows the picture from its files, if there is one', async () => {
   const picture = 'data:image/webp;base64,AAAA';
   projects = [{ ...mockProject, picture, files: [mockModel] }];

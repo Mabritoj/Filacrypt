@@ -6,14 +6,13 @@ import { useWorkspace } from '../../api/workspace';
 import type { Printer } from '../../api/types';
 import { AppHeader } from '../../components/AppHeader';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { PlusIcon } from '../../components/icons';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
-import { VisuallyHidden } from '../../components/VisuallyHidden';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament, isOwnerOrAdmin } from '../../utils/permissions';
 import { LogPrintPanel } from '../prints/LogPrintPanel';
@@ -60,15 +59,8 @@ export function PrintersPage() {
 
   if (!printers || !spools || !workspace) {
     return (
-      <PageShell>
-        <AppHeader />
-        <Text variant="h1">Printers</Text>
-        <VisuallyHidden role="status">Loading printers…</VisuallyHidden>
-        <div className={styles.printers} aria-hidden="true">
-          {[1, 2, 3].map((key) => (
-            <Card key={key} padding="none" className={styles.placeholder} />
-          ))}
-        </div>
+      <PageShell centered header={<AppHeader />}>
+        <LoadingSpool message="Loading printers…" />
       </PageShell>
     );
   }

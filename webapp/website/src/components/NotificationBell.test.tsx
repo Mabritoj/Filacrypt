@@ -150,7 +150,9 @@ describe('NotificationBell', () => {
     server.use(http.get(`${API}/me/notifications`, () => HttpResponse.json({}, { status: 500 })));
     show();
     const list = await openList('Notifications');
+    expect(list.getByRole('status')).toHaveTextContent('Loading notifications…');
     expect(await list.findByRole('alert')).toHaveTextContent("didn't load");
+    expect(list.queryByRole('status')).not.toBeInTheDocument();
     expect(list.queryByText('Nothing needs you')).not.toBeInTheDocument();
   });
 });

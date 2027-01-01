@@ -70,3 +70,7 @@
   width: auto;
   min-width: 0;
 }
+
+.loading {
+  margin-top: 18px;
+}

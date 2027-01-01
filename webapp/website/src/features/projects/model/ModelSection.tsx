@@ -14,7 +14,7 @@ import type { AllocatedNeed } from '../allocate';
 import { filamentName } from '../needs';
 import { UnreadableFile } from '../reading/types';
 import type { Drawing } from './drawShapes';
-import { modelColors, modelParts } from './modelColors';
+import { colorsText, modelColors, modelParts } from './modelColors';
 import { ModelView } from './ModelView';
 import { readShapes } from './readShapes';
 import styles from './ModelSection.module.css';
@@ -150,8 +150,7 @@ export function ModelSection({
             </div>
           ) : (
             <Text variant="meta" as="p">
-              In the colors of the spools you choose. Until then, a part has the color from its
-              file.
+              {colorsText(file, needs)}
             </Text>
           )}
         </>

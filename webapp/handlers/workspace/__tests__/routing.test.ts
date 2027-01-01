@@ -165,14 +165,14 @@ describe('input', () => {
 
   it('lists what is wrong with the path and the body in one answer', async () => {
     const res = await handler(
-      workspaceEvent('PUT', '/workspaces/ws-1/printers/a%23b/slots/17', { pathParameters: { workspaceId: 'ws-1', printerId: 'a#b', slot: '17' }, body: { spoolId: 5 } }),
+      workspaceEvent('PUT', '/workspaces/ws-1/printers/a%23b/slots/21', { pathParameters: { workspaceId: 'ws-1', printerId: 'a#b', slot: '21' }, body: { spoolId: 5 } }),
     );
     expect(JSON.parse(res.body as string).error).toEqual({
       code: 'VALIDATION_ERROR',
-      message: "printerId isn't in the right format; slot must be a whole number from 1 to 16; spoolId must be text",
+      message: "printerId isn't in the right format; slot must be a whole number from 1 to 20; spoolId must be text",
       fields: [
         { field: 'printerId', message: "isn't in the right format" },
-        { field: 'slot', message: 'must be a whole number from 1 to 16' },
+        { field: 'slot', message: 'must be a whole number from 1 to 20' },
         { field: 'spoolId', message: 'must be text' },
       ],
     });

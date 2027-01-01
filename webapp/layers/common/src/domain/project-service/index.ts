@@ -42,6 +42,7 @@ export const newFileSchema = z.strictObject({
         materialType: materialType().optional(),
         isStarterColor: z.boolean().optional(),
         parts: z.array(text(LIMITS.name)).max(LIMITS.filamentParts),
+        onBeds: z.array(z.int().min(1).max(LIMITS.beds)).max(LIMITS.beds).refine(isDistinct, { error: 'has the same bed twice' }).optional(),
       }),
     )
     .min(1)
@@ -93,6 +94,8 @@ export interface FileFilament {
   isStarterColor?: boolean;
   /** The parts printed with it. */
   parts: string[];
+  /** The beds it's used on, from 1. Left out when there is one bed, or when it isn't known. */
+  onBeds?: number[];
 }
 
 export interface ProjectFile {
@@ -171,12 +174,17 @@ const isSame = (a: Filament, b: Filament) =>
 
 const byAdded = (a: ProjectFile, b: ProjectFile) => a.addedAt.localeCompare(b.addedAt) || a.id.localeCompare(b.id);
 
-/** No more printed than there are copies, and grams only for filaments the file has. */
+/** No more printed than there are copies, and nothing about filaments or beds the file doesn't have. */
 function checkedFile(file: ProjectFile): ProjectFile {
   const known = new Set(file.filaments.map((filament) => filament.index));
-  const problems = file.beds.flatMap((bed, i) =>
-    bed.grams.some((used) => !known.has(used.index)) ? [{ field: `beds.${i}.grams`, message: "is for a filament this file doesn't have" }] : [],
-  );
+  const problems = [
+    ...file.beds.flatMap((bed, i) =>
+      bed.grams.some((used) => !known.has(used.index)) ? [{ field: `beds.${i}.grams`, message: "is for a filament this file doesn't have" }] : [],
+    ),
+    ...file.filaments.flatMap(({ onBeds = [] }, i) =>
+      onBeds.some((bed) => bed > file.bedCount) ? [{ field: `filaments.${i}.onBeds`, message: "has a bed this file doesn't have" }] : [],
+    ),
+  ];
   if (problems.length > 0) throw invalidInput(problems);
   const atMostCopies = (printed: number) => Math.min(printed, file.copies);
   return { ...file, printed: atMostCopies(file.printed), beds: file.beds.map((bed) => ({ ...bed, printed: atMostCopies(bed.printed) })) };
@@ -329,7 +337,11 @@ export class ProjectService {
           file.filaments.some((other) => isSame(other, filament))
             ? {
                 ...file,
-                filaments: file.filaments.map((other) => (isSame(other, filament) ? { index: other.index, ...named(correction), parts: other.parts } : other)),
+                filaments: file.filaments.map((other) => {
+                  if (!isSame(other, filament)) return other;
+                  const { index: place, parts, onBeds } = other;
+                  return { index: place, ...named(correction), parts, ...(onBeds ? { onBeds } : {}) };
+                }),
               }
             : file,
         ),

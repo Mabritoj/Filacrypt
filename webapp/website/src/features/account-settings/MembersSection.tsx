@@ -5,6 +5,7 @@ import { Card } from '../../components/Card';
 import { Checkbox } from '../../components/Checkbox';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { Field } from '../../components/Field';
 import { Select } from '../../components/Select';
 import { Text } from '../../components/Text';
@@ -86,6 +87,10 @@ export function MembersSection({ workspaceId, callerRole }: MembersSectionProps)
       </Text>
 
       {membersQuery.isError && <ErrorMessage message={membersQuery.error.message} />}
+
+      {membersQuery.isPending && (
+        <LoadingSpool message="Loading members…" size="sm" className={styles.loading} />
+      )}
 
       {members && (
         <ul className={styles.roster}>

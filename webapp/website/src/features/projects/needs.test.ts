@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mockModel, mockProject, mockSliced } from '../../api/mock/projects';
 import type { ProjectFile } from '../../api/types';
-import { filamentName, filamentNeeds, printUnits } from './needs';
+import { bedNumber, filamentName, filamentNeeds, printUnits, unslicedBeds } from './needs';
 
 const needsOf = (...files: ProjectFile[]) => filamentNeeds({ ...mockProject, files });
 
@@ -86,4 +86,42 @@ it('names a filament by what is known of it', () => {
   expect(filamentName({ colorHex: '#e8621d' })).toBe('Orange filament');
   expect(filamentName({ materialType: 'PLA' })).toBe('PLA');
   expect(filamentName({})).toBe('Any filament');
+});
+
+describe('the beds of a model', () => {
+  const [black, orange] = mockModel.filaments;
+  const read: ProjectFile = {
+    ...mockModel,
+    filaments: [
+      { ...black, onBeds: [1] },
+      { ...orange, onBeds: [2] },
+    ],
+  };
+  const bed = (name: string, ...indexes: number[]) => ({
+    name,
+    grams: indexes.map((index) => ({ index, grams: 10 })),
+    printed: 0,
+  });
+
+  it('are told apart by the name PrusaSlicer gives a sliced file', () => {
+    expect(bedNumber(mockModel, bed('lamp_0.2mm_bed2.bgcode', 1))).toBe(2);
+    expect(bedNumber(mockModel, bed('lamp_bed7.bgcode', 1))).toBeUndefined();
+  });
+
+  it('or else by what they use, if only one of them uses that', () => {
+    expect(bedNumber(read, bed('shade.bgcode', 2))).toBe(2);
+    expect(bedNumber(read, bed('both.bgcode', 1, 2))).toBeUndefined();
+    const alike = { ...read, filaments: [{ ...black, onBeds: [1, 2] }] };
+    expect(bedNumber(alike, bed('base.bgcode', 1))).toBeUndefined();
+    expect(unslicedBeds({ ...alike, beds: [bed('base.bgcode', 1)] })).toBeUndefined();
+    // Not read from the model.
+    expect(bedNumber(mockModel, bed('shade.bgcode', 2))).toBeUndefined();
+  });
+
+  it('leave a filament out of what isn’t counted when the bed that’s left doesn’t use it', () => {
+    expect(unslicedBeds(read)).toEqual([2]);
+    const [blackNeed, orangeNeed] = needsOf(read);
+    expect(blackNeed.uncounted).toEqual([]);
+    expect(orangeNeed.uncounted).toEqual(['1 bed of lamp.3mf']);
+  });
 });

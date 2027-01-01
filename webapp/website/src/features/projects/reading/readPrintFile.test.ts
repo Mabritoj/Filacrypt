@@ -4,6 +4,7 @@ import {
   metadata,
   object,
   projectFile,
+  type ProjectOptions,
   TWO_COLORS,
   zipFile,
 } from '../../../test/printFiles';
@@ -133,6 +134,63 @@ describe('a PrusaSlicer project', () => {
     );
   });
 
+  describe('with several beds', () => {
+    const at = (x: number, ...ids: number[]) =>
+      ids.map((id) => `<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${x} 90 5"/>`).join('');
+    const read = async (more: ProjectOptions) => {
+      const settings = {
+        ...TWO_COLORS,
+        bed_shape: '0x0,250x0,250x210,0x210',
+        ...more.settings,
+      };
+      const file = await projectFile('lamp.3mf', { beds: 2, ...more, settings });
+      return (await readPrintFile(file)).filaments.map(({ index, colorHex, onBeds }) => [
+        ...[index, colorHex, onBeds],
+      ]);
+    };
+
+    it('says which ones each filament is on', async () => {
+      expect(await read({ model: at(100, 1) + at(450, 2) })).toEqual([
+        [1, '#26272f', [1]],
+        [2, '#e8621d', [2]],
+      ]);
+    });
+
+    it('also for copies, supports, the wipe tower and color changes', async () => {
+      const twice = object(1, 'Body').replace('instances_count="1"', 'instances_count="2"');
+      const colorChange = '<code print_z="2" type="0" extruder="1" color="#00FF00"/>';
+      expect(
+        await read({
+          settings: { wipe_tower: '1', wipe_tower_extruder: '4' },
+          objects:
+            twice +
+            object(3, 'Lid', { extruder: 2, support_material: 1, support_material_extruder: 3 }),
+          model: at(100, 1) + at(450, 2, 3),
+          more: {
+            'Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml': `<?xml version="1.0" encoding="utf-8"?>
+<custom_gcodes_per_print_z bed_idx="0"/><custom_gcodes_per_print_z bed_idx="1">${colorChange}</custom_gcodes_per_print_z>`,
+          },
+        }),
+      ).toEqual([
+        [1, '#26272f', [1, 2]],
+        [1, '#00ff00', [2]],
+        [2, '#e8621d', [2]],
+        [3, '#ffffff', [2]],
+        [4, undefined, [2]],
+      ]);
+    });
+
+    it('says nothing when a part is off the beds, or there is one bed', async () => {
+      const without = [
+        [1, '#26272f', undefined],
+        [2, '#e8621d', undefined],
+      ];
+      expect(await read({ model: at(100, 1) + at(800, 2) })).toEqual(without);
+      expect(await read({ beds: 1, model: at(100, 1, 2) })).toEqual(without);
+      expect(await read({ model: at(100, 1, 2), settings: { bed_shape: '' } })).toEqual(without);
+    });
+  });
+
   it('counts painted areas', async () => {
     const { objects } = oneObject();
     const model =
@@ -237,11 +295,6 @@ describe('a file it can’t use', () => {
       'settings that break off',
       () => projectFile('a.3mf', { objects: '<object' }),
       'This file is damaged.',
-    ],
-    [
-      'another slicer’s project',
-      () => projectFile('a.3mf', { more: { 'Metadata/project_settings.config': '{}' } }),
-      "Projects from Bambu Studio and OrcaSlicer can't be read yet.",
     ],
     [
       'nothing on the bed',
