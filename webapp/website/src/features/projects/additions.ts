@@ -168,9 +168,11 @@ const keepColors = (filaments: FileFilament[], before: FileFilament[]): FileFila
 /** Puts a bed in a list, in the place of the one with its name. */
 export const withBed = (beds: Bed[], bed: Bed): Bed[] =>
   beds.some(({ name }) => isSameName(name, bed.name))
-    ? beds.map((other) =>
-        isSameName(other.name, bed.name) ? { ...bed, printed: other.printed } : other,
-      )
+    ? beds.map((other) => {
+        if (!isSameName(other.name, bed.name)) return other;
+        const number = bed.number ?? other.number;
+        return { ...bed, printed: other.printed, ...(number && { number }) };
+      })
     : [...beds, bed];
 
 /** What to add and change, given which questions were answered with yes. `models` go with `add`. */

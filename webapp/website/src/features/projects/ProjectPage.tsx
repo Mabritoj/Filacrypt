@@ -43,6 +43,7 @@ import { identityOf, type PrintUnit } from './needs';
 import { ProjectNameDialog } from './ProjectNameDialog';
 import { projectSummary, readNeeds } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
+import { SlicedHint } from './SlicedHint';
 import { SpoolsPanel } from './SpoolsPanel';
 import { suggestSpools } from './suggest';
 import { useAddFiles } from './useAddFiles';
@@ -204,8 +205,12 @@ function ProjectDetails({
 
   function toggleHighlight(key: string) {
     setHighlightedKey(key === highlightedKey ? undefined : key);
-    setTab('view');
-    // On a phone the model is further up.
+    showPane('view');
+  }
+
+  function showPane(next: FilesTab) {
+    setTab(next);
+    // On a phone it's further up.
     paneRef.current?.scrollIntoView({ block: 'nearest' });
   }
 
@@ -216,6 +221,15 @@ function ProjectDetails({
 
   const filamentRows = (
     <div className={styles.rows}>
+      {canChange && (
+        <SlicedHint
+          files={files}
+          hasGrams={needs.some(({ grams }) => grams > 0)}
+          onAddSliced={(chosen, model) => void adding.start(chosen, model)}
+          onShowFiles={() => showPane('files')}
+          isSaving={isSaving || adding.isBusy}
+        />
+      )}
       {needs.map((need) => (
         <NeedRow
           key={need.key}
@@ -356,8 +370,11 @@ function ProjectDetails({
                       needs={needs}
                       printers={printers}
                       weightUnit={weightUnit}
-                      isSaving={isSaving}
-                      onChoose={canChange ? (key) => setOpen({ kind: 'spools', key }) : undefined}
+                      isSaving={isSaving || adding.isBusy}
+                      {...(canChange && {
+                        onChoose: (key) => setOpen({ kind: 'spools', key }),
+                        onAddSliced: (chosen, model, bed) => void adding.start(chosen, model, bed),
+                      })}
                     />
                   ) : (
                     filamentRows

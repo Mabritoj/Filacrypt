@@ -103,6 +103,14 @@ describe('files', () => {
     expect(updated).not.toHaveProperty('filamentBeds');
   });
 
+  it('have one sliced file for each bed', async () => {
+    const file = await add({ bedCount: 2, beds: [] });
+    const update = (...numbers: number[]) =>
+      service.updateFile('ws-1', id, file.id, { beds: numbers.map((number) => ({ name: `bed ${number}`, number, grams: [], printed: 0 })) });
+    await expect(update(1, 3)).rejects.toMatchObject({ statusCode: 400, details: { fields: [{ field: 'beds.1.number' }] } });
+    expect((await update(2, 1)).beds.map(({ number }) => number)).toEqual([2, 1]);
+  });
+
   it('refuse grams for a filament they don’t have', async () => {
     await expect(add({ beds: [bed('one'), { name: 'two', grams: [{ index: 3, grams: 5 }] }] })).rejects.toMatchObject({
       message: "beds.1.grams is for a filament this file doesn't have",
@@ -279,6 +287,8 @@ describe('input', () => {
   it('a change to a file takes only what it says', () => {
     expect(parseInput(fileChangeSchema, { copies: 2 })).toEqual({ copies: 2 });
     expect(problem(fileChangeSchema, { copies: 0 })).toBe('copies must be at least 1');
+    const beds = ['one', 'two'].map((name) => ({ name, number: 1, grams: [] }));
+    expect(problem(fileChangeSchema, { beds })).toBe('beds has two sliced files for the same bed');
   });
 });
 

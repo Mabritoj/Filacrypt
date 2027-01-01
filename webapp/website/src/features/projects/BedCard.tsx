@@ -4,6 +4,7 @@ import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ColorSwatch } from '../../components/ColorSwatch';
+import { FileButton } from '../../components/FileButton';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { Text } from '../../components/Text';
 import { formatWeight, type WeightUnit } from '../../utils/units';
@@ -11,6 +12,7 @@ import { findSpool, placeLabel } from '../printers/printers';
 import { filamentName } from './needs';
 import type { BedFilament, BedPlan } from './planBeds';
 import { countOf } from './projectText';
+import { PRINT_FILES } from './reading/readPrintFile';
 import styles from './BedCard.module.css';
 
 export interface BedCardProps {
@@ -21,18 +23,29 @@ export interface BedCardProps {
   weightUnit: WeightUnit;
   /** Opens the spools to choose from for a filament. Leave out for someone who may only look. */
   onChoose?: (key: string) => void;
+  /** Takes the sliced file of this bed. Leave out for someone who may only look. */
+  onAddSliced?: (files: File[]) => void;
   isSaving?: boolean;
 }
 
 /** One bed: the filaments to have in the printer for it, and where their spools are. */
-export function BedCard({ plan, reading, printers, weightUnit, onChoose, isSaving }: BedCardProps) {
+export function BedCard({
+  plan,
+  reading,
+  printers,
+  weightUnit,
+  onChoose,
+  onAddSliced,
+  isSaving,
+}: BedCardProps) {
   const headingId = useId();
-  const { title, files, copies, printed, filaments, isMixed, isUnread } = plan;
+  const { title, files, copies, printed, filaments, isSliced, isMixed, isUnread } = plan;
   const isPrinted = printed >= copies;
   const total = filaments.reduce((sum, { grams }) => sum + (grams ?? NaN), 0);
   const about = [
     countOf(filaments.length, 'filament'),
     total > 0 && `${formatWeight(total, weightUnit)}${copies > 1 ? ' each' : ''}`,
+    !isSliced && 'Not sliced yet',
     copies > 1 && `${printed} of ${copies} printed`,
   ];
 
@@ -56,6 +69,19 @@ export function BedCard({ plan, reading, printers, weightUnit, onChoose, isSavin
           <Badge variant="status" tone="success">
             Printed
           </Badge>
+        )}
+        {onAddSliced && !isSliced && !isPrinted && (
+          <FileButton
+            variant="secondary"
+            size="sm"
+            accept={PRINT_FILES}
+            multiple={isMixed}
+            aria-label={`${isMixed ? 'Add sliced files' : 'Add sliced file'}, ${title}`}
+            onFiles={onAddSliced}
+            disabled={isSaving}
+          >
+            {isMixed ? 'Add sliced files' : 'Add sliced file'}
+          </FileButton>
         )}
       </div>
       {isMixed &&
