@@ -878,7 +878,7 @@ paths:
                   slot:
                     $ref: '#/components/schemas/SlotDetails'
         '400':
-          description: The slot isn't a whole number from 1 to 16
+          description: The slot isn't a whole number from 1 to 20
           content:
             application/json:
               schema:
@@ -974,7 +974,7 @@ paths:
         '204':
           description: Unloaded
         '400':
-          description: The slot isn't a whole number from 1 to 16
+          description: The slot isn't a whole number from 1 to 20
           content:
             application/json:
               schema:
@@ -2117,7 +2117,7 @@ components:
       schema:
         type: integer
         minimum: 1
-        maximum: 16
+        maximum: 20
     ProjectId:
       name: projectId
       in: path
@@ -2208,7 +2208,7 @@ components:
                     example: slotCount
                   message:
                     type: string
-                    example: can be at most 16
+                    example: can be at most 20
 
     GatewayError:
       type: object
@@ -2873,7 +2873,7 @@ components:
         slotCount:
           type: integer
           minimum: 1
-          maximum: 16
+          maximum: 20
           description: How many spools it holds at once
         slotWord:
           type: string
@@ -3008,7 +3008,7 @@ components:
           description: The printer restarted during the print and may have lost count
         used:
           type: array
-          maxItems: 16
+          maxItems: 20
           description: What each slot really used, each slot once
           items:
             type: object
@@ -3018,7 +3018,7 @@ components:
               slot:
                 type: integer
                 minimum: 1
-                maximum: 16
+                maximum: 20
               grams:
                 type: number
                 minimum: 0
@@ -3365,7 +3365,7 @@ components:
         slotCount:
           type: integer
           minimum: 1
-          maximum: 16
+          maximum: 20
         slotWord:
           type: string
           enum: [slot, tool]

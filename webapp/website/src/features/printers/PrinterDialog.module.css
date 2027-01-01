@@ -5,9 +5,8 @@
   text-align: left;
 }
 
-/* Belongs to the number above it. */
-.quick {
+.count {
   display: flex;
-  gap: 8px;
-  margin-top: -8px;
+  flex-direction: column;
+  gap: 6px;
 }

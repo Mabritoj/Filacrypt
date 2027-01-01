@@ -19,7 +19,7 @@ export const LIMITS = {
   // How many.
   tags: 32,
   certifications: 16,
-  slots: 16,
+  slots: 20,
   // In a project.
   projectFiles: 50,
   fileFilaments: 32,
