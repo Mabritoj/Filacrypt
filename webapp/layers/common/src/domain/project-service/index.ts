@@ -25,6 +25,8 @@ const beds = z
   .max(LIMITS.beds)
   .refine((list) => isDistinct(list.map(({ name }) => name)), { error: 'has the same sliced file twice' });
 const copies = z.int().min(1).max(LIMITS.copies);
+/** The beds a filament is used on, from 1. */
+const onBeds = z.array(z.int().min(1).max(LIMITS.beds)).max(LIMITS.beds).refine(isDistinct, { error: 'has the same bed twice' });
 
 /** What adding a project, or renaming one, takes. */
 export const projectSchema = z.strictObject({ name: text(LIMITS.name) });
@@ -42,7 +44,7 @@ export const newFileSchema = z.strictObject({
         materialType: materialType().optional(),
         isStarterColor: z.boolean().optional(),
         parts: z.array(text(LIMITS.name)).max(LIMITS.filamentParts),
-        onBeds: z.array(z.int().min(1).max(LIMITS.beds)).max(LIMITS.beds).refine(isDistinct, { error: 'has the same bed twice' }).optional(),
+        onBeds: onBeds.optional(),
       }),
     )
     .min(1)
@@ -59,8 +61,14 @@ export const newFileSchema = z.strictObject({
   replaces: z.array(identifier()).max(LIMITS.beds).default([]),
 });
 
-/** What changing a file takes. `beds` is the whole list. */
-export const fileChangeSchema = z.strictObject({ copies, printed: count(LIMITS.copies), beds }).partial();
+/**
+ * What changing a file takes. `beds` is the whole list. `filamentBeds` has the
+ * `onBeds` of every filament, in the same order: for a file that was added
+ * before they were read.
+ */
+export const fileChangeSchema = z
+  .strictObject({ copies, printed: count(LIMITS.copies), beds, filamentBeds: z.array(onBeds).max(LIMITS.fileFilaments) })
+  .partial();
 
 /** What makes two filaments the same one here. `null` is for one the file doesn't say. */
 const filamentSchema = z.strictObject({ colorHex: color().toLowerCase().nullable(), materialType: materialType().nullable() });
@@ -284,10 +292,16 @@ export class ProjectService {
     return { file, replaced: removed };
   }
 
-  /** Changes how often a file is printed, how much of it is done, or its sliced files. */
-  async updateFile(workspaceId: string, projectId: string, fileId: string, updates: FileChange): Promise<ProjectFile> {
+  /** Changes how often a file is printed, how much of it is done, its sliced files, or the beds its filaments are on. */
+  async updateFile(workspaceId: string, projectId: string, fileId: string, { filamentBeds, ...updates }: FileChange): Promise<ProjectFile> {
     const changes = Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined));
-    return this.changeOne(workspaceId, projectId, fileId, (file) => checkedFile({ ...file, ...changes }));
+    return this.changeOne(workspaceId, projectId, fileId, (file) => {
+      if (filamentBeds && filamentBeds.length !== file.filaments.length) {
+        throw invalidInput([{ field: 'filamentBeds', message: 'must have one list for each filament of the file' }]);
+      }
+      const filaments = filamentBeds ? file.filaments.map((filament, i) => ({ ...filament, onBeds: filamentBeds[i] })) : file.filaments;
+      return checkedFile({ ...file, ...changes, filaments });
+    });
   }
 
   private async changeOne(workspaceId: string, projectId: string, fileId: string, edit: (file: ProjectFile) => ProjectFile): Promise<ProjectFile> {

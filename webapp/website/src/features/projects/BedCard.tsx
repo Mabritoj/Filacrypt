@@ -4,6 +4,7 @@ import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { ColorSwatch } from '../../components/ColorSwatch';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { Text } from '../../components/Text';
 import { formatWeight, type WeightUnit } from '../../utils/units';
 import { findSpool, placeLabel } from '../printers/printers';
@@ -14,6 +15,8 @@ import styles from './BedCard.module.css';
 
 export interface BedCardProps {
   plan: BedPlan;
+  /** Its 3MF is being read to find out what it needs, or was, and doesn't say. */
+  reading?: 'busy' | 'unsaid';
   printers: Printer[];
   weightUnit: WeightUnit;
   /** Opens the spools to choose from for a filament. Leave out for someone who may only look. */
@@ -22,7 +25,7 @@ export interface BedCardProps {
 }
 
 /** One bed: the filaments to have in the printer for it, and where their spools are. */
-export function BedCard({ plan, printers, weightUnit, onChoose, isSaving }: BedCardProps) {
+export function BedCard({ plan, reading, printers, weightUnit, onChoose, isSaving }: BedCardProps) {
   const headingId = useId();
   const { title, files, copies, printed, filaments, isMixed, isUnread } = plan;
   const isPrinted = printed >= copies;
@@ -55,12 +58,17 @@ export function BedCard({ plan, printers, weightUnit, onChoose, isSaving }: BedC
           </Badge>
         )}
       </div>
-      {isMixed && (
-        <Text variant="meta" as="p">
-          Filacrypt doesn’t know which bed needs which of these.
-          {isUnread && ` Add ${files[0]} again to find out.`}
-        </Text>
-      )}
+      {isMixed &&
+        (reading === 'busy' ? (
+          <LoadingSpool size="sm" message="Finding out which bed needs which of these…" />
+        ) : (
+          <Text variant="meta" as="p">
+            {reading === 'unsaid'
+              ? 'The file doesn’t say which bed needs which of these. Maybe a part stands beside the beds.'
+              : 'Filacrypt doesn’t know which bed needs which of these.'}
+            {isUnread && !reading && ` Add ${files[0]} again to find out.`}
+          </Text>
+        ))}
       <ul className={styles.filaments}>
         {filaments.map((filament) => (
           <li key={filament.need.key} className={styles.filament}>

@@ -41,7 +41,9 @@ With several beds, the tab **By bed** shows what to have in the printer for each
 | **Not sliced yet** | From where each part stands in the 3MF. Bambu Studio and OrcaSlicer list what is on each plate |
 | **Sliced** | From the sliced file, with the grams. PrusaSlicer ends its name with the bed, such as `lamp_bed2.bgcode` |
 
-Sometimes it can't be known, for example when a part stands beside the beds. Then those beds are shown together, and the page says so. A 3MF that was added before this tab existed has to be added once more.
+Sometimes it can't be known, for example when a part stands beside the beds. Then those beds are shown together, and the page says so.
+
+For a 3MF that was added before this tab existed, Filacrypt reads the stored copy when you open the tab, and saves what it found. Only if there is no stored copy, it asks you to add the file again.
 
 Empty plates in Bambu Studio don't count: if plate 2 is empty, plate 3 is bed 2 here.
 

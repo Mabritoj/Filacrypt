@@ -82,6 +82,10 @@ export function unslicedBeds(file: ProjectFile): number[] | undefined {
   return bedNumbers(file.bedCount).filter((number) => !sliced.includes(number));
 }
 
+/** Whether it still has to be found out which bed of a file needs what. */
+export const isUnread = ({ bedCount, filaments }: ProjectFile) =>
+  bedCount > 1 && filaments.some(({ onBeds }) => !onBeds);
+
 /** What makes two filaments the same one here: how they look and what they are. */
 export const filamentKey = (filament: {
   colorHex?: string;
