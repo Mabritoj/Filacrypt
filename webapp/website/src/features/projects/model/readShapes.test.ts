@@ -34,6 +34,8 @@ const read = async (model: string, objects: string, settings = TWO_COLORS) =>
 const groupsOf = ({ placed }: Shapes) =>
   placed.map(({ mesh }) => mesh.groups.map(({ filament, count }) => [filament, count]));
 
+const beds = ({ placed }: Shapes) => placed.map(({ bed }) => bed);
+
 /** How much each filament covers, in square mm. */
 function areas({ placed }: Shapes): Record<number, number> {
   const areas: Record<number, number> = {};
@@ -122,6 +124,16 @@ describe('where shapes stand', () => {
     expect(bounds.max).toEqual([40, 40, 0]);
   });
 
+  it('says which bed each is on, as far as there are beds', async () => {
+    const at = (x: number) => `<item objectid="1" transform="1 0 0 0 1 0 0 0 1 ${x} 0 0"/>`;
+    const model = `<object id="1">${square()}</object>${at(100)}${at(1200)}`;
+    const settings = { ...TWO_COLORS, bed_shape: '0x0,1000x0,1000x1000,0x1000' };
+    expect(beds(await read(model, `<object id="1">${volume(0, 1)}</object>`, settings))).toEqual([
+      1, 2,
+    ]);
+    expect(beds(await read(model, ''))).toEqual([undefined, undefined]);
+  });
+
   it('leaves out what isn’t printed', async () => {
     const { placed } = await read(
       `<object id="1">${square()}</object><item objectid="1"/><item objectid="1" printable="0"/>`,
@@ -146,6 +158,17 @@ describe('a Bambu Studio project', () => {
       [1, 0],
       [2, 9],
     ]);
+  });
+
+  it('counts only the plates with something on them as beds', async () => {
+    const plates = [bambuPlate(1, []), bambuPlate(2, [[1, 0]]), bambuPlate(5, [[1, 1]])];
+    const shapes = await readShapes(
+      await bambuFile('a.3mf', {
+        config: `<object id="1">${metadata({ extruder: 1 })}</object>${plates.join('')}`,
+        model: `<object id="1">${square()}</object><item objectid="1"/><item objectid="1"/>`,
+      }),
+    );
+    expect(beds(shapes)).toEqual([1, 2]);
   });
 
   it('shows what is painted, and leaves out what isn’t printed or seen', async () => {

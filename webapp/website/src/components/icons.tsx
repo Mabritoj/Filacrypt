@@ -180,6 +180,20 @@ export function MoreIcon(props: IconProps) {
   );
 }
 
+/** A solid shape: what a 3D model looks like. */
+export function ModelIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"
+        stroke="currentColor"
+        strokeWidth={1.5}
+        strokeLinejoin="round"
+      />
+    </Icon>
+  );
+}
+
 /**
  * Top-down filament spool: dashed winding rings around a hub. Doubles as the
  * app's loading indicator -- add `spoolSpin.module.css`'s `spin` class to

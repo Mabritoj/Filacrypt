@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
@@ -649,9 +649,12 @@ describe('the model in 3D', () => {
     chooseFiles(screen.getByRole('button', { name: 'Add files' }), await solidFile('lamp.3mf'));
   /** The colors on screen: "rrggbb" for each filament drawn last. */
   let drawn: () => string[];
+  /** What the graphics card was told last. */
+  let uniforms: Record<string, number[]>;
 
   beforeEach(() => {
-    const { colors } = fakeGraphics();
+    const { colors, ...graphics } = fakeGraphics();
+    uniforms = graphics.uniforms;
     drawn = () => colors.slice(-2);
     project = { ...mockProject, files: [] };
   });
@@ -697,6 +700,111 @@ describe('the model in 3D', () => {
     click('Show everything', section());
     expect(show).toHaveAttribute('aria-pressed', 'false');
     expect(drawn()).toEqual(['26272f', 'e8621d']);
+  });
+
+  describe('with several beds', () => {
+    const show = (name: string) => screen.findByRole('button', { name });
+    const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+    const addTwoBeds = async (...more: File[]) =>
+      chooseFiles(
+        screen.getByRole('button', { name: 'Add files' }),
+        await solidFile('lamp.3mf', 2),
+        ...more,
+      );
+    beforeEach(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+    });
+    afterEach(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
+
+    it('shows only the bed that is picked, up close, until another tab is opened', async () => {
+      await openPage();
+      await addTwoBeds();
+      await view();
+      openTab('By bed');
+      const second = await show('Show only this bed, Bed 2');
+      await waitFor(() => expect(drawn()).toEqual(['26272f', 'e8621d']));
+      const whole = uniforms.view[0];
+      click('Zoom in');
+
+      fireEvent.click(second);
+      expect(second).toHaveAttribute('aria-pressed', 'true');
+      expect(section().getByText('Showing bed 2.')).toBeInTheDocument();
+      // Only the lid, and not the body before it.
+      expect(drawn()).toEqual(['e8621d', 'e8621d']);
+      const close = uniforms.view[0];
+      expect(close).not.toBe(whole);
+
+      click('Zoom in');
+      expect(uniforms.view[0]).toBeCloseTo(close * 1.3);
+      openTab('Filament');
+      expect(section().queryByText('Showing bed 2.')).not.toBeInTheDocument();
+      expect(drawn()).toEqual(['26272f', 'e8621d']);
+      expect(uniforms.view[0]).toBe(whole);
+
+      fireEvent.click(await show('Show only these parts, Orange PETG'));
+      openTab('By bed');
+      expect(drawn()).toEqual(['26272f', 'e8621d']);
+      expect(await show('Show only this bed, Bed 2')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('opens the model of the bed that is picked', async () => {
+      const vase = { ...mockModel, id: 'file-vase', name: 'vase.3mf', bedCount: 1, beds: [] };
+      project = { ...mockProject, files: [{ ...vase, modelBytes: 1 }] };
+      const content = await (await solidFile('vase.3mf')).arrayBuffer();
+      server.use(http.get(`${STORAGE}/lamp`, () => HttpResponse.arrayBuffer(content)));
+      await openPage();
+      await addTwoBeds();
+      await view();
+      openTab('By bed');
+      fireEvent.click(await show('Show only this bed, vase.3mf'));
+      expect(await screen.findByRole('img', { name: /^vase\.3mf in 3D/ })).toBeInTheDocument();
+      expect(section().getByRole('combobox')).toHaveDisplayValue('vase.3mf');
+
+      // Another model from the list shows all of it.
+      fireEvent.click(await show('Show only this bed, Bed 1'));
+      expect(await section().findByText('Showing bed 1.')).toBeInTheDocument();
+      fireEvent.change(section().getByRole('combobox'), { target: { value: 'file-vase' } });
+      expect(section().queryByText('Showing bed 1.')).not.toBeInTheDocument();
+    });
+
+    const pictureOf = (bed: string) =>
+      within(dialog().getByText(bed, { selector: 'figcaption' }).parentElement!);
+
+    it('shows the bed that is chosen for a sliced file', async () => {
+      const [blackPla, petg] = mockModel.filaments;
+      const onBeds = [1, 2];
+      const filaments = [
+        { ...blackPla, onBeds },
+        { ...petg, onBeds },
+      ];
+      project = { ...mockProject, files: [{ ...mockModel, filaments, beds: [], modelBytes: 1 }] };
+      const content = await (await solidFile('lamp.3mf', 2)).arrayBuffer();
+      server.use(http.get(`${STORAGE}/lamp`, () => HttpResponse.arrayBuffer(content)));
+      await openPage();
+      await view();
+      const [button] = screen.getAllByRole('button', { name: 'Add sliced files' });
+      chooseFiles(button, gcodeFile('renamed.gcode'));
+      await screen.findByRole('dialog');
+      expect(dialog().getByText('Choose a bed to see it')).toBeInTheDocument();
+      fireEvent.click(dialog().getByRole('radio', { name: 'Bed 2 · 2 filaments' }));
+      await waitFor(() =>
+        expect(pictureOf('Bed 2').getByRole('presentation')).toHaveAttribute('src'),
+      );
+      const second = pictureOf('Bed 2').getByRole('presentation').getAttribute('src');
+      fireEvent.click(dialog().getByRole('radio', { name: 'Bed 1 · 2 filaments' }));
+      await waitFor(() =>
+        expect(pictureOf('Bed 1').getByRole('presentation')).not.toHaveAttribute('src', second),
+      );
+    });
+
+    it('shows the beds of a model that is added in the same go', async () => {
+      await openPage();
+      await addTwoBeds(gcodeFile('lamp-again.gcode'));
+      fireEvent.click(await screen.findByRole('radio', { name: 'Bed 2 · 1 filament' }));
+      await waitFor(() =>
+        expect(pictureOf('Bed 2').getByRole('presentation')).toHaveAttribute('src'),
+      );
+    });
   });
 
   it('stays while the files are looked at', async () => {

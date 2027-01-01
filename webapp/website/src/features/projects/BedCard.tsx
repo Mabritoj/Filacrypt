@@ -10,6 +10,8 @@ import { Text } from '../../components/Text';
 import { formatWeight, type WeightUnit } from '../../utils/units';
 import { findSpool, placeLabel } from '../printers/printers';
 import { filamentName } from './needs';
+import type { Picture } from './model/pictures';
+import { PictureButton } from './PictureButton';
 import type { BedFilament, BedPlan } from './planBeds';
 import { countOf } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
@@ -21,6 +23,11 @@ export interface BedCardProps {
   reading?: 'busy' | 'unsaid';
   printers: Printer[];
   weightUnit: WeightUnit;
+  /** What's on it, while there is a model to see that in. */
+  picture?: Picture;
+  /** Whether the model shows only this bed. */
+  isHighlighted?: boolean;
+  onHighlight: () => void;
   /** Opens the spools to choose from for a filament. Leave out for someone who may only look. */
   onChoose?: (key: string) => void;
   /** Takes the sliced file of this bed. Leave out for someone who may only look. */
@@ -34,6 +41,9 @@ export function BedCard({
   reading,
   printers,
   weightUnit,
+  picture,
+  isHighlighted = false,
+  onHighlight,
   onChoose,
   onAddSliced,
   isSaving,
@@ -52,6 +62,14 @@ export function BedCard({
   return (
     <Card as="section" padding="none" aria-labelledby={headingId} className={styles.bed}>
       <div className={styles.head}>
+        {picture && (
+          <PictureButton
+            picture={picture}
+            label={`Show only this bed, ${title}`}
+            isPressed={isHighlighted}
+            onClick={onHighlight}
+          />
+        )}
         <div className={styles.text}>
           <Text variant="title" as="h3" id={headingId}>
             {title}

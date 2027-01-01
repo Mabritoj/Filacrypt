@@ -34,14 +34,14 @@ If a color or material is wrong, click the color to change it. That changes it i
 
 ## By bed
 
-With several beds, the tab **By bed** shows what to have in the printer for each of them: its filaments, the spools you chose, and where those are. A project with 10 colors may need only 5 at a time.
+With several beds, the tab **By bed** shows what to have in the printer for each of them: its filaments, the spools you chose, and where those are. A project with 10 colors may need only 5 at a time. Each bed has a small picture of what's on it. Click it, and the [3D view](#the-3d-view) shows only that bed.
 
 | Bed | How Filacrypt knows what it needs |
 |---|---|
 | **Not sliced yet** | From where each part stands in the 3MF. Bambu Studio and OrcaSlicer list what is on each plate |
 | **Sliced** | From the sliced file, with the grams. The name says which bed it is, because PrusaSlicer ends it with that, such as `lamp_bed2.bgcode` |
 
-Each bed has one sliced file. If you renamed it and the beds use the same filaments, Filacrypt asks which bed it is, and shows the picture from the file. It also asks when that bed has another sliced file already, which the new one replaces. You can also add it right on the card of its bed.
+Each bed has one sliced file. If you renamed it and the beds use the same filaments, Filacrypt asks which bed it is. It shows the picture from the sliced file beside one of the bed you choose, so you can compare them. It also asks when that bed has another sliced file already, which the new one replaces. You can also add it right on the card of its bed.
 
 A sliced file is made for one printer, and another printer can take other amounts, for example for purging. So add the one for the printer you'll use.
 
@@ -76,7 +76,7 @@ A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the c
 
 The project's files are on the tab beside it.
 
-Each filament also has a small picture of just its parts. Click it, and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so each one has a spinner until the model is there.
+Each filament also has a small picture of just its parts. Click it, and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so each one has a spinner until the model is there. The pictures of beds work the same way, but there the large view leaves out the other beds and comes closer. Going from **Filament** to **By bed** or back shows all of the model again.
 
 ```mermaid
 sequenceDiagram

@@ -152,6 +152,12 @@ export function platesOf({ plates }: BambuProject, items: ModelItem[]): (Plate |
   });
 }
 
+/** The number of each plate that is used, by its ID: empty ones don't count. */
+export function bedsOfPlates(plates: (Plate | undefined)[]): Map<number, number> {
+  const used = new Set(plates.flatMap((plate) => plate?.id ?? []));
+  return new Map([...used].sort((a, b) => a - b).map((id, i) => [id, i + 1]));
+}
+
 /** Which part each component of an object is. The same shape can be in it twice, as two parts. */
 export function matchParts(parts: BambuPart[], ids: number[]): (BambuPart | undefined)[] {
   const left = [...parts];
@@ -179,9 +185,7 @@ export async function readBambu(zip: ZipFile, name: string): Promise<ParsedFile>
     );
   }
 
-  // Empty plates don't count, so the ones that are used are numbered anew.
-  const used = [...new Set(placed.map(({ plate }) => plate))].sort((a, b) => a.id - b.id);
-  const bedOf = new Map(used.map(({ id }, i) => [id, i + 1]));
+  const bedOf = bedsOfPlates(placed.map(({ plate }) => plate));
   const { settings, objects } = project;
   const painted = await paintedParts(zip, scan, new Set(placed.map(({ id }) => id)));
   const use = new FilamentUse();
@@ -224,19 +228,20 @@ export async function readBambu(zip: ZipFile, name: string): Promise<ParsedFile>
     use.markTower(settings.number('wipe_tower_filament'), true);
   }
 
-  const picture = await zip.bytes(used[0].picture || `Metadata/plate_${used[0].id}.png`);
+  const first = placed.find(({ plate }) => bedOf.get(plate.id) === 1)!.plate;
+  const picture = await zip.bytes(first.picture || `Metadata/plate_${first.id}.png`);
   const [colors, types] = ['filament_colour', 'filament_type'].map((key) => settings.list(key));
   return {
     name,
     kind: 'model',
-    bedCount: used.length,
+    bedCount: bedOf.size,
     filaments: use.list(
       (index) => ({
         colorHex: colorOf(colors[index - 1]),
         materialType: materialOf(types[index - 1]),
       }),
       changes,
-      used.length > 1,
+      bedOf.size > 1,
     ),
     picture: picture && new Blob([picture], { type: 'image/png' }),
   };

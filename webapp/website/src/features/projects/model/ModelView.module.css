@@ -12,7 +12,7 @@
   /* Square on a phone, where a taller one would only add empty space. */
   aspect-ratio: 1;
   min-height: 240px;
-  max-height: min(60vh, 560px);
+  max-height: min(var(--model-max-height, 60vh), 560px);
   border-radius: var(--radius-md);
   background: var(--color-surface-alt);
   cursor: grab;
