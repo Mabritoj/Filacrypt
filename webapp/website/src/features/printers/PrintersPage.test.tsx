@@ -180,7 +180,7 @@ describe('PrintersPage', () => {
     ).toBeInTheDocument();
   });
 
-  it('holds the place of the printers while they load', () => {
+  it('shows that it is loading', () => {
     renderWithProviders(<PrintersPage />);
 
     expect(screen.getByRole('status')).toHaveTextContent('Loading printers…');

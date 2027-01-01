@@ -45,9 +45,7 @@ export function ProjectsPage() {
   if (!projects || !spools || !workspace) {
     return (
       <PageShell centered header={<AppHeader />}>
-        <div role="status">
-          <LoadingSpool message="Loading projects…" />
-        </div>
+        <LoadingSpool message="Loading projects…" />
       </PageShell>
     );
   }

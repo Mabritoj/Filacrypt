@@ -77,7 +77,7 @@
   border-top: 1px solid var(--color-border);
 }
 
-.error {
+.notice {
   padding: 12px 24px 14px;
 }
 
@@ -132,7 +132,7 @@
   }
 
   .hint,
-  .error {
+  .notice {
     padding-inline: 18px;
   }
 }

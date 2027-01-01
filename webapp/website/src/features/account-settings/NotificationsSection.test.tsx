@@ -70,7 +70,9 @@ describe('NotificationsSection', () => {
   it('says so when they did not load', async () => {
     server.use(http.get(url, () => HttpResponse.json({}, { status: 500 })));
     show();
+    expect(screen.getByRole('status')).toHaveTextContent('Loading your settings…');
     expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
     expect(screen.queryByRole('switch')).not.toBeInTheDocument();
   });
 });

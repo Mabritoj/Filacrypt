@@ -5,6 +5,7 @@ import { usePreferences } from '../../api/user';
 import type { Printer, Spool } from '../../api/types';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
+import { LoadingSpool } from '../../components/LoadingSpool';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SidePanel } from '../../components/SidePanel';
 import { SpoolGraphic } from '../../components/SpoolGraphic';
@@ -125,9 +126,7 @@ export function LoadPanel({
           )}
           {/* Which spools come first depends on this, and a list that reorders under a finger misfires. */}
           {slotQuery.isPending ? (
-            <Text tone="muted" role="status">
-              Loading spools…
-            </Text>
+            <LoadingSpool message="Loading spools…" size="sm" />
           ) : (
             <SpoolPicker
               choices={choices}

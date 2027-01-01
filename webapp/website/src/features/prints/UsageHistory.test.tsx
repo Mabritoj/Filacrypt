@@ -200,6 +200,14 @@ describe('UsageHistory', () => {
     expect(screen.getByText('Prints and new weights are added here.')).toBeInTheDocument();
   });
 
+  it('says that it loads, and when it did not', async () => {
+    server.use(http.get(`${API}/spools/:id/usage`, () => new HttpResponse(null, { status: 500 })));
+    renderWithProviders(<UsageHistory workspaceId="ws-1" spool={spool} canUpdate />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the history…');
+    expect(await screen.findByRole('alert')).toHaveTextContent("didn't load");
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('is read again when the person comes back to the tab', async () => {
     await openHistory();
     events = [...events, mockPrintEvent];
