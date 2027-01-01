@@ -289,8 +289,9 @@ function ProjectDetails({
 
       {files.length === 0 ? (
         <EmptyState title="Add your print files" action={addButton}>
-          A 3MF from PrusaSlicer shows its colors, and a sliced file also how much filament it
-          takes. They are read on this device. Only a 3MF is also stored, for the 3D view.
+          A 3MF from PrusaSlicer, Bambu Studio or OrcaSlicer shows its colors, and a sliced file
+          also how much filament it takes. They are read on this device. Only a 3MF is also stored,
+          for the 3D view.
         </EmptyState>
       ) : (
         <div className={styles.content}>

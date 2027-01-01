@@ -1,19 +1,35 @@
+/** More than any printer has, and few enough for a byte. */
+const MAX_FILAMENT = 250;
+
 /**
- * The filaments a triangle is painted with, from PrusaSlicer's code for it. The
+ * A filament from its digits. One that doesn't fit in the first has another 3
+ * lower, and in Bambu Studio more of them: 15 for each `F`.
+ */
+function readFilament(digit: number, next: () => number): number {
+  if (digit >> 2 !== 0b11) return digit >> 2;
+  let filament = 3;
+  let more = next();
+  for (; more === 15; more = next()) filament += 15;
+  return Math.min(filament + more, MAX_FILAMENT);
+}
+
+/**
+ * The filaments a triangle is painted with, from the slicer's code for it. The
  * code is a tree, read from its last digit: a triangle that was split up, or
  * the filament of one that wasn't. 0 is the part's own.
  *
- * `TriangleSelector::deserialize` in PrusaSlicer has the same rules.
+ * `TriangleSelector::deserialize` in PrusaSlicer has the same rules, and in
+ * Bambu Studio and OrcaSlicer.
  */
 export function paintedWith(code: string): Set<number> {
   const filaments = new Set<number>();
   let at = code.length;
-  const next = () => parseInt(code[--at], 16);
+  const next = () => (at > 0 ? parseInt(code[--at], 16) : 0);
   while (at > 0) {
     const digit = next();
     const isSplit = (digit & 0b11) !== 0;
     if (isSplit) continue;
-    const filament = digit >> 2 === 0b11 ? next() + 3 : digit >> 2;
+    const filament = readFilament(digit, next);
     if (filament > 0) filaments.add(filament);
   }
   return filaments;
@@ -28,7 +44,7 @@ function readPainting(code: string): Painting {
   const read = (): Painting => {
     const digit = next();
     const splits = digit & 0b11;
-    if (splits === 0) return digit >> 2 === 0b11 ? next() + 3 : digit >> 2;
+    if (splits === 0) return readFilament(digit, next);
     return { side: (digit >> 2) % 3, parts: Array.from({ length: splits + 1 }, read) };
   };
   return read();

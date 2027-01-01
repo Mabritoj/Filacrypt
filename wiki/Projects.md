@@ -21,7 +21,10 @@ A 3MF has no grams, because nothing is sliced yet. Without grams, a project only
 
 Your browser reads the file. What was read is saved, with a small picture. A 3MF is stored too, so you can [look at it in 3D](#the-3d-view) later and on another device. Sliced files are never uploaded.
 
-This works with files from PrusaSlicer.
+| Slicer | 3MF project | Sliced file |
+|---|---|---|
+| **PrusaSlicer** | Yes | Yes |
+| **Bambu Studio, OrcaSlicer** | Yes | Not yet, so a project from these only matches colors |
 
 ## How filaments become rows
 
@@ -35,10 +38,12 @@ With several beds, the tab **By bed** shows what to have in the printer for each
 
 | Bed | How Filacrypt knows what it needs |
 |---|---|
-| **Not sliced yet** | From where each part stands in the 3MF |
+| **Not sliced yet** | From where each part stands in the 3MF. Bambu Studio and OrcaSlicer list what is on each plate |
 | **Sliced** | From the sliced file, with the grams. PrusaSlicer ends its name with the bed, such as `lamp_bed2.bgcode` |
 
 Sometimes it can't be known, for example when a part stands beside the beds. Then those beds are shown together, and the page says so. A 3MF that was added before this tab existed has to be added once more.
+
+Empty plates in Bambu Studio don't count: if plate 2 is empty, plate 3 is bed 2 here.
 
 ## Starter colors
 

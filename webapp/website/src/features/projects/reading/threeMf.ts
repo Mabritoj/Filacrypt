@@ -1,32 +1,28 @@
+import { isBambu, readBambu } from './bambu';
 import { bedFinder } from './bedLayout';
-import { scanModel, type ModelScan } from './modelScan';
+import { FilamentUse, type Change } from './filamentUse';
+import { MODEL, scanModel, type ModelScan } from './modelScan';
 import { colorOf, describeFilament, Settings } from './settings';
 import { UnreadableFile, type ParsedFilament, type ParsedFile } from './types';
+import { ownSettings, parseXml } from './xml';
 import { openZip } from './zip';
 
-export const MODEL = '3D/3dmodel.model';
 export const SETTINGS = 'Metadata/Slic3r_PE.config';
 export const OBJECTS = 'Metadata/Slic3r_PE_model.config';
 const HEIGHTS = 'Metadata/Prusa_Slicer_custom_gcode_per_print_z.xml';
 const BEDS = 'Metadata/Prusa_Slicer_wipe_tower_information.xml';
 const PICTURE = 'Metadata/thumbnail.png';
-/** What Bambu Studio and OrcaSlicer call their settings. */
-const BAMBU_SETTINGS = 'Metadata/project_settings.config';
 
 /** The settings for what fills a part and what's around it: which filament each uses. */
 const PART_KEYS = ['perimeter_extruder', 'infill_extruder', 'solid_infill_extruder'];
 const SUPPORT_KEYS = ['support_material_extruder', 'support_material_interface_extruder'];
-/** Parts are named after the file they came from. */
-const MODEL_ENDING = /\.(3mf|amf|obj|stl|stp|step)$/i;
 /** Pieces that aren't printed themselves. A modifier isn't either, but it can change the filament. */
 const NOT_PRINTED = ['NegativeVolume', 'SupportEnforcer', 'SupportBlocker'];
 
-/** A `.3mf` file: a project saved by PrusaSlicer, or a plain model. */
+/** A `.3mf` file: a project saved by a slicer, or a plain model. */
 export async function read3mf(file: File): Promise<ParsedFile> {
   const zip = await openZip(file);
-  if (zip.has(BAMBU_SETTINGS)) {
-    throw new UnreadableFile("Projects from Bambu Studio and OrcaSlicer can't be read yet.");
-  }
+  if (isBambu(zip)) return readBambu(zip, file.name);
   const [settingsText, objectsText, heightsText, bedsText, picture] = await Promise.all([
     zip.text(SETTINGS),
     zip.text(OBJECTS),
@@ -55,20 +51,6 @@ export async function read3mf(file: File): Promise<ParsedFile> {
   };
 }
 
-export function parseXml(text: string): Document {
-  const xml = new DOMParser().parseFromString(text, 'application/xml');
-  if (xml.querySelector('parsererror')) throw new UnreadableFile('This file is damaged.');
-  return xml;
-}
-
-/** The settings of an object or a piece of it: its own ones only. */
-export const ownSettings = (element: Element): Map<string, string> =>
-  new Map(
-    [...element.children]
-      .filter(({ tagName }) => tagName === 'metadata')
-      .map((item) => [item.getAttribute('key') ?? '', item.getAttribute('value') ?? '']),
-  );
-
 /** Which filament each kind of line uses, once an object or a piece of it has its say. */
 export function withOwn(inherited: number[], own: Map<string, string>): number[] {
   const forAll = Number(own.get('extruder')) || 0;
@@ -86,15 +68,7 @@ function projectFilaments(
   heightsText: string | undefined,
   bedCount: number,
 ): ParsedFilament[] {
-  /** The parts printed with each filament, and the beds they're on. */
-  const used = new Map<number, { parts: Set<string>; beds: Set<number> }>();
-  const mark = (index: number, beds: number[], part?: string) => {
-    if (index < 1) return;
-    const filament = used.get(index) ?? { parts: new Set(), beds: new Set() };
-    if (part) filament.parts.add(part.replace(MODEL_ENDING, ''));
-    beds.forEach((bed) => filament.beds.add(bed));
-    used.set(index, filament);
-  };
+  const use = new FilamentUse();
   const bedAt = bedFinder(settings);
   const bedOf = new Map(
     [...printed].map(([id, position]) => [id, bedCount === 1 ? 1 : bedAt(position)]),
@@ -122,58 +96,26 @@ function projectFilaments(
       .filter((piece) => !NOT_PRINTED.includes(piece.get('volume_type') ?? ''));
     for (const piece of pieces) {
       const part = pieces.length > 1 ? (piece.get('name') ?? name) : name;
-      withOwn(forObject, piece).forEach((index) => mark(index, beds, part));
+      withOwn(forObject, piece).forEach((index) => use.mark(index, beds, part));
     }
-    if (pieces.length === 0) forObject.forEach((index) => mark(index, beds, name));
-    painted.get(id)?.forEach((index) => mark(index, beds, name));
+    if (pieces.length === 0) forObject.forEach((index) => use.mark(index, beds, name));
+    painted.get(id)?.forEach((index) => use.mark(index, beds, name));
 
     const setting = (key: string) => Number(own.get(key) ?? settings.get(key)) || 0;
     if (setting('support_material') || setting('raft_layers')) {
-      SUPPORT_KEYS.forEach((key) => mark(setting(key), beds));
+      SUPPORT_KEYS.forEach((key) => use.mark(setting(key), beds));
     }
   }
 
   const changes = readChanges(heightsText);
-  changes.filter(({ colorHex }) => !colorHex).forEach(({ index, bed }) => mark(index, [bed]));
+  changes.filter(({ colorHex }) => !colorHex).forEach(({ index, bed }) => use.mark(index, [bed]));
   if (settings.number('wipe_tower')) {
-    // A bed with one filament has nothing to wipe.
-    const all = [...used.values()].flatMap(({ beds }) => [...beds]);
-    const wiped = [...new Set(all.filter((bed, i) => all.indexOf(bed) !== i))];
-    if (used.size > 1 && (wiped.length > 0 || !areBedsKnown)) {
-      mark(settings.number('wipe_tower_extruder'), wiped);
-    }
+    use.markTower(settings.number('wipe_tower_extruder'), areBedsKnown);
   }
-  const onBeds = (beds: Iterable<number>) =>
-    areBedsKnown ? { onBeds: [...new Set(beds)].sort((a, b) => a - b) } : {};
-
-  return [...used]
-    .sort(([a], [b]) => a - b)
-    .flatMap(([index, { parts, beds }]) => {
-      const filament = {
-        index,
-        ...describeFilament(settings, index),
-        parts: [...parts],
-        ...onBeds(beds),
-      };
-      const own = changes.filter((change) => change.index === index);
-      const colors = new Set(own.flatMap(({ colorHex }) => colorHex ?? []));
-      colors.delete(filament.colorHex ?? '');
-      return [
-        filament,
-        ...[...colors].map((colorHex) => ({
-          ...filament,
-          colorHex,
-          isStarterColor: undefined,
-          ...onBeds(own.filter((change) => change.colorHex === colorHex).map(({ bed }) => bed)),
-        })),
-      ];
-    });
+  return use.list((index) => describeFilament(settings, index), changes, areBedsKnown);
 }
 
-/** What happens at a height: another filament by hand, with its color, or another tool, without one. */
-function readChanges(
-  text: string | undefined,
-): { index: number; bed: number; colorHex?: string }[] {
+function readChanges(text: string | undefined): Change[] {
   if (!text) return [];
   // A list for each bed, with nothing around them: that alone isn't valid XML.
   const lists = `<beds>${text.replace(/^\s*<\?xml.*?\?>/, '')}</beds>`;

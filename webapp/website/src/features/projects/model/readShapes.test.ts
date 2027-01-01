@@ -1,4 +1,12 @@
-import { metadata, projectFile, TWO_COLORS, zipFile } from '../../../test/printFiles';
+import {
+  bambuFile,
+  bambuPart,
+  bambuPlate,
+  metadata,
+  projectFile,
+  TWO_COLORS,
+  zipFile,
+} from '../../../test/printFiles';
 import { readShapes, type Shapes } from './readShapes';
 
 /** A flat square of two triangles, `size` mm wide. */
@@ -128,6 +136,35 @@ describe('where shapes stand', () => {
       `<object id="1">${volume(0, 1)}</object>`,
     );
     expect(bounds).toEqual({ min: [1, 1, 11], max: [1, 21, 31] });
+  });
+});
+
+describe('a Bambu Studio project', () => {
+  it('has the shapes from the other files in it, each in the filament of its part', async () => {
+    const { placed } = await readShapes(await bambuFile());
+    expect(placed.map(({ mesh, matrix }) => [mesh.groups[0].filament, matrix[11]])).toEqual([
+      [1, 0],
+      [2, 9],
+    ]);
+  });
+
+  it('shows what is painted, and leaves out what isn’t printed or seen', async () => {
+    const part = (id: number) => `<component p:path="/3D/Objects/a.model" objectid="${id}"/>`;
+    const shapes = await readShapes(
+      await bambuFile('a.3mf', {
+        config: `<object id="5">${metadata({ extruder: 2 })}${bambuPart(1)}${bambuPart(2, { extruder: 3 }, 'modifier_part')}</object>${bambuPlate(1, [[5, 1]])}`,
+        model: `<object id="5"><components>${part(1)}${part(2)}</components></object><item objectid="5"/><item objectid="5"/>`,
+        shapes: {
+          '3D/Objects/a.model': `<object id="1">${square(10, ['1C']).replace('slic3rpe:mmu_segmentation', 'paint_supports="4" paint_color')}</object><object id="2">${square()}</object>`,
+        },
+      }),
+    );
+    expect(groupsOf(shapes)).toEqual([
+      [
+        [2, 1],
+        [4, 1],
+      ],
+    ]);
   });
 });
 
