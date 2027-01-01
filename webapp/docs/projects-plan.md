@@ -31,7 +31,8 @@ A project is something you want to print, made of one or more files. Filacrypt r
 |---|---|---|---|
 | PrusaSlicer project, `.3mf` | Yes | Yes | No |
 | PrusaSlicer sliced, `.gcode` or `.bgcode` | Yes | No | Yes, purge tower included |
-| Bambu Studio or OrcaSlicer project, `.3mf` | Yes | Yes | Only once sliced |
+| Bambu Studio or OrcaSlicer project, `.3mf` | Yes | Yes | No |
+| Bambu Studio or OrcaSlicer sliced, `.gcode.3mf` | Can't be read yet | | |
 | Plain model, `.3mf` | Sometimes | Yes | No |
 
 Most can hold a preview picture too. The 3D shapes are only in the 3MF: a sliced file has the printer's movements, not the model.
@@ -50,7 +51,11 @@ How sure this is:
 
 - **Tested:** a two-color print sliced with PrusaSlicer 2.7.2. Colors, materials and grams were read from both `.gcode` and `.bgcode`, using only what a browser has built in. The color change was tested the same way.
 - **Read in PrusaSlicer 2.9.2's source, and tested with a 3MF whose settings were added by hand:** the PrusaSlicer 3MF.
-- **Read in the slicers' source only:** Bambu Studio and OrcaSlicer files, painted models, several beds, and preview pictures. These need a real file before their story is done. Painted PrusaSlicer models are read already.
+- **Tested with a real project:** Bambu Studio 1.7, with six filaments and 13 parts on one plate, in the list and in the 3D view.
+- **Built from the slicers' source, without a real file yet:** several plates and painted parts in Bambu Studio, and everything in OrcaSlicer. Painted PrusaSlicer models are read already.
+- **Not read yet:** grams from Bambu Studio and OrcaSlicer, in a sliced `.gcode.3mf` or in a project that was saved after slicing.
+
+**Bambu Studio and OrcaSlicer** save the same kind of project (`reading/bambu.ts`). The settings are JSON, each shape is in a file of its own inside the 3MF, and each plate lists what stands on it. Plates with nothing on them don't count, so if plate 2 is empty, plate 3 is bed 2 in Filacrypt.
 
 ## 3. What it looks like
 

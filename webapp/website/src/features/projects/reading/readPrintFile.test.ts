@@ -297,11 +297,6 @@ describe('a file it can’t use', () => {
       'This file is damaged.',
     ],
     [
-      'another slicer’s project',
-      () => projectFile('a.3mf', { more: { 'Metadata/project_settings.config': '{}' } }),
-      "Projects from Bambu Studio and OrcaSlicer can't be read yet.",
-    ],
-    [
       'nothing on the bed',
       () => projectFile('a.3mf', { objects: '' }),
       "There's nothing to print in this file.",
