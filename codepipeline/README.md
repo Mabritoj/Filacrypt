@@ -19,8 +19,7 @@ Source (GitHub) -> Verify -> Approve -> Deploy
   invalidates CloudFront.
 
 `infrastructure/scripts/install-deps.sh` is shared by both buildspecs. It installs Node 24 (matching the Lambda
-runtime), global `esbuild` (needed by `sam build`) and runs `npm ci` in every `webapp/` project that has a
-lockfile.
+runtime), global `esbuild` (needed by `sam build`) and runs `npm ci` in `webapp/`, the layer and the website.
 
 `webapp/samconfig.toml` is gitignored, so the pipeline passes every `sam deploy` setting explicitly from this
 stack's parameters: `StackName`, `DomainName`, `HostedZoneId`, `SamArtifactsBucketName`, `SamArtifactsPrefix`

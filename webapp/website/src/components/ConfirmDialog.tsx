@@ -10,7 +10,6 @@ export interface ConfirmDialogProps {
   confirmLabel: string;
   /** Confirm-button label while `pending`, e.g. "Deleting…". */
   pendingLabel?: string;
-  cancelLabel?: string;
   /** `destructive` for irreversible actions, `primary` otherwise. */
   tone?: 'destructive' | 'primary';
   /** The confirmed action is in flight: confirm shows a spinner and both buttons wait. */
@@ -34,7 +33,6 @@ export function ConfirmDialog({
   children,
   confirmLabel,
   pendingLabel,
-  cancelLabel = 'Cancel',
   tone = 'destructive',
   pending = false,
   confirmDisabled = false,
@@ -52,7 +50,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onCancel} disabled={pending}>
-            {cancelLabel}
+            Cancel
           </Button>
           <Button variant={tone} onClick={onConfirm} loading={pending} disabled={confirmDisabled}>
             {pending && pendingLabel ? pendingLabel : confirmLabel}

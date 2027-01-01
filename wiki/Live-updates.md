@@ -27,8 +27,8 @@ sequenceDiagram
 | `spool.changed` | A spool is added, edited or deleted | Everyone in the workspace |
 | `printer.changed` | A printer is added, edited or removed. A spool is loaded, moved or unloaded, or deleted while loaded | Everyone in the workspace |
 | `print.changed` | A print is recorded, gets its spool or is moved to another one. A plugin's printer is left out | Everyone in the workspace |
-| `project.changed` | A [project](Projects.md) is added, renamed or deleted, or its files or spools change | Everyone in the workspace |
-| `notification.changed` | You get a [notification](Notifications.md), or one is dealt with | Only the people it's for |
+| `project.changed` | A [project](How-projects-work.md) is added, renamed or deleted, or its files or spools change | Everyone in the workspace |
+| `notification.changed` | You get a [notification](Notification-rules.md), or one is dealt with | Only the people it's for |
 
 A message has IDs in it, never names or weights:
 

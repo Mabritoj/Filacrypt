@@ -807,7 +807,9 @@ Resources:
       FunctionName: filacrypt-permission-authorizer
       CodeUri: handlers/permission-authorizer/
       Handler: index.handler
-      MemorySize: 128
+      # Runs before every workspace call, so its speed is part of each one. Lambda
+      # gives CPU in step with memory, and this checks a signature each time.
+      MemorySize: 256
       Layers:
         - !Ref CommonLayer
       Environment:

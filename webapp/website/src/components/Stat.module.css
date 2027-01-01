@@ -4,22 +4,10 @@
   min-width: 0;
 }
 
-.labelBottom {
-  flex-direction: column-reverse;
-}
-
 .value {
   color: var(--color-text);
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
-}
-
-.unit {
-  margin-left: 0.2em;
-  font-size: var(--text-base);
-  font-weight: 600;
-  letter-spacing: 0;
-  color: var(--color-text-muted);
 }
 
 .sm {

@@ -30,17 +30,11 @@ module.exports = {
   testPathIgnorePatterns: ['/node_modules/', '/website/', '/.aws-sam/'],
   moduleNameMapper: {
     ...layerPackageMappings(),
-    // Handler folders and layers/common/ each get their own independent `npm install`
-    // (see CLAUDE.md), so '@aws-sdk/lib-dynamodb'/'@aws-sdk/client-dynamodb' resolve to
-    // physically distinct copies per folder. aws-sdk-client-mock's `.on(Command)` matches
-    // via `instanceof`, so a Command built inside a layer module (e.g. dynamo-utils'
-    // queryAll) against its own copy never matches a `ddbMock.on(QueryCommand)` registered
-    // from a handler test file's copy — the mock silently no-ops instead of erroring. Pin
-    // both packages to one physical copy for tests only; this doesn't affect `sam build`,
-    // which bundles each function from its own folder's node_modules independently.
-    '^@aws-sdk/lib-dynamodb$': '<rootDir>/layers/common/node_modules/@aws-sdk/lib-dynamodb',
-    '^@aws-sdk/client-dynamodb$': '<rootDir>/layers/common/node_modules/@aws-sdk/client-dynamodb',
-    '^@aws-sdk/client-cognito-identity-provider$': '<rootDir>/layers/common/node_modules/@aws-sdk/client-cognito-identity-provider',
+    // The layer has the only copy of the AWS SDK, so a handler's test can't find it
+    // by itself. It has to be that same copy: aws-sdk-client-mock recognizes a
+    // command by its class.
+    '^@aws-sdk/(lib-dynamodb|client-dynamodb|client-cognito-identity-provider)$':
+      '<rootDir>/layers/common/node_modules/@aws-sdk/$1',
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
   setupFiles: ['<rootDir>/jest.setup.cjs'],

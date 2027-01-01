@@ -31,26 +31,13 @@ flowchart LR
 | Part | What it does |
 |---|---|
 | **CloudFront and S3** | Deliver the website's files to your browser |
-| **Cognito** | Signs you in with a code by email. There are no passwords |
-| **API Gateway** | The front door of the API. Everything except the health check needs a sign-in or a connection's key. It turns away requests when too many come at once |
-| **Lambda** | Runs the code, only while there is something to do |
+| **Cognito** | Signs you in with [a code by email](Sign-in-and-permissions.md). There are no passwords |
+| **API Gateway** | The front door of [the API](API.md). Everything except the health check needs a sign-in or a connection's key. It turns away requests when too many come at once |
+| **Lambda** | Runs [the backend](Backend.md), only while there is something to do |
 | **DynamoDB** | Stores everything else, in [one table](Database.md) |
-| **S3 for models** | Keeps the 3MF files that [projects](Projects.md) show in 3D. Private: a browser needs a link for each file |
+| **S3 for models** | Keeps the 3MF files that [projects](How-projects-work.md) show in 3D. Private: a browser needs a link for each file |
 | **AppSync** | Holds a connection to each open page, for [live updates](Live-updates.md) |
-| **Bedrock** | Runs the AI model behind the inventory assistant |
-
-## The Lambda functions
-
-| Function | Looks after |
-|---|---|
-| `workspace` | Spools, printers, prints, members and connections |
-| `projects` | [Projects](Projects.md): print files, what they need and the spools chosen for it |
-| `identity` | Your profile, your account and your notifications |
-| `chat` | The inventory assistant |
-| `model-cleanup` | Deletes the 3D models of a workspace that is deleted |
-| `permission-authorizer` | Runs before every workspace request, and decides if it's allowed |
-| `cognito-triggers` | Writes the email with your sign-in code |
-| `health` | Answers "I'm up" |
+| **Bedrock** | Runs the AI model behind [the assistant](How-the-assistant-works.md) |
 
 ## Example: you load a spool into a printer
 

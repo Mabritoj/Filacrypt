@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
  * Whether a media query matches, kept up to date. For layout, prefer CSS; use
  * this when a control has to move to a different place in the page.
  */
-export function useMediaQuery(query: string): boolean {
+function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(
     (onChange) => {
       const list = window.matchMedia?.(query);

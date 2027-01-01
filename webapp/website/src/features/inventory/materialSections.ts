@@ -35,7 +35,7 @@ function biggestFirst(a: MaterialSummary, b: MaterialSummary): number {
  * Every material on the shelf, in display order: the ones the user has placed,
  * then the rest with the biggest first.
  */
-export function orderMaterials(spools: Spool[], materialOrder: MaterialType[]): MaterialSummary[] {
+function orderMaterials(spools: Spool[], materialOrder: MaterialType[]): MaterialSummary[] {
   const summaries = summarize(spools);
   const placed = materialOrder.flatMap((type) => summaries.get(type) ?? []);
   const placedTypes = new Set(materialOrder);

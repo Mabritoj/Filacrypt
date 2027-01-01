@@ -6,7 +6,7 @@ React 19 + TypeScript 5.x single-page application (`webapp/website/`) backed by 
 
 - `webapp/` — the whole application: backend (`handlers/`, `layers/`, `infrastructure/`, `template.yaml`, `openapi.yaml`), `website/`, and `docs/`. Every path below is relative to `webapp/` unless it says otherwise.
 - `codepipeline/` — AWS CodePipeline stack (plain CloudFormation, deployed with `sam deploy`).
-- `wiki/` — how Filacrypt works, in plain words; the pages of the GitHub wiki (see **Wiki** below).
+- `wiki/` — the pages of the GitHub wiki: a manual for using the site, and how it's built (see **Wiki** below).
 - Root keeps only repo-level files: `README.md`, `LICENSE`, `CLAUDE.md`, `.gitignore`, `.gitattributes`.
 
 ## Commands
@@ -35,7 +35,6 @@ Always run `npm run typecheck && npm run lint` before committing.
 - `website/src/routes/pages.ts` — every page, each in its own download (`lazyPage`); a new page goes here
 - `website/src/api/types/` — domain type modules (`openPrintTag.ts`, `spool.ts`, `user.ts`), re-exported from `index.ts`
 - `website/src/api/` — API client (`apiRequest`/`apiFind` in `client.ts`), cache keys (`queryKeys.ts`), TanStack Query hooks, and test fixtures (`mock/`)
-- `website/src/types/` — shared TypeScript types and interfaces
 - `website/src/utils/` — pure utility functions
 - `website/src/stores/` — Zustand global state (currently: `themeStore`)
 
@@ -63,7 +62,7 @@ export function Button({ label, onClick, variant = "primary" }: ButtonProps) {
 
 ## Design System
 
-**How Filacrypt looks and sounds is in `docs/brand.md`: read it before building or restyling a page.** Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive live, in both themes, at **`/__design`** (`npm run dev`; dev-only, excluded from production builds) — add new primitives there too.
+**How Filacrypt looks and sounds is in `docs/brand.md`: read it before building or restyling a page.** Browse every primitive live, in both themes, at **`/__design`** (`npm run dev`; dev-only, excluded from production builds) — add new primitives there too.
 
 - **Reach for a primitive before writing a local control.** Hand-styling a `<button>`, `<input>`, card, badge or label in a feature module is how the app drifted in the first place.
   - Actions: `Button` (`primary`/`secondary`/`ghost`/`dashed` for an empty slot/`destructive`, `sm`/`md`/`lg`, `loading`, `icon`), `FileButton` (opens the file picker), `IconButton` (icon-only; `label` is required; `lg` is a 44px touch target), icons from `components/icons.tsx`.
@@ -119,7 +118,7 @@ export function Button({ label, onClick, variant = "primary" }: ButtonProps) {
 - Every page's outer container must render the global `app-container` class (defined in `website/src/index.css`, width from the `--content-max-width` token in `website/src/styles/tokens.css`) alongside its own CSS-module class — e.g. `className={\`app-container ${styles.container}\`}`. Never declare a page-local `max-width` on the container: pages with different widths make the header shift sideways when navigating between them.
 - Authenticated app pages (everything except `Landing`) use `website/src/components/AppHeader.tsx` for their top bar (brand mark/name + links to the main pages, listed in its `PAGES` + optional `breadcrumb`, `search` and `actions` + an "Add spool" link + `ProfileMenu`; sticky above 640px) instead of building their own header — keeps the logo's size and position identical across pages. `Landing` keeps its own marketing nav (different links, logged-out) but matches the same brand-mark sizing.
 - **Claude Design mockups are not pixel-consistent with each other** — each screen is generated independently, so container widths, header sizing, and spacing all drift slightly between screens even though they look identical at a glance. When implementing a new page from a mockup, treat its layout chrome (container width, header, spacing) as reference only; use the shared conventions above rather than the mockup's literal values.
-- Theme: `useThemeStore` (`website/src/stores/themeStore.ts`) holds `'dark' | 'light'`; `App.tsx` syncs it to `document.documentElement`'s `data-theme` attribute on change. All design values live in `website/src/styles/tokens.css`: colors as `var(--color-*)` redefined per theme (e.g. `var(--color-surface)`, `var(--color-text-muted)`), plus theme-independent scales — `--font-sans`/`--font-mono`, `--text-*` sizes, `--radius-*`, `--shadow-*`, `--z-*`, `--space-*`. `--font-display` is for the landing page's headlines only. Never hardcode a hex/rgb color, a font name, or `outline: none` in a stylesheet — `src/test/cssGuardrails.test.ts` fails the build on all three. Use `--color-warning` for needs-attention states (low stock) and `--color-destructive` for errors and irreversible actions.
+- Theme: `useThemeStore` (`website/src/stores/themeStore.ts`) holds `'dark' | 'light'`; `App.tsx` syncs it to `document.documentElement`'s `data-theme` attribute on change. All design values live in `website/src/styles/tokens.css`: colors as `var(--color-*)` redefined per theme (e.g. `var(--color-surface)`, `var(--color-text-muted)`), plus theme-independent scales — `--font-sans`/`--font-mono`, `--text-*` sizes, `--radius-*`, `--shadow-*`, `--z-*`. `--font-display` is for the landing page's headlines only. Never hardcode a hex/rgb color, a font name, or `outline: none` in a stylesheet — `src/test/cssGuardrails.test.ts` fails the build on all three. Use `--color-warning` for needs-attention states (low stock) and `--color-destructive` for errors and irreversible actions.
 - Themes are keyed on `[data-theme]`, not just `:root`, so a subtree can opt in: the always-dark Landing, Login and Setup render `data-theme="dark"` on their page root (and set `color: var(--color-text)`, since `color` doesn't re-resolve on its own). Never force a look by mutating the global theme store.
 - `html { scrollbar-gutter: stable }` is intentional — without it, centered content shifts a few px between pages that do/don't have a vertical scrollbar. Don't remove it.
 
@@ -147,7 +146,7 @@ Node.js/TypeScript Lambda backend, scaffolded per the `aws-sam` skill (`handlers
 
 ### Commands (run from `webapp/`)
 
-- `npm install` — install `webapp/` devDependencies (shared across `handlers/`/`layers/common/` for typechecking and testing; each handler folder and `layers/common/` also get their own independent `npm install` for their own runtime/build deps)
+- `npm install` — install `webapp/` devDependencies (shared across `handlers/`/`layers/common/` for typechecking and testing; `layers/common/` has its own `npm install`, for the AWS SDK, Zod and the other packages the layer ships. A handler folder has nothing to install: it takes everything from the layer)
 - `npm run typecheck` — `tsc --noEmit` over `handlers/` and `layers/common/src/`
 - `npm test` — Jest, over every `*.test.ts` under `handlers/` and `layers/common/`
 - `sam build` — bundles every handler with esbuild and builds `layers/common/` via its `Makefile`
@@ -177,10 +176,18 @@ Testing is Jest (not Vitest — that's `website/`'s test runner). AWS SDK calls 
 
 The GitHub wiki is a copy of `wiki/`: `.github/workflows/wiki.yml` publishes it when `main` changes, and overwrites edits made in the wiki itself. A change to how something works updates its page in the same commit.
 
-- One question per page, with the answer first; then a table or a small Mermaid diagram (about 10 boxes), one real example, and "Where in the code". Plain words, no em dashes, only how it works today: no plans, history or Jira keys.
-- A fact lives on one page and the others link to it. Link pages as `[Live updates](Live-updates.md)` (publishing drops the `.md`) and code by its full `blob/main` address. A new page also goes in `_Sidebar.md` and `Home.md`.
+It has two parts, and a page belongs to one of them:
+
+- **Manual**, for someone who uses the site: what a page is for, then numbered steps, with the exact words on the buttons in bold. Nothing about how it works inside. A change to a button, a form or a page updates its manual page, and its picture if it looks different.
+- **How it's built**, for someone who works on the code: the answer first, then a table or a small Mermaid diagram (about 10 boxes), one real example, and "Where in the code".
+
+For both:
+
+- Plain words, no em dashes, only how it works today: no plans, history or Jira keys.
+- A fact lives on one page and the others link to it, also from one part to the other. Link pages as `[Live updates](Live-updates.md)` (publishing drops the `.md`) and code by its full `blob/main` address. A new page also goes in `_Sidebar.md` and `Home.md`.
+- Pictures are screenshots in `wiki/images/`: WebP, at twice the size, in the dark theme, with made-up people and spools. Never a real name, email or print file.
 - The repo is public, so never write account IDs, ARNs with one, or addresses of real resources.
-- `handlers/__tests__/wiki.test.ts` fails when a row type, live message or notification kind isn't on its page, a link leads nowhere, or a page isn't in the sidebar.
+- `handlers/__tests__/wiki.test.ts` fails when a row type, field, route, function, live message or notification kind isn't on its page, a link or picture leads nowhere, a picture isn't used, or a page isn't in the sidebar.
 - Look at a new or changed diagram before committing it: one with a mistake shows up as an error box.
 
 ## CodePipeline (`codepipeline/`)
