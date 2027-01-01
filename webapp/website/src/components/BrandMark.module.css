@@ -1,24 +1,22 @@
 .mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   flex: none;
-  border-radius: var(--radius-sm);
-  background: var(--color-brand);
-  color: var(--color-brand-ink);
-  font-family: var(--font-sans);
-  font-weight: 800;
-  line-height: 1;
 }
 
 .md {
-  width: 26px;
-  height: 26px;
-  font-size: var(--text-md);
+  width: 32px;
+  height: 32px;
 }
 
 .sm {
   width: 22px;
   height: 22px;
-  font-size: var(--text-xs);
+}
+
+.spool {
+  fill: var(--color-text);
+}
+
+.filament {
+  fill: var(--color-brand);
 }

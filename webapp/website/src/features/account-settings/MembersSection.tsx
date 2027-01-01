@@ -86,7 +86,12 @@ export function MembersSection({ workspaceId, callerRole }: MembersSectionProps)
         Members
       </Text>
 
-      {membersQuery.isError && <ErrorMessage message={membersQuery.error.message} />}
+      {membersQuery.isLoadingError && (
+        <ErrorMessage
+          message="The members didn't load."
+          onRetry={() => void membersQuery.refetch()}
+        />
+      )}
 
       {membersQuery.isPending && (
         <LoadingSpool message="Loading members…" size="sm" className={styles.loading} />

@@ -1,5 +1,6 @@
-import { useState, type CSSProperties } from 'react';
+import { useId, useState, type CSSProperties } from 'react';
 import { Badge } from '../../components/Badge';
+import { Slider } from '../../components/Slider';
 import { SpoolGraphic } from '../../components/SpoolGraphic';
 import { formatLength, formatWeight } from '../../utils/units';
 import { SAMPLE_FILAMENTS, SAMPLE_NET_WEIGHT_G, type SampleFilament } from './sampleFilaments';
@@ -16,6 +17,7 @@ export interface SpoolDemoProps {
 
 /** The hero's working spool: use some filament and the winding shrinks to match. */
 export function SpoolDemo({ filament, onFilamentChange }: SpoolDemoProps) {
+  const sliderId = useId();
   const [grams, setGrams] = useState(START_WEIGHT_G);
   const percent = Math.round((grams / SAMPLE_NET_WEIGHT_G) * 100);
 
@@ -25,6 +27,7 @@ export function SpoolDemo({ filament, onFilamentChange }: SpoolDemoProps) {
         colorHex={filament.colorHex}
         remainingWeightG={grams}
         netWeightG={SAMPLE_NET_WEIGHT_G}
+        inked
         className={styles.spool}
       />
 
@@ -47,18 +50,17 @@ export function SpoolDemo({ filament, onFilamentChange }: SpoolDemoProps) {
       </div>
 
       <div className={styles.controls}>
-        <label className={styles.slider}>
-          Drag to use some filament
-          <input
-            type="range"
-            min={0}
+        <div className={styles.slider}>
+          <label htmlFor={sliderId}>Drag to use some filament</label>
+          <Slider
+            id={sliderId}
             max={SAMPLE_NET_WEIGHT_G}
             step={5}
             value={grams}
-            aria-valuetext={formatWeight(grams, 'g')}
-            onChange={(event) => setGrams(Number(event.target.value))}
+            valueText={formatWeight(grams, 'g')}
+            onChange={setGrams}
           />
-        </label>
+        </div>
         <div className={styles.swatches} role="group" aria-label="Filament color">
           {SAMPLE_FILAMENTS.map((option) => (
             <button

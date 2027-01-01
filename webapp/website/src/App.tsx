@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Landing } from './features/landing/Landing';
 import { Login } from './features/auth/Login';
-import { ComingSoon } from './routes/ComingSoon';
+import { NotFound } from './routes/NotFound';
 import { RequireAuth } from './components/RequireAuth';
 import { AuthenticatedLayout } from './routes/AuthenticatedLayout';
 import { lazyPage } from './routes/lazyPage';
@@ -75,7 +75,7 @@ export function App() {
                 <Route path="/account" element={<AccountSettings />} />
               </Route>
               {DesignCatalog && <Route path="/__design" element={<DesignCatalog />} />}
-              <Route path="*" element={<ComingSoon />} />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
         </RouteErrorBoundary>

@@ -30,7 +30,7 @@ describe('ErrorBoundary', () => {
 
   it('shows the error and a reload button instead of a blank page', () => {
     renderBoundary(<Boom message="Cannot read properties of undefined" />);
-    expect(screen.getByRole('heading', { name: 'Something went wrong.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
     expect(screen.getByText('Cannot read properties of undefined')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reload page' })).toBeInTheDocument();
   });
@@ -65,7 +65,7 @@ describe('ErrorBoundary', () => {
         </ErrorBoundary>
       </MemoryRouter>,
     );
-    expect(screen.getByRole('heading', { name: 'Something went wrong.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Something went wrong' })).toBeInTheDocument();
     rerender(
       <MemoryRouter>
         <ErrorBoundary resetKey="/account">

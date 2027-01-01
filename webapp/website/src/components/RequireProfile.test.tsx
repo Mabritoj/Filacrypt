@@ -136,11 +136,7 @@ describe('RequireProfile', () => {
 
     renderWithRouter();
 
-    expect(
-      await screen.findByText(
-        'Something went wrong loading your profile. Please refresh the page.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/^Your profile didn't load\./)).toBeInTheDocument();
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
     expect(screen.queryByText('Setup page')).not.toBeInTheDocument();
   });
@@ -151,9 +147,7 @@ describe('RequireProfile', () => {
 
     renderWithRouter();
 
-    expect(
-      await screen.findByText('Something went wrong signing you in. Please refresh the page.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/^Signing you in didn't work\./)).toBeInTheDocument();
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
     expect(screen.queryByText('Setup page')).not.toBeInTheDocument();
 

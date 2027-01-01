@@ -61,3 +61,32 @@
   font: 700 var(--text-sm) var(--font-sans);
   text-anchor: middle;
 }
+
+/* Inked: the flange's own light edge stays outside the outline, as it does on
+   the pictures, or the ink would be lost on a dark page. */
+.inked .flange {
+  fill: var(--spool-flange-from);
+}
+
+.inked .rim {
+  stroke: var(--spool-ink);
+  stroke-width: 5;
+}
+
+.inked .opening,
+.inked .hub {
+  stroke: var(--spool-ink);
+  stroke-width: 5;
+}
+
+.inked .winding {
+  stroke: var(--spool-ink);
+  stroke-opacity: 1;
+  stroke-width: 6;
+}
+
+.inked .windingLines {
+  stroke: var(--spool-ink);
+  stroke-opacity: 0.62;
+  stroke-width: 2.4;
+}

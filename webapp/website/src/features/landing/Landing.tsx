@@ -3,6 +3,7 @@ import { Link, Navigate } from 'react-router-dom';
 import { Badge } from '../../components/Badge';
 import { BrandMark } from '../../components/BrandMark';
 import { Button } from '../../components/Button';
+import { Picture, type PictureName } from '../../components/Picture';
 import { ProgressBar } from '../../components/ProgressBar';
 import { Text } from '../../components/Text';
 import { useSession } from '../../hooks/useSession';
@@ -13,6 +14,7 @@ import styles from './Landing.module.css';
 
 interface Step {
   n: string;
+  picture: PictureName;
   title: string;
   body: string;
 }
@@ -27,16 +29,19 @@ interface Feature {
 const steps: Step[] = [
   {
     n: '1',
+    picture: 'stepTap',
     title: 'Tap the tag',
     body: 'Hold any NFC-tagged spool to your reader. Filacrypt reads the OpenPrintTag instantly.',
   },
   {
     n: '2',
+    picture: 'stepTrack',
     title: 'Track what’s left',
-    body: 'Update the weight after a print, and length and percentage follow.',
+    body: 'Log a print and its grams come off the spool. Length and percentage follow.',
   },
   {
     n: '3',
+    picture: 'stepLow',
     title: 'Know what’s low',
     body: 'Set your limit once. Any spool that drops below it is flagged in your inventory.',
   },
@@ -88,13 +93,13 @@ const features: Feature[] = [
     ),
   },
   {
-    title: 'Light & dark',
-    body: 'A calm interface that suits your workshop, day or night.',
+    title: 'Projects',
+    body: 'Add a 3MF to see it in 3D, every color it needs, and which of your spools match.',
     sample: (
-      <span className={styles.sampleThemes}>
-        <span data-theme="light">Aa</span>
-        <span data-theme="dark">Aa</span>
-      </span>
+      <>
+        <span className={styles.sampleValue}>sailboat.3mf</span>
+        <span className={styles.sampleValue}>3 colors</span>
+      </>
     ),
   },
   {
@@ -148,8 +153,8 @@ export function Landing() {
           <div>
             <h1 className={styles.heroTitle}>Every spool, tracked to the gram.</h1>
             <p className={styles.heroSubtitle}>
-              Tap a filament roll to your reader and Filacrypt reads the tag, logs what&apos;s left,
-              and remembers every setting. No spreadsheets, no guessing.
+              Tap a filament roll to your reader and Filacrypt reads the tag, logs what’s left, and
+              remembers every setting. No spreadsheets, no guessing.
             </p>
             <div className={styles.heroActions}>
               <Button to="/inventory" size="xl">
@@ -169,15 +174,20 @@ export function Landing() {
           <Text variant="eyebrow" tone="brand" as="p" className={styles.eyebrow}>
             How it works
           </Text>
-          <h2 className={styles.sectionTitle}>Three taps from roll to record.</h2>
+          <h2 className={styles.sectionTitle}>From roll to record in three steps.</h2>
           <ol className={styles.stepsGrid}>
             {steps.map((step) => (
               <li key={step.n} className={styles.stepCard}>
-                <div className={styles.stepNumber} aria-hidden="true">
-                  {step.n}
+                <div className={styles.stepPicture}>
+                  <Picture name={step.picture} lazy />
                 </div>
-                <h3 className={styles.stepTitle}>{step.title}</h3>
-                <p className={styles.stepBody}>{step.body}</p>
+                <div>
+                  <div className={styles.stepNumber} aria-hidden="true">
+                    {step.n}
+                  </div>
+                  <h3 className={styles.stepTitle}>{step.title}</h3>
+                  <p className={styles.stepBody}>{step.body}</p>
+                </div>
               </li>
             ))}
           </ol>
@@ -225,7 +235,7 @@ export function Landing() {
 
         <section className={styles.finalCta}>
           <SpoolShelf />
-          <h2 className={styles.finalCtaTitle}>Know exactly what&apos;s on your shelf.</h2>
+          <h2 className={styles.finalCtaTitle}>Know exactly what’s on your shelf.</h2>
           <p className={styles.finalCtaBody}>Start tracking your filament in minutes.</p>
           <Button to="/inventory" size="xl">
             Get started

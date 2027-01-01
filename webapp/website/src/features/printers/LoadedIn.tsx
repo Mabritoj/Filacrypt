@@ -18,12 +18,12 @@ export interface LoadedInProps {
 
 /** Which printer a spool is in, and moving it from there. Nothing in a workspace without printers. */
 export function LoadedIn({ workspaceId, spool, canUpdate }: LoadedInProps) {
-  const { data: printers, isLoadingError } = usePrinters(workspaceId);
+  const { data: printers, isLoadingError, refetch } = usePrinters(workspaceId);
   const unloadSlot = useUnloadSlot(workspaceId);
   const [choosing, setChoosing] = useState(false);
 
   if (isLoadingError) {
-    return <ErrorMessage message="Something went wrong checking which printer this spool is in." />;
+    return <ErrorMessage message="Your printers didn't load." onRetry={() => void refetch()} />;
   }
   if (!printers || printers.length === 0) return null;
 

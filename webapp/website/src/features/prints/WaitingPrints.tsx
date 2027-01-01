@@ -22,14 +22,17 @@ export interface WaitingPrintsProps {
 export function WaitingPrints({ workspaceId, canUpdate }: WaitingPrintsProps) {
   const headingId = useId();
   const { weightUnit } = usePreferences();
-  const { data: waiting = [], isLoadingError } = useWaitingPrints(workspaceId);
+  const { data: waiting = [], isLoadingError, refetch } = useWaitingPrints(workspaceId);
   const [choosing, setChoosing] = useState<WaitingPart | null>(null);
   const printCount = new Set(waiting.map(({ printId }) => printId)).size;
 
   if (isLoadingError) {
     return (
       <div className={styles.error}>
-        <ErrorMessage message="Something went wrong checking for prints that need a spool." />
+        <ErrorMessage
+          message="The prints that need a spool didn't load."
+          onRetry={() => void refetch()}
+        />
       </div>
     );
   }

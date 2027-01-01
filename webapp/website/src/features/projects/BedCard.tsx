@@ -124,8 +124,8 @@ export function BedCard({
         ) : (
           <Text variant="meta" as="p">
             {reading === 'unsaid'
-              ? 'The file doesn’t say which bed needs which of these. Maybe a part stands beside the beds.'
-              : 'Filacrypt doesn’t know which bed needs which of these.'}
+              ? "The file doesn't say which bed needs which of these. Maybe a part stands beside the beds."
+              : "Filacrypt doesn't know which bed needs which of these."}
             {isUnread && !reading && ` Add ${fileName} again to find out.`}
           </Text>
         ))}

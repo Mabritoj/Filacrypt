@@ -38,6 +38,17 @@ describe('stylesheet guardrails', () => {
   });
 });
 
+describe('the headline font', () => {
+  test('stays on the landing page', () => {
+    const users = listStylesheets().filter((file) =>
+      readFileSync(join(SRC_DIR, file), 'utf8').includes('--font-display'),
+    );
+    expect(users, 'The app itself is set in --font-sans: see docs/brand.md.').toEqual([
+      'features/landing/Landing.module.css',
+    ]);
+  });
+});
+
 describe('findCssViolations', () => {
   test('counts hex and functional color literals', () => {
     const css = '.a { color: #fff; background: rgba(0, 0, 0, 0.4); border-color: #12345678; }';

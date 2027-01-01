@@ -119,6 +119,8 @@ describe('WaitingPrints', () => {
     );
     show();
 
-    expect(await screen.findByText(/went wrong checking for prints/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/^The prints that need a spool didn't load\./),
+    ).toBeInTheDocument();
   });
 });

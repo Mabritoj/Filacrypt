@@ -254,6 +254,6 @@ test('says when the roster does not load', async () => {
   renderWithProviders(<MembersSection workspaceId="workspace-1" callerRole="owner" />);
 
   expect(screen.getByRole('status')).toHaveTextContent('Loading members…');
-  expect(await screen.findByText('Failed to list members')).toBeInTheDocument();
+  expect(await screen.findByText("The members didn't load.")).toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });

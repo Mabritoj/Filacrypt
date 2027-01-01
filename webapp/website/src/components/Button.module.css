@@ -54,11 +54,11 @@
 }
 
 .primary {
-  background: var(--color-brand);
+  background: var(--color-brand-fill);
 }
 
 .primary:hover:not(:disabled) {
-  background: var(--color-brand-hover);
+  background: var(--color-brand-fill-hover);
 }
 
 .secondary,

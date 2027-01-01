@@ -21,7 +21,7 @@ import styles from './NotificationBell.module.css';
 /** How many notifications are unread, and the list of them. */
 export function NotificationBell() {
   const workspaceId = useWorkspaceId() ?? '';
-  const { data, isLoadingError } = useNotifications(workspaceId);
+  const { data, isLoadingError, refetch } = useNotifications(workspaceId);
   const read = useReadNotifications(workspaceId);
   const [open, setOpen] = useState(false);
 
@@ -75,7 +75,10 @@ export function NotificationBell() {
 
         {isLoadingError && (
           <div className={styles.error}>
-            <ErrorMessage message="Your notifications didn't load. Reload the page to try again." />
+            <ErrorMessage
+              message="Your notifications didn't load."
+              onRetry={() => void refetch()}
+            />
           </div>
         )}
         {!data && !isLoadingError && (

@@ -66,7 +66,7 @@ describe('planBeds', () => {
     ]);
   });
 
-  it('says so when it isn’t known which bed needs what', () => {
+  it("says so when it isn't known which bed needs what", () => {
     const [rest] = planBeds(
       [mockModel],
       readNeeds({ ...mockProject, files: [mockModel] }, []),

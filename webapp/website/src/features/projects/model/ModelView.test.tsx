@@ -29,10 +29,10 @@ function point(target: HTMLElement, type: string, pointerId: number, clientX: nu
   fireEvent(target, Object.assign(event, { pointerId }));
 }
 
-it('says so in a browser that can’t draw in 3D', () => {
+it("says so in a browser that can't draw in 3D", () => {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   render(view());
-  expect(screen.getByText('This browser can’t show models in 3D.')).toBeInTheDocument();
+  expect(screen.getByText("This browser can't show models in 3D.")).toBeInTheDocument();
 });
 
 it('draws each filament in its color, and in a new one right away', () => {

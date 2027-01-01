@@ -3,7 +3,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--color-brand), var(--color-brand-deep));
+  background: var(--color-brand-fill);
   color: var(--color-brand-ink);
 }
 

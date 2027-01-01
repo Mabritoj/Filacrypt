@@ -66,7 +66,7 @@ describe('the filament of each triangle', () => {
     expect(shapes.triangleCount).toBe(2);
   });
 
-  it('leaves out pieces that aren’t printed themselves', async () => {
+  it("leaves out pieces that aren't printed themselves", async () => {
     const shapes = await read(
       `<object id="1">${square()}</object><item objectid="1"/>`,
       `<object id="1">${volume(0, 0)}${volume(1, 1, { volume_type: 'SupportBlocker' })}</object>`,
@@ -74,7 +74,7 @@ describe('the filament of each triangle', () => {
     expect(groupsOf(shapes)).toEqual([[[1, 1]]]);
   });
 
-  it('is the one it’s painted with', async () => {
+  it("is the one it's painted with", async () => {
     const shapes = await read(
       `<object id="1">${square(10, ['8', undefined])}</object><item objectid="1"/>`,
       `<object id="1">${volume(0, 1)}</object>`,
@@ -134,7 +134,7 @@ describe('where shapes stand', () => {
     expect(beds(await read(model, ''))).toEqual([undefined, undefined]);
   });
 
-  it('leaves out what isn’t printed', async () => {
+  it("leaves out what isn't printed", async () => {
     const { placed } = await read(
       `<object id="1">${square()}</object><item objectid="1"/><item objectid="1" printable="0"/>`,
       `<object id="1">${volume(0, 1)}</object>`,
@@ -171,7 +171,7 @@ describe('a Bambu Studio project', () => {
     expect(beds(shapes)).toEqual([1, 2]);
   });
 
-  it('shows what is painted, and leaves out what isn’t printed or seen', async () => {
+  it("shows what is painted, and leaves out what isn't printed or seen", async () => {
     const part = (id: number) => `<component p:path="/3D/Objects/a.model" objectid="${id}"/>`;
     const shapes = await readShapes(
       await bambuFile('a.3mf', {
@@ -191,7 +191,7 @@ describe('a Bambu Studio project', () => {
   });
 });
 
-describe('a file it can’t show', () => {
+describe("a file it can't show", () => {
   it.each([
     ['nothing in it', '<object id="1"></object><item objectid="1"/>'],
     [
@@ -199,10 +199,10 @@ describe('a file it can’t show', () => {
       '<object id="1"><components><component objectid="1"/></components></object><item objectid="1"/>',
     ],
   ])('says so for %s', async (_what, model) => {
-    await expect(read(model, '')).rejects.toThrow('There’s nothing to print in this file.');
+    await expect(read(model, '')).rejects.toThrow("There's nothing to print in this file.");
   });
 
-  it('skips a triangle with a corner that isn’t there', async () => {
+  it("skips a triangle with a corner that isn't there", async () => {
     const broken = square().replace('v3="3"', 'v3="9"');
     const shapes = await read(
       `<object id="1">${broken}</object><item objectid="1"/>`,

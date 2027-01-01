@@ -1,0 +1,8 @@
+.signedOut {
+  composes: ground from '../styles/halftone.module.css';
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  color: var(--color-text);
+}

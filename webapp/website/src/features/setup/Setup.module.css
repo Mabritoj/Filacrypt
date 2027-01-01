@@ -1,5 +1,9 @@
-.wrapper {
+.page {
+  composes: ground from '../../styles/halftone.module.css';
+  box-sizing: border-box;
   min-height: 100vh;
+  padding: 40px 20px;
+  color: var(--color-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -12,6 +16,10 @@
   width: 100%;
   max-width: 420px;
   padding: 32px;
+}
+
+.mark {
+  margin-bottom: 16px;
 }
 
 .subtitle {

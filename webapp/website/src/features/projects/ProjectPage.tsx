@@ -18,10 +18,10 @@ import { AppHeader } from '../../components/AppHeader';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
-import { ErrorMessage } from '../../components/ErrorMessage';
 import { FileButton } from '../../components/FileButton';
 import { IconButton } from '../../components/IconButton';
 import { MoreIcon, PlusIcon } from '../../components/icons';
+import { LoadError } from '../../components/LoadError';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
 import { PageShell } from '../../components/PageShell';
@@ -29,6 +29,7 @@ import { TabPanel, Tabs } from '../../components/Tabs';
 import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
+import { retryFailed } from '../../utils/retryFailed';
 import { AddFilesDialog } from './AddFilesDialog';
 import type { AllocatedNeed } from './allocate';
 import { BedList } from './BedList';
@@ -77,10 +78,15 @@ export function ProjectPage() {
   ) {
     return (
       <PageShell centered header={header()}>
-        <ErrorMessage message="Something went wrong loading this project." />
-        <Button to="/projects" variant="secondary">
-          Back to projects
-        </Button>
+        <LoadError
+          message="This project didn't load."
+          onRetry={() => retryFailed([projectQuery, spoolsQuery, printersQuery, workspaceQuery])}
+          action={
+            <Button to="/projects" variant="secondary">
+              Back to projects
+            </Button>
+          }
+        />
       </PageShell>
     );
   }
@@ -89,13 +95,10 @@ export function ProjectPage() {
     return (
       <PageShell centered header={header()}>
         <EmptyState
-          title="Project not found."
+          picture="notFound"
+          title="Project not found"
           titleAs="h1"
-          action={
-            <Button to="/projects" variant="secondary">
-              Back to projects
-            </Button>
-          }
+          action={<Button to="/projects">Back to projects</Button>}
         >
           It may have been deleted, or the link is wrong.
         </EmptyState>

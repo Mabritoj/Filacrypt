@@ -69,7 +69,7 @@ export function CorrectFilamentDialog({
           label="Color"
           hint={
             need.isStarterColor
-              ? 'PrusaSlicer filled this in. Set the color you’ll print, or save this one if it’s right.'
+              ? "PrusaSlicer filled this in. Set the color you'll print, or save this one if it's right."
               : 'Changes it in every file of this project.'
           }
           error={isValid ? undefined : 'Use a color such as #cf9161.'}

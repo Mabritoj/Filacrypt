@@ -126,8 +126,10 @@
     text-align: center;
   }
 
+  /* As tall as its button, which not every page has: the logo never moves. */
   .right {
     gap: 8px;
+    min-height: 40px;
   }
 
   /* Scoped to outrank Button's own padding: only the icon shows here. */
