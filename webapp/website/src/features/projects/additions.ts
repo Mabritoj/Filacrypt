@@ -129,13 +129,15 @@ export function bedOf({ name, filaments }: ReadFile, printed = 0): Bed {
 
 /** A file as the API takes it: only what fits its limits. */
 function toNewFile(file: ReadFile): NewProjectFile {
+  // Far more than a slicer has. Which bed needs what would no longer be right.
+  const isCut = file.bedCount > LIMITS.beds;
   return {
     name: cut(file.name, LIMITS.fileName),
     kind: file.kind,
     bedCount: Math.min(file.bedCount, LIMITS.beds),
     filaments: file.filaments
       .slice(0, LIMITS.fileFilaments)
-      .map(({ index, colorHex, materialType, isStarterColor, parts }) => ({
+      .map(({ index, colorHex, materialType, isStarterColor, parts, onBeds }) => ({
         index,
         colorHex,
         materialType,
@@ -144,6 +146,7 @@ function toNewFile(file: ReadFile): NewProjectFile {
           .map((part) => cut(part, LIMITS.name))
           .filter(Boolean)
           .slice(0, LIMITS.filamentParts),
+        onBeds: isCut ? undefined : onBeds,
       })),
     beds: file.kind === 'sliced' ? [bedOf(file)] : [],
     copies: 1,

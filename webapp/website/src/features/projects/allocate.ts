@@ -41,6 +41,8 @@ export interface AllocatedNeed extends FilamentNeed {
   status: NeedStatus;
   uses: SpoolUse[];
   splits: SplitPrint[];
+  /** The prints that the chosen spools don't have enough for. */
+  unmet: string[];
   /** How much more it takes than the chosen spools have. */
   missingG: number;
 }
@@ -75,6 +77,7 @@ function divide(prints: Print[], spools: Spool[], available: number[]) {
   const left = [...available];
   const uses = spools.map(() => ({ grams: 0, prints: [] as string[], runsOut: false }));
   const splits: SplitPrint[] = [];
+  const unmet: string[] = [];
   const take = (i: number, { name }: Print, grams: number) => {
     left[i] -= grams;
     uses[i].grams += grams;
@@ -84,7 +87,7 @@ function divide(prints: Print[], spools: Spool[], available: number[]) {
   const whole = fitWhole(largestFirst, available);
   if (whole) {
     largestFirst.forEach((print, at) => take(whole[at], print, print.grams));
-    return { uses, splits };
+    return { uses, splits, unmet };
   }
 
   const toSplit = largestFirst.filter((print) => {
@@ -109,11 +112,12 @@ function divide(prints: Print[], spools: Spool[], available: number[]) {
     }
     // Used up on purpose, except the one that finishes it.
     from.slice(0, rest <= TOLERANCE_G ? -1 : undefined).forEach((i) => (uses[i].runsOut = true));
-    if (from.length > 1 && rest <= TOLERANCE_G) {
+    if (rest > TOLERANCE_G) unmet.push(print.name);
+    else if (from.length > 1) {
       splits.push({ name: print.name, spools: from.map((i) => spools[i]) });
     }
   }
-  return { uses, splits };
+  return { uses, splits, unmet };
 }
 
 /**
@@ -129,7 +133,7 @@ export function allocate(needs: FilamentNeed[], spools: Spool[]): AllocatedNeed[
     const available = chosen.map(({ id, remainingWeightG }) =>
       Math.max(0, remainingWeightG - (taken.get(id) ?? 0)),
     );
-    const { uses, splits } = divide(need.prints, chosen, available);
+    const { uses, splits, unmet } = divide(need.prints, chosen, available);
     chosen.forEach(({ id }, i) => taken.set(id, (taken.get(id) ?? 0) + uses[i].grams));
 
     const missing = need.grams - available.reduce((sum, grams) => sum + grams, 0);
@@ -149,6 +153,7 @@ export function allocate(needs: FilamentNeed[], spools: Spool[]): AllocatedNeed[
       ...need,
       status,
       splits,
+      unmet,
       missingG: status === 'short' || status === 'open' ? missingG : 0,
       uses: chosen.map((spool, i) => ({
         spool,

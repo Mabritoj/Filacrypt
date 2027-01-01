@@ -11,6 +11,8 @@ export interface FileFilament {
   isStarterColor?: boolean;
   /** The parts printed with it. */
   parts: string[];
+  /** The beds it's used on, from 1. Left out when there is one bed, or when it isn't known. */
+  onBeds?: number[];
 }
 
 /** One sliced file, which prints one bed. */

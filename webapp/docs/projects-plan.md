@@ -38,7 +38,7 @@ Most can hold a preview picture too. The 3D shapes are only in the 3MF: a sliced
 
 So a PrusaSlicer project and its sliced file each hold half of the answer. You can add either one alone, or both: the 3MF gives the parts and the sliced file fills in the grams. They count as one file, never twice.
 
-**Several beds.** A PrusaSlicer project can hold several beds, and each is sliced into its own file. So a 3MF can take several sliced files, and their grams are added up. The 3MF says how many beds it has, so the page can tell when some are missing.
+**Several beds.** A PrusaSlicer project can hold several beds, and each is sliced into its own file. So a 3MF can take several sliced files, and their grams are added up. The 3MF says how many beds it has, so the page can tell when some are missing. It also says where each part stands, which gives the filaments of each bed (`reading/bedLayout.ts`).
 
 **Pairing is asked, never assumed.** When the names and filaments fit, the page asks "Is this the sliced version of `lamp.3mf`?".
 

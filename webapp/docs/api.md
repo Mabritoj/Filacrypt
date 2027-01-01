@@ -559,8 +559,8 @@ One project, with its files in the order they were added.
   "files": [{
     "id": "91be...", "projectId": "3d0f...", "name": "lamp.3mf", "kind": "model", "bedCount": 2,
     "filaments": [
-      { "index": 1, "colorHex": "#26272f", "materialType": "PLA", "parts": ["Base", "Arm"] },
-      { "index": 2, "colorHex": "#e8621d", "materialType": "PETG", "parts": ["Shade"] }
+      { "index": 1, "colorHex": "#26272f", "materialType": "PLA", "parts": ["Base", "Arm"], "onBeds": [1, 2] },
+      { "index": 2, "colorHex": "#e8621d", "materialType": "PETG", "parts": ["Shade"], "onBeds": [2] }
     ],
     "beds": [{ "name": "lamp-bed1.bgcode", "grams": [{ "index": 1, "grams": 130.4 }], "printed": 1 }],
     "copies": 2, "printed": 0, "picture": "data:image/webp;base64,...", "addedAt": "...", "addedBy": "..."
@@ -569,7 +569,7 @@ One project, with its files in the order they were added.
 }
 ```
 
-- `filaments` is what the file needs. `index` is the filament's place in the slicer. `colorHex` and `materialType` are left out when the file doesn't say. `isStarterColor` is `true` for a color the slicer filled in, as long as nobody has said it's the one they want.
+- `filaments` is what the file needs. `index` is the filament's place in the slicer. `colorHex` and `materialType` are left out when the file doesn't say. `isStarterColor` is `true` for a color the slicer filled in, as long as nobody has said it's the one they want. `onBeds` are the beds it's used on, from 1; it's left out when there is one bed, or when it isn't known.
 - `beds` are the sliced files that belong to it. They say how many grams one print uses, so a file without them has no grams. `bedCount` is how many beds there are, sliced or not.
 - `copies` is how often the file is printed. Each bed has its own `printed`; the file's `printed` is for the beds that aren't in `beds`, so for all of a file that isn't sliced.
 - `modelBytes` is how large the stored model is. It's left out when there is none, and then there is nothing to show in 3D.
@@ -602,7 +602,7 @@ Add what was read from a print file. The browser reads it, and the file itself n
 `name`, `kind` (`model`, or `sliced` for a file that was added sliced), `bedCount`, `filaments` and `beds` are required, as shown above; `beds` can be empty. `picture` is a small WebP, JPEG or PNG as a data URL. `copies` is 1 and `printed` 0 when left out. `replaces` lists the IDs of files this one takes the place of, in the same step: the version from before, or sliced files that turn out to belong to it.
 
 - **201** → `{ "file": {...} }`
-- **400** → `error.fields` lists every wrong field, such as a bed with grams for an `index` that isn't in `filaments`
+- **400** → `error.fields` lists every wrong field, such as a bed with grams for an `index` that isn't in `filaments`, or an `onBeds` above `bedCount`
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no project with this ID in this workspace
 - **409** `PROJECT_FULL` → the project has 50 files

@@ -571,9 +571,11 @@ describe('the model in 3D', () => {
     await openPage();
     await addLamp();
     await view();
+    expect(section().getByText(/^These are the colors in the file/)).toBeInTheDocument();
     click(/^Choose a spool/, need(/PLA/));
     fireEvent.click(dialog().getByRole('button', { name: /Jet Black/ }));
     await waitFor(() => expect(drawn()).toEqual(['17171a', 'e8621d']));
+    expect(section().getByText(/Parts without a spool have the color in the file/)).toBeVisible();
   });
 
   it('shows the parts of each filament, and only those when asked', async () => {
@@ -709,6 +711,56 @@ describe('the model in 3D', () => {
   it('isn’t there for a project without one', async () => {
     project = mockProject;
     await openPage();
+    expect(screen.queryByRole('tab', { name: '3D view' })).not.toBeInTheDocument();
+  });
+});
+
+describe('by bed', () => {
+  const byBed = () => fireEvent.click(screen.getByRole('tab', { name: 'By bed' }));
+  const bed = (name: string) => within(screen.getByRole('region', { name }));
+
+  it('shows what to have in the printer for each bed, and where it is', async () => {
+    const [black, petg] = mockModel.filaments;
+    const file = {
+      ...mockModel,
+      filaments: [
+        { ...black, onBeds: [1] },
+        { ...petg, onBeds: [1, 2] },
+      ],
+      beds: [],
+    };
+    project = {
+      ...mockProject,
+      files: [file],
+      choices: [{ colorHex: '#000000', materialType: 'PLA', spoolIds: [galaxyBlack.id] }],
+    };
+    await openPage();
+    byBed();
+
+    expect(screen.queryByRole('region', { name: /PLA/ })).not.toBeInTheDocument();
+    expect(bed('Bed 1').getByText('2 filaments')).toBeInTheDocument();
+    expect(bed('Bed 1').getByText(/^Galaxy Black · /)).toBeInTheDocument();
+    expect(bed('Bed 2').queryByText(/PLA/)).not.toBeInTheDocument();
+
+    click('Choose a spool, Orange PETG, Bed 2', bed('Bed 2'));
+    fireEvent.click(dialog().getAllByRole('button', { name: new RegExp(orange.materialName) })[0]);
+    await waitFor(() =>
+      expect(bed('Bed 2').queryByText('No spool chosen')).not.toBeInTheDocument(),
+    );
+  });
+
+  it('asks for the file again when its beds were never read', async () => {
+    await openPage();
+    byBed();
+    expect(bed('lamp_base.bgcode').getByText('1 filament · 260 g')).toBeInTheDocument();
+    expect(bed('1 more bed').getByText(/Add lamp\.3mf again/)).toBeInTheDocument();
+    expect(bed('clips.gcode').getByText('1 filament · 20 g each · 1 of 3 printed')).toBeVisible();
+  });
+
+  it('isn’t there for a single bed', async () => {
+    project = { ...mockProject, files: [mockSliced] };
+    await openPage();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Filament' })).toBeInTheDocument();
   });
 });

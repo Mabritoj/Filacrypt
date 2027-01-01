@@ -1,3 +1,4 @@
+import type { Position } from './bedLayout';
 import { paintedWith } from './painting';
 import { readTags } from './readTags';
 
@@ -7,8 +8,8 @@ export interface ModelScan {
   painted: Map<number, Set<number>>;
   /** Names, and the colors a file from outside a slicer gives them. */
   objects: Map<number, { name?: string; colorHex?: string }>;
-  /** The ones on a bed that will be printed. */
-  printed: Set<number>;
+  /** The ones on a bed that will be printed, and where they stand. */
+  printed: Map<number, Position>;
 }
 
 const TAGS =
@@ -33,7 +34,7 @@ export function attributes(text: string): Record<string, string> {
  * and only a few lines of it matter here. The page stays usable meanwhile.
  */
 export async function scanModel(stream: ReadableStream<Uint8Array>): Promise<ModelScan> {
-  const scan: ModelScan = { painted: new Map(), objects: new Map(), printed: new Set() };
+  const scan: ModelScan = { painted: new Map(), objects: new Map(), printed: new Map() };
   /** The colors a file lists, by the ID of the list. */
   const palettes = new Map<string, string[]>();
   let palette: string[] = [];
@@ -55,7 +56,10 @@ export async function scanModel(stream: ReadableStream<Uint8Array>): Promise<Mod
           colorHex: palettes.get(values.pid)?.[Number(values.pindex ?? 0)],
         });
       } else if (tag === 'item') {
-        if (values.printable !== '0') scan.printed.add(Number(values.objectid));
+        if (values.printable === '0') continue;
+        // Three numbers for each axis, and then where it's moved to.
+        const [x = 0, y = 0] = values.transform?.trim().split(/\s+/).slice(9).map(Number) ?? [];
+        scan.printed.set(Number(values.objectid), { x, y });
       } else if (tag === 'basematerials' || tag === 'colorgroup') {
         palette = [];
         palettes.set(values.id, palette);

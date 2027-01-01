@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   useChangeFilament,
@@ -25,16 +25,19 @@ import { MoreIcon, PlusIcon } from '../../components/icons';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { Menu, MenuGroup, MenuItem } from '../../components/Menu';
 import { PageShell } from '../../components/PageShell';
+import { TabPanel, Tabs } from '../../components/Tabs';
 import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
 import { AddFilesDialog } from './AddFilesDialog';
 import type { AllocatedNeed } from './allocate';
+import { BedCard } from './BedCard';
 import { CopiesDialog } from './CopiesDialog';
 import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { FilesPane, type FilesTab } from './FilesPane';
 import { NeedRow } from './NeedRow';
+import { planBeds } from './planBeds';
 import type { PartPictures } from './model/ModelSection';
 import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
@@ -145,7 +148,9 @@ function ProjectDetails({
   const navigate = useNavigate();
   const { weightUnit } = usePreferences();
   const paneRef = useRef<HTMLDivElement>(null);
+  const listsId = useId();
   const [tab, setTab] = useState<FilesTab>('view');
+  const [list, setList] = useState('filament');
   const adding = useAddFiles(workspaceId, project, (added) => {
     if (added.some(({ kind }) => kind === 'model')) setTab('view');
   });
@@ -164,6 +169,7 @@ function ProjectDetails({
   const needs = readNeeds(project, spools);
   const highlighted = needs.find(({ key }) => key === highlightedKey);
   const canChange = canFilament(workspace, 'update');
+  const hasBeds = files.reduce((sum, { bedCount }) => sum + bedCount, 0) > 1;
   const isSaving = changeFiles.isPending || changeFilament.isPending || adding.isSaving;
   const close = () => setOpenState(null);
   /** Starts clean: what went wrong the last time is over. */
@@ -208,6 +214,30 @@ function ProjectDetails({
     const spoolIds = need.uses.map(({ spool }) => spool.id).filter((id) => id !== spoolId);
     changeFilament.mutate([{ ...identityOf(need), spoolIds }]);
   }
+
+  const filamentRows = (
+    <div className={styles.rows}>
+      {needs.map((need) => (
+        <NeedRow
+          key={need.key}
+          need={need}
+          printers={printers}
+          closeCount={suggestSpools(need, needs, spools).close.length}
+          weightUnit={weightUnit}
+          isSaving={isSaving}
+          picture={partPictures.get(need.key)}
+          isDrawing={partPictures.has(need.key) && !partPictures.get(need.key)}
+          isHighlighted={need.key === highlightedKey}
+          onHighlight={() => toggleHighlight(need.key)}
+          {...(canChange && {
+            onChoose: () => setOpen({ kind: 'spools', key: need.key }),
+            onRemoveSpool: (spoolId: string) => removeSpool(need, spoolId),
+            onCorrect: () => setOpen({ kind: 'correct', key: need.key }),
+          })}
+        />
+      ))}
+    </div>
+  );
 
   const addButton = canChange && (
     <FileButton
@@ -306,30 +336,47 @@ function ProjectDetails({
             </FilesPane>
           </div>
           <div className={styles.lists}>
-            <div className={styles.heading}>
-              <Text variant="h2">Filament</Text>
-            </div>
-            <div className={styles.rows}>
-              {needs.map((need) => (
-                <NeedRow
-                  key={need.key}
-                  need={need}
-                  printers={printers}
-                  closeCount={suggestSpools(need, needs, spools).close.length}
-                  weightUnit={weightUnit}
-                  isSaving={isSaving}
-                  picture={partPictures.get(need.key)}
-                  isDrawing={partPictures.has(need.key) && !partPictures.get(need.key)}
-                  isHighlighted={need.key === highlightedKey}
-                  onHighlight={() => toggleHighlight(need.key)}
-                  {...(canChange && {
-                    onChoose: () => setOpen({ kind: 'spools', key: need.key }),
-                    onRemoveSpool: (spoolId: string) => removeSpool(need, spoolId),
-                    onCorrect: () => setOpen({ kind: 'correct', key: need.key }),
-                  })}
+            {hasBeds ? (
+              <div className={styles.pane}>
+                <Tabs
+                  id={listsId}
+                  aria-label="What it needs"
+                  tabs={[
+                    { id: 'filament', label: 'Filament' },
+                    { id: 'beds', label: 'By bed' },
+                  ]}
+                  activeId={list}
+                  onChange={setList}
                 />
-              ))}
-            </div>
+                <TabPanel tabsId={listsId} tabId={list}>
+                  {list === 'beds' ? (
+                    <div className={styles.rows}>
+                      {planBeds(files, needs).map((plan) => (
+                        <BedCard
+                          key={plan.key}
+                          plan={plan}
+                          printers={printers}
+                          weightUnit={weightUnit}
+                          isSaving={isSaving}
+                          onChoose={
+                            canChange ? (key) => setOpen({ kind: 'spools', key }) : undefined
+                          }
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    filamentRows
+                  )}
+                </TabPanel>
+              </div>
+            ) : (
+              <>
+                <div className={styles.heading}>
+                  <Text variant="h2">Filament</Text>
+                </div>
+                {filamentRows}
+              </>
+            )}
           </div>
         </div>
       )}

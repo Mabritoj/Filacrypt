@@ -1,3 +1,4 @@
+import { bedFinder } from './bedLayout';
 import { scanModel, type ModelScan } from './modelScan';
 import { colorOf, describeFilament, Settings } from './settings';
 import { UnreadableFile, type ParsedFilament, type ParsedFile } from './types';
@@ -38,16 +39,17 @@ export async function read3mf(file: File): Promise<ParsedFile> {
 
   const scan = await scanModel(model);
   const settings = new Settings(settingsText ?? '');
+  // One entry per bed. A project from before there were several has one, or none.
+  const bedCount = Math.max(1, bedsText?.match(/<wipe_tower_information[\s>/]/g)?.length ?? 1);
   const filaments = objectsText
-    ? projectFilaments(settings, parseXml(objectsText), scan, heightsText)
+    ? projectFilaments(settings, parseXml(objectsText), scan, heightsText, bedCount)
     : plainFilaments(scan);
   if (filaments.length === 0) throw new UnreadableFile("There's nothing to print in this file.");
 
   return {
     name: file.name,
     kind: 'model',
-    // One entry per bed. A project from before there were several has one, or none.
-    bedCount: Math.max(1, bedsText?.match(/<wipe_tower_information[\s>/]/g)?.length ?? 1),
+    bedCount,
     filaments,
     picture: picture && new Blob([picture], { type: 'image/png' }),
   };
@@ -82,23 +84,35 @@ function projectFilaments(
   objects: Document,
   { painted, printed }: ModelScan,
   heightsText: string | undefined,
+  bedCount: number,
 ): ParsedFilament[] {
-  /** The parts printed with each filament. */
-  const used = new Map<number, Set<string>>();
-  const mark = (index: number, part?: string) => {
+  /** The parts printed with each filament, and the beds they're on. */
+  const used = new Map<number, { parts: Set<string>; beds: Set<number> }>();
+  const mark = (index: number, beds: number[], part?: string) => {
     if (index < 1) return;
-    const parts = used.get(index) ?? new Set();
-    if (part) parts.add(part.replace(MODEL_ENDING, ''));
-    used.set(index, parts);
+    const filament = used.get(index) ?? { parts: new Set(), beds: new Set() };
+    if (part) filament.parts.add(part.replace(MODEL_ENDING, ''));
+    beds.forEach((bed) => filament.beds.add(bed));
+    used.set(index, filament);
   };
+  const bedAt = bedFinder(settings);
+  const bedOf = new Map(
+    [...printed].map(([id, position]) => [id, bedCount === 1 ? 1 : bedAt(position)]),
+  );
+  const isOnBed = (bed?: number) => bed !== undefined && bed <= bedCount;
+  // One part that is off the beds, and it can't be said which bed needs what.
+  const areBedsKnown = bedCount > 1 && [...bedOf.values()].every(isOnBed);
   const defaults = defaultFilaments(settings);
 
   for (const object of objects.querySelectorAll('config > object')) {
     const id = Number(object.getAttribute('id'));
     const copies = Number(object.getAttribute('instances_count')) || 1;
     // Each copy has the next ID. One that isn't printed is marked so in the model.
-    if (!Array.from({ length: copies }, (_, i) => id + i).some((copy) => printed.has(copy)))
-      continue;
+    const standing = Array.from({ length: copies }, (_, i) => id + i).filter((copy) =>
+      printed.has(copy),
+    );
+    if (standing.length === 0) continue;
+    const beds = standing.map((copy) => bedOf.get(copy)!);
 
     const own = ownSettings(object);
     const name = own.get('name') ?? '';
@@ -108,48 +122,72 @@ function projectFilaments(
       .filter((piece) => !NOT_PRINTED.includes(piece.get('volume_type') ?? ''));
     for (const piece of pieces) {
       const part = pieces.length > 1 ? (piece.get('name') ?? name) : name;
-      withOwn(forObject, piece).forEach((index) => mark(index, part));
+      withOwn(forObject, piece).forEach((index) => mark(index, beds, part));
     }
-    if (pieces.length === 0) forObject.forEach((index) => mark(index, name));
-    painted.get(id)?.forEach((index) => mark(index, name));
+    if (pieces.length === 0) forObject.forEach((index) => mark(index, beds, name));
+    painted.get(id)?.forEach((index) => mark(index, beds, name));
 
     const setting = (key: string) => Number(own.get(key) ?? settings.get(key)) || 0;
     if (setting('support_material') || setting('raft_layers')) {
-      SUPPORT_KEYS.forEach((key) => mark(setting(key)));
+      SUPPORT_KEYS.forEach((key) => mark(setting(key), beds));
     }
   }
 
   const changes = readChanges(heightsText);
-  changes.filter(({ colorHex }) => !colorHex).forEach(({ index }) => mark(index));
-  if (used.size > 1 && settings.number('wipe_tower')) mark(settings.number('wipe_tower_extruder'));
+  changes.filter(({ colorHex }) => !colorHex).forEach(({ index, bed }) => mark(index, [bed]));
+  if (settings.number('wipe_tower')) {
+    // A bed with one filament has nothing to wipe.
+    const all = [...used.values()].flatMap(({ beds }) => [...beds]);
+    const wiped = [...new Set(all.filter((bed, i) => all.indexOf(bed) !== i))];
+    if (used.size > 1 && (wiped.length > 0 || !areBedsKnown)) {
+      mark(settings.number('wipe_tower_extruder'), wiped);
+    }
+  }
+  const onBeds = (beds: Iterable<number>) =>
+    areBedsKnown ? { onBeds: [...new Set(beds)].sort((a, b) => a - b) } : {};
 
   return [...used]
     .sort(([a], [b]) => a - b)
-    .flatMap(([index, parts]) => {
-      const filament = { index, ...describeFilament(settings, index), parts: [...parts] };
-      const colors = new Set(
-        changes.flatMap((change) => (change.index === index ? (change.colorHex ?? []) : [])),
-      );
+    .flatMap(([index, { parts, beds }]) => {
+      const filament = {
+        index,
+        ...describeFilament(settings, index),
+        parts: [...parts],
+        ...onBeds(beds),
+      };
+      const own = changes.filter((change) => change.index === index);
+      const colors = new Set(own.flatMap(({ colorHex }) => colorHex ?? []));
       colors.delete(filament.colorHex ?? '');
       return [
         filament,
-        ...[...colors].map((colorHex) => ({ ...filament, colorHex, isStarterColor: undefined })),
+        ...[...colors].map((colorHex) => ({
+          ...filament,
+          colorHex,
+          isStarterColor: undefined,
+          ...onBeds(own.filter((change) => change.colorHex === colorHex).map(({ bed }) => bed)),
+        })),
       ];
     });
 }
 
 /** What happens at a height: another filament by hand, with its color, or another tool, without one. */
-function readChanges(text: string | undefined): { index: number; colorHex?: string }[] {
+function readChanges(
+  text: string | undefined,
+): { index: number; bed: number; colorHex?: string }[] {
   if (!text) return [];
-  return [...parseXml(text).querySelectorAll('code')].flatMap((code) => {
+  // A list for each bed, with nothing around them: that alone isn't valid XML.
+  const lists = `<beds>${text.replace(/^\s*<\?xml.*?\?>/, '')}</beds>`;
+  return [...parseXml(lists).querySelectorAll('code')].flatMap((code) => {
     const [type, gcode] = ['type', 'gcode'].map((name) => code.getAttribute(name));
     const index = Number(code.getAttribute('extruder'));
+    // Each bed has its own list. From before there were several, there's one without a number.
+    const bed = Number(code.parentElement?.getAttribute('bed_idx') ?? 0) + 1;
     // Older versions only have the G-code.
     if (type === '0' || (type === null && gcode === 'M600')) {
       const colorHex = colorOf(code.getAttribute('color') ?? undefined);
-      return colorHex ? [{ index, colorHex }] : [];
+      return colorHex ? [{ index, bed, colorHex }] : [];
     }
-    return type === '2' || (type === null && gcode === 'tool_change') ? [{ index }] : [];
+    return type === '2' || (type === null && gcode === 'tool_change') ? [{ index, bed }] : [];
   });
 }
 
@@ -168,7 +206,7 @@ function plainFilaments(scan: ModelScan): ParsedFilament[] {
 export function plainIndexes({ objects, printed }: ModelScan): Map<number, number> {
   const colors: (string | undefined)[] = [];
   return new Map(
-    [...printed].map((id) => {
+    [...printed.keys()].map((id) => {
       const color = colorOf(objects.get(id)?.colorHex);
       if (!colors.includes(color)) colors.push(color);
       return [id, colors.indexOf(color) + 1];
