@@ -1,0 +1,19 @@
+{
+  "name": "Filacrypt",
+  "short_name": "Filacrypt",
+  "description": "Filament inventory tracker for 3D printing",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#17181a",
+  "theme_color": "#17181a",
+  "icons": [
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512" },
+    {
+      "src": "/icon-maskable-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
+    }
+  ]
+}
