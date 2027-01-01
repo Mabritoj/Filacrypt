@@ -11,6 +11,8 @@
     "types": ["node", "jest"],
     "baseUrl": ".",
     "paths": {
+      // The layer has the only copy of the AWS SDK; tests mock its clients.
+      "@aws-sdk/*": ["layers/common/node_modules/@aws-sdk/*/dist-types/index.d.ts"],
       // data tier: layers/common/src/data/
       "assistant-model": ["layers/common/src/data/assistant-model/index.ts"],
       "background-work": ["layers/common/src/data/background-work/index.ts"],
