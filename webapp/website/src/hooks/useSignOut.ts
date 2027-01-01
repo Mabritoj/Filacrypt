@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { signOut } from 'aws-amplify/auth';
 import { useNavigate } from 'react-router-dom';
+import { dropKeptModels } from '../api/keptModels';
 
 /**
  * Signs out and goes to the landing page. Everything fetched for this person
@@ -20,5 +21,6 @@ export function useSignOut() {
     // Leave first: a page that's still open would fetch it all again.
     await navigate('/');
     queryClient.clear();
+    await dropKeptModels();
   };
 }

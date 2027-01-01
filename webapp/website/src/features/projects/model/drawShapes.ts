@@ -32,6 +32,10 @@ export interface Drawing {
   draw(look: Look): void;
   /** `#rrggbb` by filament. */
   setColors(colors: ReadonlyMap<number, string>): void;
+  /** Shows the parts of these filaments, and the rest as glass. Without any, all of it. */
+  setHighlight(filaments: number[] | undefined): void;
+  /** A small picture of the parts of some filaments, or nothing when it can't be drawn now. */
+  takePicture(filaments: number[]): string | undefined;
   dispose(): void;
 }
 
@@ -40,6 +44,10 @@ const LENS = 4;
 /** The part of the view it fills at the start. */
 const MARGIN = 0.92;
 const UNKNOWN: Rgb = [0.6, 0.6, 0.6];
+const GLASS: Rgb = [0.6, 0.6, 0.6];
+const GLASS_SEEN = 0.34;
+/** In pixels: twice as many as they're shown with, for a sharp screen. */
+const PICTURE = { width: 176, height: 136 };
 
 type Rgb = [red: number, green: number, blue: number];
 const rgbOf = (hex: string): Rgb =>
@@ -76,6 +84,7 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 in vec3 at;
 uniform vec3 color;
+uniform float seen;
 out vec4 result;
 void main() {
   vec3 side = normalize(cross(dFdx(at), dFdy(at)));
@@ -85,7 +94,8 @@ void main() {
   float shine = pow(max(0.0, dot(side, normalize(vec3(-0.25, 0.35, -1.0)))), 24.0);
   float edge = pow(1.0 + side.z, 3.0);
   // Shine and edges are the same on every color, or black would have no shape.
-  result = vec4(color * (0.32 + 0.6 * main + 0.16 * fill) + 0.07 * shine + 0.1 * edge, 1.0);
+  vec3 lit = color * (0.32 + 0.6 * main + 0.16 * fill) + 0.07 * shine + 0.1 * edge;
+  result = vec4(lit * seen, seen);
 }`;
 
 /** Corners looked at for each shape. Enough to fit it, however many it has. */
@@ -118,13 +128,14 @@ function sizeOf({ placed }: Shapes, center: number[]) {
 /** Draws shapes on a canvas, or `undefined` in a browser that can't. */
 export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing | undefined {
   const gl = canvas.getContext('webgl2', { antialias: true, alpha: true });
-  if (!gl) return undefined;
+  if (!gl || gl.isContextLost()) return undefined;
 
   const { min, max } = shapes.bounds;
   const center = min.map((value, axis) => (value + max[axis]) / 2);
   const radius = Math.hypot(...min.map((value, axis) => max[axis] - value)) / 2 || 1;
   const { around, tall } = sizeOf(shapes, center);
   let colors: ReadonlyMap<number, string> = new Map();
+  let highlight: number[] | undefined;
   let last: Look | undefined;
 
   function setUp(gl: WebGL2RenderingContext) {
@@ -137,10 +148,14 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
       gl.attachShader(program, shader);
+      // Goes once the program does.
+      gl.deleteShader(shader);
     }
     gl.linkProgram(program);
     gl.useProgram(program);
     gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
 
     const arrays = new Map<object, WebGLVertexArrayObject>();
     const buffers: WebGLBuffer[] = [];
@@ -174,16 +189,36 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       view: uniform('view'),
       move: uniform('move'),
       color: uniform('color'),
+      seen: uniform('seen'),
     };
   }
   let ready = setUp(gl);
 
   function draw(look: Look) {
     last = look;
-    if (!gl || gl.isContextLost()) return;
     const [width, height] = [canvas.clientWidth, canvas.clientHeight].map((size) =>
-      Math.max(1, Math.round(size * Math.min(2, window.devicePixelRatio))),
+      Math.round(size * Math.min(2, window.devicePixelRatio)),
     );
+    // Without a size it's on a tab that isn't open.
+    if (width > 0 && height > 0) drawAt(look, width, height, highlight);
+  }
+
+  function drawParts(isShown: (filament: number) => boolean, glass?: Rgb) {
+    if (!gl) return;
+    for (const { mesh, matrix } of shapes.placed) {
+      gl.bindVertexArray(ready.arrays.get(mesh)!);
+      gl.uniformMatrix4x3fv(ready.place, false, matrix);
+      for (const { filament, start, count } of mesh.groups) {
+        if (!isShown(filament)) continue;
+        const hex = colors.get(filament);
+        gl.uniform3fv(ready.color, glass ?? (hex ? rgbOf(hex) : UNKNOWN));
+        gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, start * 12);
+      }
+    }
+  }
+
+  function drawAt(look: Look, width: number, height: number, only: number[] | undefined) {
+    if (!gl || gl.isContextLost()) return;
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
     gl.viewport(0, 0, width, height);
@@ -197,15 +232,19 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
     gl.uniform2f(ready.angles, look.turn, look.tilt);
     gl.uniform4f(ready.view, fits * look.zoom, height / width, distance, radius);
     gl.uniform2f(ready.move, look.moveX, look.moveY);
-    for (const { mesh, matrix } of shapes.placed) {
-      gl.bindVertexArray(ready.arrays.get(mesh)!);
-      gl.uniformMatrix4x3fv(ready.place, false, matrix);
-      for (const { filament, start, count } of mesh.groups) {
-        const hex = colors.get(filament);
-        gl.uniform3fv(ready.color, hex ? rgbOf(hex) : UNKNOWN);
-        gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, start * 12);
-      }
-    }
+    gl.uniform1f(ready.seen, 1);
+    drawParts((filament) => !only || only.includes(filament));
+    if (!only) return;
+
+    // Where the glass is nearest first, and then only that: what's behind it would add up to a fog.
+    const isGlass = (filament: number) => !only.includes(filament);
+    gl.colorMask(false, false, false, false);
+    drawParts(isGlass, GLASS);
+    gl.colorMask(true, true, true, true);
+    gl.enable(gl.BLEND);
+    gl.uniform1f(ready.seen, GLASS_SEEN);
+    drawParts(isGlass, GLASS);
+    gl.disable(gl.BLEND);
   }
 
   // A phone takes the graphics memory back when it needs it, and may give it again.
@@ -224,6 +263,19 @@ export function drawShapes(canvas: HTMLCanvasElement, shapes: Shapes): Drawing |
       if ([...next].join() === [...colors].join()) return;
       colors = next;
       if (last) draw(last);
+    },
+    setHighlight: (next) => {
+      if (next?.join() === highlight?.join()) return;
+      highlight = next;
+      if (last) draw(last);
+    },
+    takePicture(filaments) {
+      if (gl.isContextLost()) return undefined;
+      // On the same canvas, so the shapes aren't in memory twice. The screen only sees what's drawn last.
+      drawAt(START, PICTURE.width, PICTURE.height, filaments);
+      const picture = canvas.toDataURL();
+      if (last) draw(last);
+      return picture;
     },
     dispose() {
       canvas.removeEventListener('webglcontextlost', onLost);

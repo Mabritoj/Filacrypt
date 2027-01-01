@@ -57,7 +57,10 @@ export const downloadLink = traceAsync(logger, 'data', 's3.downloadLink', async 
 export const move = traceAsync(logger, 'data', 's3.move', async (from: string, to: string): Promise<number | null> => {
   const found = await call('HEAD', pathOf(from));
   // S3 only says that a file is missing to who may list the bucket. This function may not.
-  if (found.status === 404 || found.status === 403) return null;
+  if (found.status === 404 || found.status === 403) {
+    logger.warning('No file to move', { key: from, status: found.status });
+    return null;
+  }
   await mustWork(found);
   const { bucket } = place();
   const copied = await mustWork(await call('PUT', pathOf(to), {
@@ -68,7 +71,8 @@ export const move = traceAsync(logger, 'data', 's3.move', async (from: string, t
   // A copy that fails halfway still answers 200, with the error inside.
   const answer = await copied.text();
   if (!answer.includes('<CopyObjectResult')) throw new Error(`S3 didn't copy the file: ${answer.slice(0, 300)}`);
-  await mustWork(await call('DELETE', pathOf(from)));
+  // It's in its place now. What stays behind is only in the way until S3 clears it up.
+  await deleteAll([from]).catch((err: Error) => logger.warning('Moved a file, but the first one is still there', { key: from, error: err.message }));
   return Number(found.headers.get('content-length'));
 });
 

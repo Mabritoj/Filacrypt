@@ -161,6 +161,18 @@ describe('the model of a file', () => {
     expect(bucket.size).toBe(0);
   });
 
+  test('stays when it was saved but the answer got lost', async () => {
+    const { body } = await call('POST', `${file}/model`, { bytes: 58 });
+    bucket.set(body.upload.fields.key, 58);
+    const save = mockTable.transactWrite.bind(mockTable);
+    jest.spyOn(mockTable, 'transactWrite').mockImplementationOnce(async (operations) => {
+      await save(operations);
+      throw new Error('socket hang up');
+    });
+    expect(await call('PUT', `${file}/model`)).toMatchObject({ status: 200, body: { file: { modelBytes: 58 } } });
+    expect(bucket.size).toBe(1);
+  });
+
   test('can be too large, for one file or for the workspace', async () => {
     expect(await call('POST', `${file}/model`, { bytes: 200 * 1024 ** 2 + 1 })).toMatchObject({ status: 400, body: { error: { fields: [{ field: 'bytes' }] } } });
     mockTable.seed({ PK: 'WORKSPACE#ws-1', SK: 'MODELSTORAGE', type: 'MODELSTORAGE', bytes: 5 * 1024 ** 3 });

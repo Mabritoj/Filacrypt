@@ -30,6 +30,9 @@ export function fakeGraphics() {
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(gl as never);
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(400);
   vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(
+    () => `data:image/png;base64,${colors.length}`,
+  );
   vi.stubGlobal(
     'ResizeObserver',
     class {

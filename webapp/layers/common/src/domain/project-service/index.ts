@@ -148,7 +148,7 @@ interface ProjectItem extends Project {
 const partition = (workspaceId: string) => `WORKSPACE#${workspaceId}`;
 const projectKey = (workspaceId: string, projectId: string) => ({ PK: partition(workspaceId), SK: `PROJECT#${projectId}` });
 const filePrefix = (projectId = '') => `PROJECTFILE#${projectId}${projectId && '#'}`;
-const fileKey = (workspaceId: string, { projectId, id }: ProjectFile) => ({ PK: partition(workspaceId), SK: filePrefix(projectId) + id });
+const fileKey = (workspaceId: string, { projectId, id }: Pick<ProjectFile, 'projectId' | 'id'>) => ({ PK: partition(workspaceId), SK: filePrefix(projectId) + id });
 
 /** How much the models of a workspace take together. */
 const storageKey = (workspaceId: string) => ({ PK: partition(workspaceId), SK: 'MODELSTORAGE' });
@@ -242,15 +242,22 @@ export class ProjectService {
   }
 
   async getFile(workspaceId: string, projectId: string, fileId: string): Promise<ProjectFile> {
-    const file = (await this.read(workspaceId, projectId))?.files.find(({ id }) => id === fileId);
+    const file = await this.findFile(workspaceId, projectId, fileId);
     if (!file) throw fileNotFound();
     return file;
   }
 
-  /** How many bytes the models of the workspace take together. */
-  async getModelStorage(workspaceId: string): Promise<number> {
+  /** Only this one: a project has up to a picture for every file. Null when it's gone. */
+  async findFile(workspaceId: string, projectId: string, fileId: string): Promise<ProjectFile | null> {
+    const item = await this.table.get({ Key: fileKey(workspaceId, { projectId, id: fileId }), ConsistentRead: true });
+    return item ? omitDynamoKeys<ProjectFile>(item) : null;
+  }
+
+  /** Refuses a model that the workspace has no room for. */
+  async requireRoomFor(workspaceId: string, bytes: number): Promise<void> {
     const item = await this.table.get({ Key: storageKey(workspaceId), ConsistentRead: true });
-    return (item?.bytes as number | undefined) ?? 0;
+    const used = (item?.bytes as number | undefined) ?? 0;
+    if (used + bytes > LIMITS.workspaceModelBytes) throw storageFull();
   }
 
   /** Saves that the model of a file is stored. Refused when the workspace has no room for it. */
@@ -333,8 +340,7 @@ export class ProjectService {
   /** Keeps the total of what is stored right, in the same transaction as what changes it. */
   private async storageChange(workspaceId: string, bytes: number): Promise<TransactOperation[]> {
     if (bytes === 0) return [];
-    const room = LIMITS.workspaceModelBytes - bytes;
-    if (bytes > 0 && (await this.getModelStorage(workspaceId)) > room) throw storageFull();
+    if (bytes > 0) await this.requireRoomFor(workspaceId, bytes);
     return [
       {
         Update: {
@@ -342,7 +348,7 @@ export class ProjectService {
           UpdateExpression: 'ADD #bytes :bytes SET #type = :type',
           ConditionExpression: 'attribute_not_exists(#bytes) OR #bytes <= :room',
           ExpressionAttributeNames: { '#bytes': 'bytes', '#type': 'type' },
-          ExpressionAttributeValues: { ':bytes': bytes, ':room': room, ':type': 'MODELSTORAGE' },
+          ExpressionAttributeValues: { ':bytes': bytes, ':room': LIMITS.workspaceModelBytes - bytes, ':type': 'MODELSTORAGE' },
         },
       },
     ];

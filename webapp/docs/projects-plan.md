@@ -73,8 +73,11 @@ The project and its spools are made up.
 
 - **Picture:** if a file has a preview picture, it is shown on the file and on its project. A file without one shows its colors instead. The browser shrinks the picture before sending it, so it fits in the file's own row.
 - **3D view:** a model you can turn, with each part in the color of the spool you picked for it. Before a spool is picked, the part has the color from the file. Only for a 3MF.
-  - A file you just added opens by itself, because it's still on your device. A stored one can be large, so it shows its picture and a "View in 3D" button with its size.
+  - It opens by itself. The page is there first, with a spinner for the model and one for each filament's picture. The pictures then come in one by one.
+  - A stored model can be large, so it's downloaded once: the browser keeps the last five on the device, until the person signs out.
   - On a wide screen the model stays beside the list, so you see its colors change. On a narrower one it's above the list.
+  - The model and the files share one place, on two tabs: "3D view" and "Files". "Add files" is beside the tabs. A project without a 3MF has only the files there.
+- **What a filament is for:** each filament has a small picture of just its parts. A click on it shows those parts in the large view, with the rest as grey glass.
 
 ## 4. Finding a spool
 
@@ -254,6 +257,7 @@ Download size of a minimal viewer that turns and zooms, packed:
 The view needs few things: turn, zoom, one light, and a color per filament that changes when a spool is chosen. The trial version does all of it, reading included, in about 145 lines.
 
 - **What we'd take on:** touch gestures, keyboard control, and the browser taking the graphics memory back.
+- **A file isn't trusted.** Someone else in the workspace may have added it, and it opens by itself. So there's a limit to the triangles, corners and parts it may have, also when a small file unpacks into a huge one or repeats its parts over and over. Past it, the page says that the model has too much detail.
 - **If it turns out to be too little,** three.js can take over the drawing. The reading gives plain lists of numbers, which it accepts as they are.
 - **Work that no option saves:** parts placed and turned on a bed, and triangles that are painted in several colors, which have to be cut up first.
 - **Tested on two real PrusaSlicer files** of 58 MB and 3.6 million triangles each: read in about 2 seconds in Chromium on a computer.

@@ -49,7 +49,7 @@ export function CorrectFilamentDialog({
 
   return (
     <Modal
-      title={`Correct ${filamentName(need)}`}
+      title={`Change ${filamentName(need)}`}
       size="md"
       onCancel={onClose}
       closeOnEscape={!isPending}
@@ -67,7 +67,11 @@ export function CorrectFilamentDialog({
       <form id={formId} className={styles.form} onSubmit={handleSubmit}>
         <Field
           label="Color"
-          hint="Changes it in every file of this project."
+          hint={
+            need.isStarterColor
+              ? 'PrusaSlicer filled this in. Set the color you’ll print, or save this one if it’s right.'
+              : 'Changes it in every file of this project.'
+          }
           error={isValid ? undefined : 'Use a color such as #cf9161.'}
         >
           <ColorInput value={color} onChange={setColor} />

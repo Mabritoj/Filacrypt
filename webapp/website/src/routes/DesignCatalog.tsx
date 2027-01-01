@@ -9,6 +9,7 @@ import { Card } from '../components/Card';
 import { Checkbox } from '../components/Checkbox';
 import { Disclosure } from '../components/Disclosure';
 import { ColorInput } from '../components/ColorInput';
+import { Breadcrumb } from '../components/Breadcrumb';
 import { ColorSwatch } from '../components/ColorSwatch';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field } from '../components/Field';
@@ -24,6 +25,7 @@ import {
   MinusIcon,
   MoreIcon,
   NfcIcon,
+  PencilIcon,
   PlusIcon,
   SearchIcon,
   SpoolIcon,
@@ -129,6 +131,7 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
       </div>
       <div className={styles.row}>
         <ColorSwatch color={color} />
+        <ColorSwatch color={color} aria-label="Change color" onClick={() => {}} />
         {['#cf9161', '#3f7fc4', '#2b2a30'].map((hex) => (
           <ColorSwatch
             key={hex}
@@ -162,6 +165,11 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
         ]}
         activeId={tab}
         onChange={setTab}
+        actions={
+          <Button size="sm" variant="secondary">
+            Invite
+          </Button>
+        }
       />
       <TabPanel tabsId={`${idPrefix}-tabs`} tabId={tab}>
         <Text variant="bodySm">Panel for {tab}. Arrow keys switch tabs.</Text>
@@ -333,6 +341,7 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <IconButton label="Back" size="sm" to="/inventory" icon={<ChevronLeftIcon />} />
           <SearchIcon />
           <FilterIcon />
+          <PencilIcon />
           <PlusIcon />
           <MinusIcon />
           <ChevronDownIcon />
@@ -346,6 +355,12 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
           <BrandMark />
           <BrandMark size="sm" />
         </div>
+      </Section>
+
+      <Section title="Breadcrumb">
+        <Breadcrumb
+          items={[{ label: 'Inventory', to: '/inventory' }, { label: 'Prusament Galaxy Black' }]}
+        />
       </Section>
 
       <Section title="Form controls">

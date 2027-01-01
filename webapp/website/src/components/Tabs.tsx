@@ -16,6 +16,8 @@ export interface TabsProps {
    * `<TabPanel tabsId>`. Without it the tabs still work, just unlinked.
    */
   id?: string;
+  /** On the same line, at the other end: what there is to do with what the tabs show. */
+  actions?: ReactNode;
   /** Accessible name for the tab list, when the page heading doesn't already give context. */
   'aria-label'?: string;
 }
@@ -27,7 +29,14 @@ const panelId = (tabsId: string, id: string) => `${tabsId}-panel-${id}`;
  * A tab list. Tab reaches the active tab; Left/Right/Home/End switch tabs
  * (selection follows focus). Render the active panel with TabPanel.
  */
-export function Tabs({ tabs, activeId, onChange, id, 'aria-label': ariaLabel }: TabsProps) {
+export function Tabs({
+  tabs,
+  activeId,
+  onChange,
+  id,
+  actions,
+  'aria-label': ariaLabel,
+}: TabsProps) {
   const { onKeyDown, itemProps } = useRovingSelection(
     tabs.map((tab) => tab.id),
     activeId,
@@ -36,22 +45,25 @@ export function Tabs({ tabs, activeId, onChange, id, 'aria-label': ariaLabel }: 
   );
 
   return (
-    <div className={styles.tablist} role="tablist" aria-label={ariaLabel} onKeyDown={onKeyDown}>
-      {tabs.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          role="tab"
-          id={id && tabId(id, tab.id)}
-          aria-controls={id && panelId(id, tab.id)}
-          aria-selected={tab.id === activeId}
-          className={styles.tab}
-          onClick={() => onChange(tab.id)}
-          {...itemProps(tab.id)}
-        >
-          {tab.label}
-        </button>
-      ))}
+    <div className={styles.bar}>
+      <div className={styles.tablist} role="tablist" aria-label={ariaLabel} onKeyDown={onKeyDown}>
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={id && tabId(id, tab.id)}
+            aria-controls={id && panelId(id, tab.id)}
+            aria-selected={tab.id === activeId}
+            className={styles.tab}
+            onClick={() => onChange(tab.id)}
+            {...itemProps(tab.id)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      {actions}
     </div>
   );
 }
@@ -61,14 +73,17 @@ export interface TabPanelProps {
   tabsId: string;
   /** The tab this panel shows. */
   tabId: string;
+  /** For a panel that is kept while another tab is open, because it's slow to build again. */
+  hidden?: boolean;
   children: ReactNode;
 }
 
-/** The content for one tab. Render only the active tab's panel. */
-export function TabPanel({ tabsId, tabId: id, children }: TabPanelProps) {
+/** The content for one tab. Render only the active tab's panel, or hide the others. */
+export function TabPanel({ tabsId, tabId: id, hidden, children }: TabPanelProps) {
   return (
     <div
       role="tabpanel"
+      hidden={hidden}
       id={panelId(tabsId, id)}
       aria-labelledby={tabId(tabsId, id)}
       // Lets keyboard users move from the tab straight into panels whose

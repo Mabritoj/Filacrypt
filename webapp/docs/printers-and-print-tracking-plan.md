@@ -121,7 +121,7 @@ A small `Modal`: name, number of slots (1 to 16, with quick choices 1, 5 and 8),
 
 ### Components
 
-Existing: `Card`, `SpoolGraphic`, `Badge`, `SidePanel`, `SearchInput`, `Chip`, `Modal`, `ConfirmDialog`, `Menu`, `EmptyState`, `Alert`, `Button`. New: `SlotTile` in `features/printers/`, and Inventory and Printers links in `AppHeader`. The header is already tight on a phone, where the wordmark hides and "Add spool" becomes an icon with a label for screen readers. The Inventory link takes over from the breadcrumb, which is gone, so the bar holds at 320px on every page.
+Existing: `Card`, `SpoolGraphic`, `Badge`, `SidePanel`, `SearchInput`, `Chip`, `Modal`, `ConfirmDialog`, `Menu`, `EmptyState`, `Alert`, `Button`. New: `SlotTile` in `features/printers/`, and Inventory and Printers links in `AppHeader`. The header is already tight on a phone, where the wordmark hides and "Add spool" becomes an icon with a label for screen readers. The breadcrumb is no longer in the bar but on a line of its own under it, so the bar holds at 320px on every page.
 
 ## 4. Spool page and inventory
 

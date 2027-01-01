@@ -22,6 +22,8 @@ import { SpoolSummary } from './SpoolSummary';
 import { TagStrip } from './TagStrip';
 import styles from './FilamentDetail.module.css';
 
+const INVENTORY = { label: 'Inventory', to: '/inventory' };
+
 export function FilamentDetail() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -40,7 +42,7 @@ export function FilamentDetail() {
 
   if (spoolQuery.isPending || workspaceQuery.isPending) {
     return (
-      <PageShell centered header={<AppHeader />}>
+      <PageShell centered header={<AppHeader breadcrumb={[INVENTORY]} />}>
         <LoadingSpool message="Loading spool…" />
       </PageShell>
     );
@@ -48,7 +50,7 @@ export function FilamentDetail() {
 
   if (spoolQuery.isLoadingError || workspaceQuery.isError) {
     return (
-      <PageShell centered>
+      <PageShell centered header={<AppHeader breadcrumb={[INVENTORY]} />}>
         <ErrorMessage message="Something went wrong loading this spool." />
         <Button to="/inventory" variant="secondary">
           Back to inventory
@@ -59,7 +61,7 @@ export function FilamentDetail() {
 
   if (!spool) {
     return (
-      <PageShell centered>
+      <PageShell centered header={<AppHeader breadcrumb={[INVENTORY]} />}>
         <EmptyState
           title="Spool not found."
           titleAs="h1"
@@ -98,7 +100,10 @@ export function FilamentDetail() {
 
   return (
     <PageShell>
-      <AppHeader actions={!isPhone && manage} />
+      <AppHeader
+        breadcrumb={[INVENTORY, { label: spool.materialName }]}
+        actions={!isPhone && manage}
+      />
 
       <div className={styles.page}>
         <SpoolSummary
