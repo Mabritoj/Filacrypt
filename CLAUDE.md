@@ -62,7 +62,7 @@ export function Button({ label, onClick, variant = "primary" }: ButtonProps) {
 
 ## Design System
 
-**How Filacrypt looks and sounds is in `docs/brand.md`: read it before building or restyling a page.** Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive live, in both themes, at **`/__design`** (`npm run dev`; dev-only, excluded from production builds) — add new primitives there too.
+**How Filacrypt looks and sounds is in `docs/brand.md`: read it before building or restyling a page.** Browse every primitive live, in both themes, at **`/__design`** (`npm run dev`; dev-only, excluded from production builds) — add new primitives there too.
 
 - **Reach for a primitive before writing a local control.** Hand-styling a `<button>`, `<input>`, card, badge or label in a feature module is how the app drifted in the first place.
   - Actions: `Button` (`primary`/`secondary`/`ghost`/`dashed` for an empty slot/`destructive`, `sm`/`md`/`lg`, `loading`, `icon`), `FileButton` (opens the file picker), `IconButton` (icon-only; `label` is required; `lg` is a 44px touch target), icons from `components/icons.tsx`.
