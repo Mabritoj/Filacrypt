@@ -196,6 +196,10 @@ Resources:
       MemorySize: 128
       Layers:
         - !Ref CommonLayer
+      Environment:
+        Variables:
+          # Where the sign-in email gets its logo from.
+          WEBSITE_URL: !Sub 'https://${DomainName}'
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -209,6 +213,7 @@ Resources:
         OutExtension:
           - '.js=.mjs'
         External:
+          - env-config
           - logger
 
   CognitoTriggersInvokePermission:

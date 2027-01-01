@@ -1,6 +1,7 @@
 import type { CustomMessageTriggerEvent } from 'aws-lambda';
 import { SIGN_IN_CODE_SUBJECT, buildSignInCodeEmail } from '../util/signInCodeEmail.js';
 import { logger } from '../util/logger.js';
+import { requireEnv } from 'env-config';
 import { traceAsync } from 'logger';
 
 /**
@@ -25,7 +26,7 @@ export const handleSignInCodeMessage = traceAsync(logger, 'orchestrator', 'handl
   logger.info('Building branded sign-in code email');
 
   event.response.emailSubject = SIGN_IN_CODE_SUBJECT;
-  event.response.emailMessage = buildSignInCodeEmail(codeParameter);
+  event.response.emailMessage = buildSignInCodeEmail(codeParameter, requireEnv('WEBSITE_URL'));
 
   return event;
 });
