@@ -66,7 +66,8 @@ what it shows. One drawing per screen at most (the landing page's three steps co
 How they are drawn:
 
 - One clean ink outline, flat color, and print dots for shadow. Light comes from the upper left.
-- Cream, ink, graphite and copper. **Copper is always the filament.**
+- Cream, ink, graphite and copper. **Copper is always filament, or something printed from it.** A muted
+  blue joins in only where a print needs several colors, as on the empty projects page.
 - The spool is at the logo's angle and has six holes.
 - A cream edge all around, like a sticker, so a drawing works in both themes.
 - One loose strand of filament in each: it is what ties them together.
