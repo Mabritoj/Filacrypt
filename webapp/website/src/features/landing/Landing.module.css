@@ -183,6 +183,7 @@
 }
 
 .sample {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -205,18 +206,6 @@
   border-radius: var(--radius-sm);
   background: var(--color-bg);
   font-weight: 600;
-}
-
-.sampleThemes {
-  display: flex;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-}
-
-.sampleThemes > span {
-  padding: 8px 18px;
-  background: var(--color-bg);
-  color: var(--color-text);
 }
 
 .sampleSwatch {

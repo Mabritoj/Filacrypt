@@ -93,13 +93,13 @@ const features: Feature[] = [
     ),
   },
   {
-    title: 'Light & dark',
-    body: 'A calm interface that suits your workshop, day or night.',
+    title: 'Projects',
+    body: 'Add a 3MF to see it in 3D, every color it needs, and which of your spools match.',
     sample: (
-      <span className={styles.sampleThemes}>
-        <span data-theme="light">Aa</span>
-        <span data-theme="dark">Aa</span>
-      </span>
+      <>
+        <span className={styles.sampleValue}>sailboat.3mf</span>
+        <span className={styles.sampleValue}>3 colors</span>
+      </>
     ),
   },
   {
