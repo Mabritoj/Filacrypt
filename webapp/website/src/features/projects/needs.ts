@@ -32,19 +32,52 @@ export interface PrintUnit {
   /** Its place in the file's `beds`; none for what isn't sliced yet. */
   bed?: number;
   name: string;
+  /** Which beds of its file these are, from 1. None when that isn't known. */
+  numbers: number[];
+  copies: number;
   printed: number;
+}
+
+type Copied = Pick<ProjectFile, 'bedCount' | 'copies' | 'bedCopies'>;
+
+/** How often beds of a file are printed, by their numbers: the most, when they aren't the same. */
+export const copiesOf = ({ copies, bedCopies }: Copied, beds: number[]): number =>
+  bedCopies && beds.length > 0 ? Math.max(...beds.map((bed) => bedCopies[bed - 1])) : copies;
+
+/** What changes when beds of a file are printed this often. Without numbers, it's for every bed that isn't known. */
+export function withCopies(
+  file: Copied & Pick<ProjectFile, 'filaments' | 'beds'>,
+  beds: number[],
+  copies: number,
+): Pick<ProjectFile, 'copies' | 'bedCopies'> {
+  if (file.bedCount === 1) return { copies };
+  const known = file.beds.flatMap((bed) => bedNumber(file, bed) ?? []);
+  const isMeant = (bed: number) => (beds.length > 0 ? beds.includes(bed) : !known.includes(bed));
+  return {
+    copies: beds.length > 0 ? file.copies : copies,
+    bedCopies: bedNumbers(file.bedCount).map((bed) =>
+      isMeant(bed) ? copies : copiesOf(file, [bed]),
+    ),
+  };
 }
 
 /** What a file is printed as. A bed without a sliced file can still be marked as printed. */
 export function printUnits(file: ProjectFile): PrintUnit[] {
-  const units: PrintUnit[] = file.beds.map(({ name, printed }, bed) => ({ bed, name, printed }));
+  const unitOf = (numbers: number[], printed: number) => {
+    const copies = copiesOf(file, numbers);
+    return { numbers, copies, printed: Math.min(printed, copies) };
+  };
+  const units: PrintUnit[] = file.beds.map((bed, i) => {
+    const number = bedNumber(file, bed);
+    return { bed: i, name: bed.name, ...unitOf(number ? [number] : [], bed.printed) };
+  });
   const unsliced = file.bedCount - file.beds.length;
   if (unsliced > 0) {
     const name =
       file.beds.length === 0
         ? file.name
         : `${unsliced} ${unsliced === 1 ? 'bed' : 'beds'} of ${file.name}`;
-    units.push({ name, printed: file.printed });
+    units.push({ name, ...unitOf(unslicedBeds(file) ?? [], file.printed) });
   }
   return units;
 }
@@ -128,7 +161,6 @@ export function filamentNeeds({ files, choices }: Project): FilamentNeed[] {
   const needs = new Map<string, FilamentNeed>();
 
   for (const file of files) {
-    const unsliced = unslicedBeds(file);
     for (const filament of file.filaments) {
       const { index, colorHex, materialType, isStarterColor, parts } = filament;
       // With a color change partway, the file has the grams of both together.
@@ -137,20 +169,17 @@ export function filamentNeeds({ files, choices }: Project): FilamentNeed[] {
       const uncounted: string[] = [];
       let isUsed = false;
 
-      for (const { bed, name, printed } of printUnits(file)) {
+      for (const { bed, name, numbers, copies, printed } of printUnits(file)) {
         const known = bed === undefined ? undefined : file.beds[bed].grams;
         const grams = known?.find((used) => used.index === index)?.grams;
         // Grams for the others and none for this one: this bed doesn't use it.
         if (known && known.length > 0 && grams === undefined) continue;
         // And none of the beds that aren't sliced do.
-        if (
-          bed === undefined &&
-          unsliced &&
-          filament.onBeds?.every((number) => !unsliced.includes(number))
-        )
-          continue;
+        const own = numbers.filter((number) => filament.onBeds?.includes(number) ?? true);
+        if (bed === undefined && numbers.length > 0 && own.length === 0) continue;
         isUsed = true;
-        const left = file.copies - printed;
+        // Some of the beds that aren't sliced may be printed less often than others.
+        const left = (bed === undefined ? copiesOf(file, own) : copies) - printed;
         if (left <= 0) continue;
         if (grams === undefined || isShared) uncounted.push(name);
         else prints.push(...Array.from({ length: left }, () => ({ name, grams })));

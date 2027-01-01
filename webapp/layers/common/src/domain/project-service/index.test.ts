@@ -75,6 +75,14 @@ describe('files', () => {
     expect(table.items().filter(({ type }) => type === 'PROJECTFILE')).toHaveLength(1);
   });
 
+  it('can have copies for each bed', async () => {
+    const beds = [{ ...bed('one', 10, 3), number: 1 }, { ...bed('two', 20, 3), number: 2 }, bed('which', 5, 3)];
+    const file = await add({ copies: 3, bedCount: 4, beds, printed: 3 });
+    const saved = await service.updateFile('ws-1', id, file.id, { copies: 1, bedCopies: [1, 4, 2, 1] });
+    expect(saved).toMatchObject({ copies: 1, bedCopies: [1, 4, 2, 1], printed: 3, beds: [{ printed: 1 }, { printed: 3 }, { printed: 3 }] });
+    await expect(service.updateFile('ws-1', id, file.id, { bedCopies: [1, 2] })).rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
+  });
+
   it('never have more printed than there are copies', async () => {
     const file = await add({ copies: 3, printed: 2, beds: [bed('one', 10, 3), bed('two', 20, 1)] });
     expect(await service.updateFile('ws-1', id, file.id, { copies: 2 })).toMatchObject({ copies: 2, printed: 2, beds: [{ printed: 2 }, { printed: 1 }] });

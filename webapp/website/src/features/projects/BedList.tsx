@@ -18,6 +18,8 @@ export interface BedListProps {
   onChoose?: BedCardProps['onChoose'];
   /** Takes the sliced file of a bed, by its number when that's known. Leave out for someone who may only look. */
   onAddSliced?: (files: File[], model: ProjectFile, bed?: number) => void;
+  /** Sets how often a bed is printed. Leave out for someone who may only look. */
+  onQuantity?: (file: ProjectFile, beds: number[], quantity: number) => void;
   isSaving?: boolean;
 }
 
@@ -32,8 +34,12 @@ export function BedList({
   onHighlight,
   onChoose,
   onAddSliced,
+  onQuantity,
   isSaving,
 }: BedListProps) {
+  const fileOf = ({ fileId }: BedPlan) => beds.files.find(({ id }) => id === fileId)!;
+  const isPart = (plan: BedPlan) => fileOf(plan).bedCount > 1;
+  const isSeveral = new Set(plans.filter(isPart).map(({ fileId }) => fileId)).size > 1;
   return (
     <div className={styles.rows}>
       {plans.map((plan) => {
@@ -42,6 +48,7 @@ export function BedList({
           <BedCard
             key={plan.key}
             plan={plan}
+            isOfSeveral={isSeveral && isPart(plan)}
             reading={
               beds.reading.has(plan.fileId)
                 ? 'busy'
@@ -57,13 +64,10 @@ export function BedList({
             isSaving={isSaving}
             onChoose={onChoose}
             onAddSliced={
-              onAddSliced &&
-              ((chosen) =>
-                onAddSliced(
-                  chosen,
-                  beds.files.find(({ id }) => id === plan.fileId)!,
-                  plan.number,
-                ))
+              onAddSliced && ((chosen) => onAddSliced(chosen, fileOf(plan), plan.number))
+            }
+            onQuantity={
+              onQuantity && ((quantity) => onQuantity(fileOf(plan), plan.numbers, quantity))
             }
           />
         );

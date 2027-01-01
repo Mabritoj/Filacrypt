@@ -36,7 +36,10 @@ export interface ProjectFile {
   bedCount: number;
   filaments: FileFilament[];
   beds: Bed[];
+  /** How often it's printed. */
   copies: number;
+  /** How often each of its beds is printed, in their order, when they have their own. `copies` is then for a bed without a known number. */
+  bedCopies?: number[];
   /** How many copies are printed of what isn't in `beds`. */
   printed: number;
   /** A data URL. The list of projects leaves it out. */

@@ -28,13 +28,15 @@ Your browser reads the file. What was read is saved, with a small picture. A 3MF
 
 ## How filaments become rows
 
-Files that need the same color and material share one row, and their grams are added up. A file you print twice counts twice. What is marked as printed doesn't count any more.
+Files that need the same color and material share one row, and their grams are added up. A bed you print twice counts twice. What is marked as printed doesn't count any more.
 
 If a color or material is wrong, click the color to change it. That changes it in every file of the project. When the corrected one is in the project already, the two rows become one.
 
 ## By bed
 
-With several beds, the tab **By bed** shows what to have in the printer for each of them: its filaments, the spools you chose, and where those are. A project with 10 colors may need only 5 at a time. Each bed has a small picture of what's on it. Click it, and the [3D view](#the-3d-view) shows only that bed. The tab opens with the first bed shown, and later with the one you looked at last.
+With several beds, the tab **By bed** shows what to have in the printer for each of them: its filaments, the spools you chose, and where those are. A project with 10 colors may need only 5 at a time. Each bed has a small picture of what's on it. Click it, and the [3D view](#the-3d-view) shows only that bed. The tab opens with the first bed shown, and later with the one you looked at last. Under the 3D view you see which files that bed comes from.
+
+**Quantity** is how often you print a bed. Set it to 3, and the bed and the tab **Total filament** count its grams three times. A project with only one bed has no tabs, so there the quantity is beside the heading **Filament**.
 
 Click **Change** to use another spool. A filament has the same spools on every bed, so it changes on all beds that use it.
 
@@ -78,7 +80,7 @@ A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the c
 
 The project's files are on the tab beside it.
 
-Each filament also has a small picture of just its parts. Click it (the cube in its corner says you can), and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so each one has a spinner until the model is there. The pictures of beds work the same way, but there the large view leaves out the other beds and comes closer. What is shown has a thick copper border around its picture. Going back to **Filament** shows all of the model again.
+Each filament also has a small picture of just its parts. Click it (the cube in its corner says you can), and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so each one has a spinner until the model is there. The pictures of beds work the same way, but there the large view leaves out the other beds and comes closer. What is shown has a thick copper border around its picture. Going back to **Total filament** shows all of the model again.
 
 ```mermaid
 sequenceDiagram

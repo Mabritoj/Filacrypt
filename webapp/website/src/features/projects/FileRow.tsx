@@ -10,7 +10,7 @@ import { Text } from '../../components/Text';
 import { formatWeight, type WeightUnit } from '../../utils/units';
 import { printUnits, type PrintUnit } from './needs';
 import { ProjectPicture } from './ProjectPicture';
-import { countOf } from './projectText';
+import { listNames } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
 import styles from './FileRow.module.css';
 
@@ -18,7 +18,6 @@ export interface FileActions {
   onPrinted: (unit: PrintUnit, printed: number) => void;
   onAddSliced: (files: File[]) => void;
   onRemoveSliced: (bed: number) => void;
-  onSetCopies: () => void;
   onRemove: () => void;
 }
 
@@ -31,7 +30,7 @@ export interface FileRowProps {
 }
 
 /** Where its grams come from, or that it has none. */
-function about({ kind, beds, bedCount, copies }: ProjectFile, weightUnit: WeightUnit): string {
+function about({ kind, beds, bedCount }: ProjectFile, weightUnit: WeightUnit): string {
   const grams = beds.flatMap((bed) => bed.grams).reduce((sum, used) => sum + used.grams, 0);
   const weight = grams > 0 ? formatWeight(grams, weightUnit) : undefined;
   const parts =
@@ -42,7 +41,14 @@ function about({ kind, beds, bedCount, copies }: ProjectFile, weightUnit: Weight
         : bedCount === 1
           ? [weight, `Grams from ${beds[0].name}`]
           : [weight, `${beds.length} of ${bedCount} beds sliced`];
-  return [...parts, copies > 1 && countOf(copies, 'copy', 'copies')].filter(Boolean).join(' · ');
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** Which bed it is, as far as that's known, and its sliced file. */
+function unitText({ bed, name, numbers }: PrintUnit): string {
+  if (numbers.length === 0) return name;
+  const beds = `${numbers.length === 1 ? 'Bed' : 'Beds'} ${listNames(numbers.map(String))}`;
+  return bed === undefined ? `${beds}, not sliced yet` : `${beds}: ${name}`;
 }
 
 /** A file of a project: what it is, and how much of it is printed. */
@@ -63,9 +69,7 @@ export function FileRow({ file, weightUnit, actions, isSaving }: FileRowProps) {
           </Text>
         </div>
         <div className={styles.actions}>
-          {units.length === 1 && (
-            <Printed unit={units[0]} file={file} actions={actions} isSaving={isSaving} />
-          )}
+          {units.length === 1 && <Printed unit={units[0]} actions={actions} isSaving={isSaving} />}
           {actions && isUnsliced && (
             <FileButton
               variant="secondary"
@@ -91,15 +95,15 @@ export function FileRow({ file, weightUnit, actions, isSaving }: FileRowProps) {
                 />
               )}
             >
-              <MenuGroup>
-                <MenuItem onClick={actions.onSetCopies}>Set copies</MenuItem>
-                {file.kind === 'model' &&
-                  file.beds.map((bed, i) => (
+              {file.kind === 'model' && file.beds.length > 0 && (
+                <MenuGroup>
+                  {file.beds.map((bed, i) => (
                     <MenuItem key={bed.name} onClick={() => actions.onRemoveSliced(i)}>
                       Take off {bed.name}
                     </MenuItem>
                   ))}
-              </MenuGroup>
+                </MenuGroup>
+              )}
               <MenuGroup>
                 <MenuItem tone="destructive" onClick={actions.onRemove}>
                   Remove file
@@ -113,8 +117,8 @@ export function FileRow({ file, weightUnit, actions, isSaving }: FileRowProps) {
         <ul className={styles.units}>
           {units.map((unit) => (
             <li key={unit.name} className={styles.unit}>
-              <span className={styles.unitName}>{unit.name}</span>
-              <Printed unit={unit} file={file} actions={actions} isSaving={isSaving} />
+              <span className={styles.unitName}>{unitText(unit)}</span>
+              <Printed unit={unit} actions={actions} isSaving={isSaving} />
             </li>
           ))}
         </ul>
@@ -125,12 +129,11 @@ export function FileRow({ file, weightUnit, actions, isSaving }: FileRowProps) {
 
 interface PrintedProps extends Pick<FileRowProps, 'actions' | 'isSaving'> {
   unit: PrintUnit;
-  file: ProjectFile;
 }
 
 /** How many copies are printed, with a button for the next one and one to take it back. */
-function Printed({ unit, file: { copies }, actions, isSaving }: PrintedProps) {
-  const { printed, name } = unit;
+function Printed({ unit, actions, isSaving }: PrintedProps) {
+  const { printed, copies, name } = unit;
   const isDone = printed >= copies;
   return (
     <div className={styles.printed}>
@@ -139,7 +142,7 @@ function Printed({ unit, file: { copies }, actions, isSaving }: PrintedProps) {
           Printed
         </Badge>
       ) : (
-        printed > 0 && (
+        copies > 1 && (
           <Text variant="meta">
             {printed} of {copies} printed
           </Text>

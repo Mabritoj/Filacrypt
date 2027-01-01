@@ -1,0 +1,36 @@
+.stepper {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+
+.value {
+  width: 32px;
+  box-sizing: border-box;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text);
+  font: 600 var(--text-md) var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  appearance: textfield;
+}
+
+.value::-webkit-inner-spin-button,
+.value::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+/* iOS zooms into a focused input under 16px. */
+@media (pointer: coarse) {
+  .value {
+    font-size: 16px;
+  }
+}

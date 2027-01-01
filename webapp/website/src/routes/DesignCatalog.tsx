@@ -45,6 +45,7 @@ import { SpoolGraphic } from '../components/SpoolGraphic';
 import { SidePanel } from '../components/SidePanel';
 import { Slider } from '../components/Slider';
 import { Stat } from '../components/Stat';
+import { Stepper } from '../components/Stepper';
 import { Switch } from '../components/Switch';
 import { TabPanel, Tabs } from '../components/Tabs';
 import { Text } from '../components/Text';
@@ -65,6 +66,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function FormControls({ idPrefix }: { idPrefix: string }) {
   const [grams, setGrams] = useState(890);
   const [disclosed, setDisclosed] = useState(false);
+  const [quantity, setQuantity] = useState(2);
   const [unit, setUnit] = useState<'g' | 'kg'>('g');
   const [color, setColor] = useState('#cf9161');
   const [fate, setFate] = useState('keep');
@@ -100,6 +102,7 @@ function FormControls({ idPrefix }: { idPrefix: string }) {
         </Field>
       </div>
       <div className={styles.row}>
+        <Stepper label="Quantity" value={quantity} onChange={setQuantity} max={99} />
         <SegmentedControl
           label="Weight unit"
           value={unit}

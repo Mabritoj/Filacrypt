@@ -571,7 +571,7 @@ One project, with its files in the order they were added.
 
 - `filaments` is what the file needs. `index` is the filament's place in the slicer. `colorHex` and `materialType` are left out when the file doesn't say. `isStarterColor` is `true` for a color the slicer filled in, as long as nobody has said it's the one they want. `onBeds` are the beds it's used on, from 1; it's left out when there is one bed, or when it isn't known.
 - `beds` are the sliced files that belong to it. They say how many grams one print uses, so a file without them has no grams. `number` is which bed it is, from 1, and no two can have the same one; it's left out when there is one bed, or when it isn't known. `bedCount` is how many beds there are, sliced or not.
-- `copies` is how often the file is printed. Each bed has its own `printed`; the file's `printed` is for the beds that aren't in `beds`, so for all of a file that isn't sliced.
+- `copies` is how often the file is printed. With several beds it can also have `bedCopies`, such as `[2, 1]`: how often each bed is printed, in their order. `copies` is then only for a sliced file that isn't known to be a certain bed. Each bed has its own `printed`; the file's `printed` is for the beds that aren't in `beds`, so for all of a file that isn't sliced.
 - `modelBytes` is how large the stored model is. It's left out when there is none, and then there is nothing to show in 3D.
 - `choices` are the spools chosen for each filament. A filament is its color and material: files that need the same one share its spools. One with `isStarterColor` is kept apart from the same color chosen by a person. A spool that was deleted is left out.
 - **403** → see [Authorization model](#authorization-model)
@@ -599,7 +599,7 @@ Delete a project and its files. Immediate and permanent. Its spools stay as they
 
 Add what was read from a print file. The browser reads it, and the file itself never goes through the API. A 3MF can be [stored for the 3D view](#post-workspacesworkspaceidprojectsprojectidfilesfileidmodel) afterwards.
 
-`name`, `kind` (`model`, or `sliced` for a file that was added sliced), `bedCount`, `filaments` and `beds` are required, as shown above; `beds` can be empty. `picture` is a small WebP, JPEG or PNG as a data URL. `copies` is 1 and `printed` 0 when left out. `replaces` lists the IDs of files this one takes the place of, in the same step: the version from before, or sliced files that turn out to belong to it.
+`name`, `kind` (`model`, or `sliced` for a file that was added sliced), `bedCount`, `filaments` and `beds` are required, as shown above; `beds` can be empty. `picture` is a small WebP, JPEG or PNG as a data URL. `copies` is 1 and `printed` 0 when left out. `bedCopies` can be left out too. `replaces` lists the IDs of files this one takes the place of, in the same step: the version from before, or sliced files that turn out to belong to it.
 
 - **201** → `{ "file": {...} }`
 - **400** → `error.fields` lists every wrong field, such as a bed with grams for an `index` that isn't in `filaments`, or an `onBeds` above `bedCount`
@@ -609,7 +609,7 @@ Add what was read from a print file. The browser reads it, and the file itself n
 
 ### `PATCH /workspaces/{workspaceId}/projects/{projectId}/files/{fileId}`
 
-Change `copies`, `printed`, `beds` or `filamentBeds`. Partial: send only the fields you want to change. `beds` is the whole list. More printed than there are copies counts as all of them. `filamentBeds` has the `onBeds` of every filament, in the order of `filaments`, such as `[[1, 2], [2]]`: for a file that was added before they were read.
+Change `copies`, `bedCopies`, `printed`, `beds` or `filamentBeds`. Partial: send only the fields you want to change. `beds` is the whole list, and `bedCopies` has one number for each of the file's beds. More printed than there are copies counts as all of them. `filamentBeds` has the `onBeds` of every filament, in the order of `filaments`, such as `[[1, 2], [2]]`: for a file that was added before they were read.
 
 - **200** → `{ "file": {...} }`
 - **400** → `error.fields` lists every wrong field

@@ -174,3 +174,11 @@ it('sends no more than the API takes', () => {
   expect(file.filaments[0].parts).toHaveLength(LIMITS.filamentParts);
   expect(file.filaments[0].parts[0]).toHaveLength(LIMITS.name);
 });
+
+it('keeps how often each bed is printed, if the new version has as many', () => {
+  const before = { ...mockModel, copies: 1, bedCopies: [3, 1] };
+  const next = (bedCount: number) =>
+    plan([model('lamp.3mf', { bedCount })], [before], true).add[0].bedCopies;
+  expect(next(2)).toEqual([3, 1]);
+  expect(next(3)).toBeUndefined();
+});

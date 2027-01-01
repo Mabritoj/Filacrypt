@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { mockModel, mockProject, mockSliced } from '../../api/mock/projects';
 import type { ProjectFile } from '../../api/types';
-import { bedNumber, filamentName, filamentNeeds, printUnits, unslicedBeds } from './needs';
+import {
+  bedNumber,
+  copiesOf,
+  filamentName,
+  filamentNeeds,
+  printUnits,
+  unslicedBeds,
+  withCopies,
+} from './needs';
 
 const needsOf = (...files: ProjectFile[]) => filamentNeeds({ ...mockProject, files });
 
@@ -74,11 +82,14 @@ describe('filamentNeeds', () => {
 });
 
 it('lists what a file is printed as', () => {
+  const all = { numbers: [], copies: 1, printed: 0 };
   expect(printUnits(mockModel)).toEqual([
-    { bed: 0, name: 'lamp_base.bgcode', printed: 0 },
-    { name: '1 bed of lamp.3mf', printed: 0 },
+    { ...all, bed: 0, name: 'lamp_base.bgcode' },
+    { ...all, name: '1 bed of lamp.3mf' },
   ]);
-  expect(printUnits({ ...mockModel, beds: [] })).toEqual([{ name: 'lamp.3mf', printed: 0 }]);
+  expect(printUnits({ ...mockModel, beds: [] })).toEqual([
+    { ...all, name: 'lamp.3mf', numbers: [1, 2] },
+  ]);
   expect(printUnits({ ...mockModel, bedCount: 1 })).toHaveLength(1);
 });
 
@@ -123,5 +134,45 @@ describe('the beds of a model', () => {
     const [blackNeed, orangeNeed] = needsOf(read);
     expect(blackNeed.uncounted).toEqual([]);
     expect(orangeNeed.uncounted).toEqual(['1 bed of lamp.3mf']);
+  });
+});
+
+describe('how often each bed is printed', () => {
+  const [black, orange] = mockModel.filaments;
+  const file: ProjectFile = {
+    ...mockModel,
+    bedCount: 3,
+    filaments: [
+      { ...black, onBeds: [1, 2, 3] },
+      { ...orange, onBeds: [3] },
+    ],
+    beds: [{ name: 'lamp_bed1.bgcode', grams: [{ index: 1, grams: 10 }], printed: 2 }],
+    copies: 2,
+  };
+
+  it('is the same until one is set', () => {
+    expect(copiesOf(file, [3])).toBe(2);
+    const changed = { ...file, ...withCopies(file, [3], 5) };
+    expect(changed).toMatchObject({ copies: 2, bedCopies: [2, 2, 5] });
+    expect([1, 2, 3].map((bed) => copiesOf(changed, [bed]))).toEqual([2, 2, 5]);
+    expect(withCopies({ ...file, bedCount: 1 }, [1], 4)).toEqual({ copies: 4 });
+  });
+
+  it('is set for the others together when it isn’t known which they are', () => {
+    expect(withCopies({ ...file, bedCopies: [4, 1, 1] }, [], 3)).toEqual({
+      copies: 3,
+      bedCopies: [4, 3, 3],
+    });
+  });
+
+  it('decides what is still to print', () => {
+    const [blackNeed, orangeNeed] = needsOf({ ...file, bedCopies: [5, 1, 1], printed: 1 });
+    expect(blackNeed).toMatchObject({ grams: 30, uncounted: [] });
+    expect(orangeNeed.uncounted).toEqual([]);
+    const more = needsOf({ ...file, bedCopies: [1, 1, 2], printed: 1 });
+    expect(more).toMatchObject([
+      { grams: 0, uncounted: ['2 beds of lamp.3mf'] },
+      { uncounted: ['2 beds of lamp.3mf'] },
+    ]);
   });
 });
