@@ -39,9 +39,13 @@ With several beds, the tab **By bed** shows what to have in the printer for each
 | Bed | How Filacrypt knows what it needs |
 |---|---|
 | **Not sliced yet** | From where each part stands in the 3MF. Bambu Studio and OrcaSlicer list what is on each plate |
-| **Sliced** | From the sliced file, with the grams. PrusaSlicer ends its name with the bed, such as `lamp_bed2.bgcode` |
+| **Sliced** | From the sliced file, with the grams. The name says which bed it is, because PrusaSlicer ends it with that, such as `lamp_bed2.bgcode` |
 
-Sometimes it can't be known, for example when a part stands beside the beds. Then those beds are shown together, and the page says so.
+Each bed has one sliced file. If you renamed it and the beds use the same filaments, Filacrypt asks which bed it is, and shows the picture from the file. It also asks when that bed has another sliced file already, which the new one replaces. You can also add it right on the card of its bed.
+
+A sliced file is made for one printer, and another printer can take other amounts, for example for purging. So add the one for the printer you'll use.
+
+Sometimes it can't be known which bed needs what, for example when a part stands beside the beds. Then those beds are shown together, and the page says so.
 
 For a 3MF that was added before this tab existed, Filacrypt reads the stored copy when you open the tab, and saves what it found. Only if there is no stored copy, it asks you to add the file again.
 

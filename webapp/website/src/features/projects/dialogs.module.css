@@ -33,3 +33,19 @@
   font: 600 var(--text-md) / 1.4 var(--font-sans);
   color: var(--color-text);
 }
+
+/* The picture in a sliced file, beside the beds it can be. */
+.beds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+}
+
+.beds .picture {
+  flex: 0 1 190px;
+}
+
+.beds > .question {
+  flex: 1 1 180px;
+}

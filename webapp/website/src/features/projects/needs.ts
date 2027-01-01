@@ -51,14 +51,23 @@ export function printUnits(file: ProjectFile): PrintUnit[] {
 
 const BED_IN_NAME = /_bed(\d+)\.[^.]+$/i;
 
+/** The bed that the name of a sliced file says it is. */
+export function bedInName(name: string, bedCount: number): number | undefined {
+  const number = Number(BED_IN_NAME.exec(name)?.[1]);
+  return number >= 1 && number <= bedCount ? number : undefined;
+}
+
 /**
- * Which bed of its model a sliced file is, from 1: PrusaSlicer puts that in the
- * name, and otherwise only one bed may use the same filaments.
+ * Which bed of its model a sliced file is, from 1: what was saved with it. Or
+ * else PrusaSlicer puts that in the name, or only one bed uses the same filaments.
  */
-export function bedNumber({ bedCount, filaments }: ProjectFile, bed: Bed): number | undefined {
+export function bedNumber(
+  { bedCount, filaments }: Pick<ProjectFile, 'bedCount' | 'filaments'>,
+  bed: Bed,
+): number | undefined {
   if (bedCount === 1) return 1;
-  const named = Number(BED_IN_NAME.exec(bed.name)?.[1]);
-  if (named >= 1 && named <= bedCount) return named;
+  const known = bed.number ?? bedInName(bed.name, bedCount);
+  if (known) return known;
 
   const uses = new Set(bed.grams.map(({ index }) => index));
   if (uses.size === 0 || filaments.some(({ onBeds }) => !onBeds)) return undefined;
@@ -68,7 +77,7 @@ export function bedNumber({ bedCount, filaments }: ProjectFile, bed: Bed): numbe
   return like.length === 1 ? like[0] : undefined;
 }
 
-const bedNumbers = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+export const bedNumbers = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
 
 /** Whether a bed uses a place in the slicer, before or after a color change. */
 const isOn = (filaments: FileFilament[], index: number, bed: number) =>

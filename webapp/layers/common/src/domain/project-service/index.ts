@@ -17,13 +17,16 @@ const count = (max: number) => z.int().min(0).max(max);
 
 const bedSchema = z.strictObject({
   name: text(LIMITS.fileName),
+  /** Which bed of its model it is, from 1. Left out when there is one bed, or when it isn't known. */
+  number: z.int().min(1).max(LIMITS.beds).optional(),
   grams: z.array(z.strictObject({ index: index(), grams: positiveAmount(LIMITS.weightG) })).max(LIMITS.fileFilaments),
   printed: count(LIMITS.copies).default(0),
 });
 const beds = z
   .array(bedSchema)
   .max(LIMITS.beds)
-  .refine((list) => isDistinct(list.map(({ name }) => name)), { error: 'has the same sliced file twice' });
+  .refine((list) => isDistinct(list.map(({ name }) => name)), { error: 'has the same sliced file twice' })
+  .refine((list) => isDistinct(list.flatMap(({ number }) => number ?? [])), { error: 'has two sliced files for the same bed' });
 const copies = z.int().min(1).max(LIMITS.copies);
 /** The beds a filament is used on, from 1. */
 const onBeds = z.array(z.int().min(1).max(LIMITS.beds)).max(LIMITS.beds).refine(isDistinct, { error: 'has the same bed twice' });
@@ -188,6 +191,9 @@ function checkedFile(file: ProjectFile): ProjectFile {
   const problems = [
     ...file.beds.flatMap((bed, i) =>
       bed.grams.some((used) => !known.has(used.index)) ? [{ field: `beds.${i}.grams`, message: "is for a filament this file doesn't have" }] : [],
+    ),
+    ...file.beds.flatMap(({ number = 1 }, i) =>
+      number > file.bedCount ? [{ field: `beds.${i}.number`, message: "is a bed this file doesn't have" }] : [],
     ),
     ...file.filaments.flatMap(({ onBeds = [] }, i) =>
       onBeds.some((bed) => bed > file.bedCount) ? [{ field: `filaments.${i}.onBeds`, message: "has a bed this file doesn't have" }] : [],
