@@ -1,4 +1,5 @@
-import { isBambu, matchParts, platesOf, readBambuProject } from '../reading/bambu';
+import { bedsOfPlates, isBambu, matchParts, platesOf, readBambuProject } from '../reading/bambu';
+import { bedFinder } from '../reading/bedLayout';
 import { attributes, innerPath, MODEL, scanModel } from '../reading/modelScan';
 import { cutPainted } from '../reading/painting';
 import { readTags } from '../reading/readTags';
@@ -22,6 +23,8 @@ export interface Mesh {
 export interface Placed {
   mesh: Mesh;
   matrix: Matrix;
+  /** The bed it's on, from 1, when the file says. */
+  bed?: number;
 }
 
 export interface Shapes {
@@ -29,6 +32,10 @@ export interface Shapes {
   bounds: Bounds;
   triangleCount: number;
 }
+
+/** The beds that have something on them. */
+export const bedsOf = ({ placed }: Shapes): Set<number> =>
+  new Set(placed.flatMap(({ bed }) => bed ?? []));
 
 /** Pieces that change how others are printed, and aren't seen themselves. */
 const NOT_SEEN = ['NegativeVolume', 'SupportEnforcer', 'SupportBlocker', 'ParameterModifier'];
@@ -117,6 +124,7 @@ interface Look {
 /** How each slicer says what a shape is printed with, and what is printed at all. */
 interface Looks {
   isPrinted(item: Item, place: number): boolean;
+  bedOf(item: Item, place: number): number | undefined;
   ofItem(id: number): Look;
   /** Of everything an object is made of, when that isn't how the whole looks. */
   ofComponents?(id: number, components: Component[]): Look[] | undefined;
@@ -150,7 +158,9 @@ export async function readShapes(file: Blob, signal?: AbortSignal): Promise<Shap
   if (!model) throw new UnreadableFile("There's no model in this file.");
   await reader.read(model);
   const looks = await readLooks(zip, reader.items);
-  const printed = reader.items.filter((item, i) => looks.isPrinted(item, i));
+  const printed = reader.items.flatMap((item, i) =>
+    looks.isPrinted(item, i) ? [{ ...item, bed: looks.bedOf(item, i) }] : [],
+  );
   // Shapes can be in files of their own.
   const paths = new Set(
     printed.flatMap(({ id }) => (reader.get({ id })?.components ?? []).map(({ path }) => path)),
@@ -164,7 +174,7 @@ export async function readShapes(file: Blob, signal?: AbortSignal): Promise<Shap
   const placed: Placed[] = [];
   let left = MAX_PLACED;
   /** `depth` stops a file whose objects contain each other. */
-  function place(part: Component, look: Look, depth = 0) {
+  function place(part: Component, look: Look, bed: number | undefined, depth = 0) {
     const raw = reader.get(part);
     if (!raw || depth > 8) return;
     left -= PER_PART + (raw.corners.length + raw.positions.length) / 3;
@@ -176,16 +186,16 @@ export async function readShapes(file: Blob, signal?: AbortSignal): Promise<Shap
         mesh = toMesh(raw, look.filaments(raw.corners.length / 3));
         meshes.set(key, mesh);
       }
-      if (mesh.groups.length > 0) placed.push({ mesh, matrix: part.matrix });
+      if (mesh.groups.length > 0) placed.push({ mesh, matrix: part.matrix, bed });
     }
     // IDs of the slicer are those in the main file.
     const own = part.path ? undefined : looks.ofComponents?.(part.id, raw.components);
     raw.components.forEach((component, i) => {
       const matrix = multiply(part.matrix, component.matrix);
-      place({ ...component, matrix }, own?.[i] ?? look, depth + 1);
+      place({ ...component, matrix }, own?.[i] ?? look, bed, depth + 1);
     });
   }
-  for (const { id, matrix } of printed) place({ id, matrix }, looks.ofItem(id));
+  for (const { id, matrix, bed } of printed) place({ id, matrix }, looks.ofItem(id), bed);
   if (placed.length === 0) throw new UnreadableFile('There’s nothing to print in this file.');
 
   const close = closeGaps(placed);
@@ -261,8 +271,10 @@ async function readLooks(zip: ZipFile, items: Item[]): Promise<Looks> {
   if (isBambu(zip)) {
     const project = await readBambuProject(zip);
     const plates = platesOf(project, items);
+    const beds = bedsOfPlates(plates);
     return {
       isPrinted: (_item, place) => plates[place] !== undefined,
+      bedOf: (_item, place) => beds.get(plates[place]?.id ?? NaN),
       ofItem: (id) => oneFilament(project.objects.get(id)?.filaments[0] ?? 1),
       ofComponents(id, components) {
         const object = project.objects.get(id);
@@ -276,21 +288,24 @@ async function readLooks(zip: ZipFile, items: Item[]): Promise<Looks> {
     };
   }
   const [settingsText, objectsText] = await Promise.all([zip.text(SETTINGS), zip.text(OBJECTS)]);
+  const settings = new Settings(settingsText ?? '');
+  const bedAt = bedFinder(settings);
+  const standing: Pick<Looks, 'isPrinted' | 'bedOf'> = {
+    isPrinted: ({ isPrinted }) => isPrinted,
+    bedOf: ({ matrix }) => bedAt({ x: matrix[9], y: matrix[10] }),
+  };
   if (!objectsText) {
     const indexes = plainIndexes(await scanModel((await zip.stream(MODEL))!));
     // The color is that of the whole, not of what it's made of.
-    return {
-      isPrinted: ({ isPrinted }) => isPrinted,
-      ofItem: (id) => oneFilament(indexes.get(id) ?? 1),
-    };
+    return { ...standing, ofItem: (id) => oneFilament(indexes.get(id) ?? 1) };
   }
-  const pieces = readPieces(new Settings(settingsText ?? ''), parseXml(objectsText));
+  const pieces = readPieces(settings, parseXml(objectsText));
   const ofItem = (id: number): Look => ({
     key: `of ${id}`,
     filaments: (count) => fill(count, pieces.get(id)),
   });
   return {
-    isPrinted: ({ isPrinted }) => isPrinted,
+    ...standing,
     ofItem,
     ofComponents: (_id, components) => components.map(({ id }) => ofItem(id)),
   };

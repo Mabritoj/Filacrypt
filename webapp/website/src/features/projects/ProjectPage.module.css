@@ -58,6 +58,62 @@
   }
 }
 
+/*
+ * Each side scrolls on its own, so its tabs stay in line with those of the
+ * other. Goes with `fitsWindow` of PageShell.
+ */
+@media (min-width: 1181px) and (min-height: 640px) {
+  .content {
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+    min-height: 0;
+    /* What is left for the model below the top of the page, with its buttons under it. */
+    --model-max-height: calc(100dvh - 424px);
+  }
+
+  .side {
+    position: static;
+  }
+
+  /* To measure by: as wide as its column, with or without a scroll bar inside. */
+  .side,
+  .lists {
+    container-type: inline-size;
+  }
+
+  .pane {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .pane > :first-child {
+    flex: none;
+  }
+
+  /* The scroll bar is beside the cards, in the room between the sides or at the edge of the page. */
+  .pane > :last-child,
+  .pane > [role='tabpanel'] {
+    flex: 1;
+    min-height: 0;
+    margin: -4px -20px 0 -4px;
+    padding: 4px 0 24px 4px;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+  }
+
+  /* Room for the chat button, which floats over the corner. */
+  .lists .pane > :last-child {
+    padding-bottom: 76px;
+  }
+
+  .pane > :last-child > *,
+  .pane > [role='tabpanel'] > * {
+    width: 100cqw;
+  }
+}
+
 .rows {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

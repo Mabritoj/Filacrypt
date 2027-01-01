@@ -25,6 +25,7 @@ export function fakeGraphics() {
     },
     drawElements: (_mode: number, count: number) => draws.push(count),
     isContextLost: () => false,
+    getExtension: () => null,
   };
   const gl = new Proxy({}, { get: (_target, name: string) => known[name] ?? (() => ({})) });
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(gl as never);

@@ -30,6 +30,7 @@ describe('bedChoices', () => {
         id: 'bed-file-lamp-renamed.bgcode',
         name: 'renamed.bgcode',
         modelName: 'lamp.3mf',
+        model: { fileId: 'file-lamp' },
         // The other one is bed 2.
         options: [
           { number: 1, filaments: 1 },

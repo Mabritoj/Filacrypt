@@ -34,18 +34,9 @@
   color: var(--color-text);
 }
 
-/* The picture in a sliced file, beside the beds it can be. */
+/* What a sliced file looks like beside the bed it may be, and then the beds. */
 .beds {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px 18px;
-}
-
-.beds .picture {
-  flex: 0 1 190px;
-}
-
-.beds > .question {
-  flex: 1 1 180px;
+  flex-direction: column;
+  gap: 14px;
 }

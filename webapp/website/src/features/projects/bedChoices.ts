@@ -21,6 +21,8 @@ export interface BedChoice {
   id: string;
   name: string;
   modelName: string;
+  /** The model, if it's in the project already. Otherwise its place among the ones that are added. */
+  model: { fileId: string } | { place: number };
   options: BedOption[];
   /** The bed that its name or its filaments say. */
   likely?: number;
@@ -31,6 +33,7 @@ type Model = Pick<ProjectFile, 'name' | 'bedCount' | 'filaments' | 'beds'>;
 /** A model that gets sliced files, and which ones are new to it. */
 interface Target {
   key: string;
+  ref: BedChoice['model'];
   model: Model;
   added: Bed[];
 }
@@ -40,12 +43,17 @@ const idOf = ({ key }: Target, { name }: Bed) => `bed-${key}-${name}`;
 /** The models with several beds that get sliced files. With one bed there's nothing to choose. */
 function targetsOf({ add, change }: Changes, files: ProjectFile[]): Target[] {
   return [
-    ...add.map((file, i) => ({ key: `${i}`, model: file, added: file.beds })),
+    ...add.map((file, i) => ({
+      key: `${i}`,
+      ref: { place: i },
+      model: file,
+      added: file.beds,
+    })),
     ...change.flatMap(({ id, beds }) => {
       const file = files.find((other) => other.id === id);
       if (!file || !beds) return [];
       const added = beds.filter((bed) => !file.beds.includes(bed));
-      return [{ key: id, model: { ...file, beds }, added }];
+      return [{ key: id, ref: { fileId: id }, model: { ...file, beds }, added }];
     }),
   ].filter(({ model }) => model.bedCount > 1);
 }
@@ -91,6 +99,7 @@ export function bedChoices(
       id: idOf(target, bed),
       name: bed.name,
       modelName: model.name,
+      model: target.ref,
       options,
       likely: numberOf(bed),
     }));

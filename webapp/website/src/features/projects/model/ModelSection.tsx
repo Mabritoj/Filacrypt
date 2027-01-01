@@ -11,36 +11,41 @@ import { LoadingSpool } from '../../../components/LoadingSpool';
 import { Select } from '../../../components/Select';
 import { Text } from '../../../components/Text';
 import type { AllocatedNeed } from '../allocate';
-import { filamentName } from '../needs';
+import { bedNumbers, filamentName } from '../needs';
+import { bedKey, type Picture, type Pictures } from './pictures';
 import { UnreadableFile } from '../reading/types';
-import type { Drawing } from './drawShapes';
+import type { Drawing, Selection } from './drawShapes';
 import { modelColors, modelParts } from './modelColors';
 import { ModelView } from './ModelView';
-import { readShapes } from './readShapes';
+import { bedsOf, readShapes } from './readShapes';
 import styles from './ModelSection.module.css';
+
+/** What the model shows of it: the parts of one filament, or one bed of a file. */
+export type Highlight =
+  { kind: 'parts'; need: AllocatedNeed } | { kind: 'bed'; fileId: string; bed: number };
 
 export interface ModelSectionProps {
   workspaceId: string;
   /** Those that have a model to show; at least one. */
   files: ProjectFile[];
+  /** The one to show. Without one, it's the last that was added here, or the first. */
+  openId?: string;
+  onOpen: (fileId: string) => void;
   /** What the project needs, with the spools chosen for it. */
   needs: AllocatedNeed[];
-  /** The one whose parts are shown. Without one, all of them are. */
-  highlighted?: AllocatedNeed;
+  /** Without one, all of the model is shown. */
+  highlighted?: Highlight;
   onShowAll: () => void;
-  onPartPictures: (pictures: PartPictures) => void;
+  /** Turns the model back to how it was at the start when this changes. */
+  startOver: string;
+  onPictures: (pictures: Pictures) => void;
 }
 
-/**
- * What the parts of each need look like, by its key: nothing for one that's still
- * to be drawn. A need that isn't in it has no parts in the model.
- */
-export type PartPictures = ReadonlyMap<string, string | undefined>;
-
-/** The parts to draw for a need, and what tells one picture of them from another. */
+/** What to take a picture of, and what tells one picture of it from another. */
 interface Wanted {
   key: string;
-  indexes: number[];
+  /** Nothing for what's in a model that isn't open. */
+  selection?: Selection;
   look: string;
 }
 
@@ -51,21 +56,23 @@ const PICTURE_EVERY_MS = 80;
 export function ModelSection({
   workspaceId,
   files,
+  openId,
+  onOpen,
   needs,
   highlighted,
   onShowAll,
-  onPartPictures,
+  startOver,
+  onPictures,
 }: ModelSectionProps) {
   const uploads = useModelUploads(workspaceId);
   const storeModel = useStoreModel(workspaceId);
-  const [chosenId, setChosenId] = useState<string>();
   const [takePicture, setTakePicture] = useState<Drawing['takePicture'] | null>();
   /** Every one that was drawn, by what's on it. */
   const [pictures, setPictures] = useState<ReadonlyMap<string, string>>(new Map());
 
   // One that was just added is what the person wants to see.
   const file =
-    files.find(({ id }) => id === chosenId) ??
+    files.find(({ id }) => id === openId) ??
     files.filter(({ id }) => uploads.has(id)).at(-1) ??
     files[0];
   const upload = uploads.get(file.id);
@@ -87,40 +94,84 @@ export function ModelSection({
   );
   const colors = modelColors(file, needs);
   const parts = modelParts(file, needs);
-  const highlight = highlighted && parts.get(highlighted.key);
+  /** The beds that can be shown on their own. Until the model is there, that's any of them. */
+  const beds = (all: number) => {
+    const there = shapes.data && all > 1 ? bedsOf(shapes.data) : undefined;
+    return bedNumbers(all).filter((bed) => !there || there.has(bed));
+  };
+  const selection = ((): Selection | undefined => {
+    if (highlighted?.kind === 'parts') {
+      const filaments = parts.get(highlighted.need.key);
+      return filaments && { filaments };
+    }
+    // With one bed, all of the model is on it.
+    if (highlighted?.fileId !== file.id || file.bedCount === 1) return undefined;
+    return beds(file.bedCount).includes(highlighted.bed) ? { bed: highlighted.bed } : undefined;
+  })();
 
+  const bedLook = (model: ProjectFile, bed: number) =>
+    [bedKey(model.id, bed), ...modelColors(model, needs)].join();
   // As text, because these are new ones each time the page renders.
-  const wanted = JSON.stringify(
-    [...parts].map(([key, indexes]) => ({
+  const wanted = JSON.stringify([
+    ...[...parts].map(([key, filaments]) => ({
       key,
-      indexes,
-      look: [file.id, ...indexes.map((index) => `${index} ${colors.get(index)}`)].join(),
+      selection: { filaments },
+      look: [file.id, ...filaments.map((index) => `${index} ${colors.get(index)}`)].join(),
     })),
+    ...beds(file.bedCount).map((bed) => ({
+      key: bedKey(file.id, bed),
+      selection: file.bedCount > 1 ? { bed } : {},
+      look: bedLook(file, bed),
+    })),
+  ] satisfies Wanted[]);
+  const closed = JSON.stringify(
+    files
+      .filter((other) => other !== file)
+      .flatMap((other) =>
+        bedNumbers(other.bedCount).map((bed) => ({
+          key: bedKey(other.id, bed),
+          look: bedLook(other, bed),
+        })),
+      ) satisfies Wanted[],
   );
-  const canDraw = !shapes.isError && takePicture !== null;
   useEffect(() => {
-    const all = JSON.parse(wanted) as Wanted[];
-    onPartPictures(new Map(canDraw ? all.map(({ key, look }) => [key, pictures.get(look)]) : []));
-    const next = all.find(({ look }) => !pictures.has(look));
+    // Nothing can be drawn in this browser.
+    if (takePicture === null) {
+      onPictures(new Map());
+      return;
+    }
+    const open = shapes.isError ? [] : (JSON.parse(wanted) as Wanted[]);
+    onPictures(
+      new Map(
+        [...open, ...(JSON.parse(closed) as Wanted[])].map(({ key, selection, look }) => {
+          const url = pictures.get(look);
+          const picture: Picture = url
+            ? { state: 'drawn', url }
+            : { state: selection ? 'drawing' : 'closed' };
+          return [key, picture];
+        }),
+      ),
+    );
+    const next = open.find(({ look }) => !pictures.has(look));
     if (!takePicture || !next) return;
     // Again and again, for when a phone has just taken the graphics memory back.
     const timer = setInterval(() => {
-      const picture = takePicture(next.indexes);
+      const picture = takePicture(next.selection!);
       if (!picture) return;
       // The page may take longer than this to draw the next one.
       clearInterval(timer);
       setPictures((drawn) => new Map(drawn).set(next.look, picture));
     }, PICTURE_EVERY_MS);
     return () => clearInterval(timer);
-  }, [wanted, pictures, takePicture, canDraw, onPartPictures]);
-  // Without the model there's nothing to show the parts in.
-  useEffect(() => () => onPartPictures(new Map()), [onPartPictures]);
+  }, [wanted, closed, pictures, takePicture, shapes.isError, onPictures]);
+  // Without the model there's nothing to show them in.
+  useEffect(() => () => onPictures(new Map()), [onPictures]);
 
   return (
     <Card className={styles.card}>
       {files.length > 1 && (
         <Field label="Model">
-          <Select value={file.id} onChange={(event) => setChosenId(event.target.value)}>
+          <Select value={file.id} onChange={(event) => onOpen(event.target.value)}>
             {files.map(({ id, name }) => (
               <option key={id} value={id}>
                 {name}
@@ -135,14 +186,17 @@ export function ModelSection({
           <ModelView
             shapes={shapes.data}
             colors={colors}
-            highlight={highlight}
+            selection={selection}
+            startOver={`${startOver} ${selection?.bed}`}
             onReady={handleReady}
             label={`${file.name} in 3D`}
           />
-          {highlighted && highlight && (
+          {highlighted && selection && (
             <div className={styles.open}>
               <Text variant="meta" role="status">
-                Showing the parts for {filamentName(highlighted)}.
+                {highlighted.kind === 'parts'
+                  ? `Showing the parts for ${filamentName(highlighted.need)}.`
+                  : `Showing bed ${highlighted.bed}.`}
               </Text>
               <Button variant="secondary" size="sm" onClick={onShowAll}>
                 Show everything

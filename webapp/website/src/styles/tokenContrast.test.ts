@@ -42,6 +42,7 @@ const TEXT_PAIRS: [text: string, ground: string][] = [
   ['text-muted', 'accent-tint-bg'],
   ['brand', 'accent-tint-bg'],
   ['warning', 'warning-bg'],
+  ['text', 'warning-bg'],
   ['success', 'success-bg'],
   ['destructive', 'destructive-bg'],
   ['brand-ink', 'brand'],
