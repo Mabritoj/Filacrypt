@@ -21,12 +21,25 @@ export function bedsFor(
   return found.every((beds) => beds !== undefined) ? found : null;
 }
 
+export interface ReadBeds {
+  /** The files, with what was found out. */
+  files: ProjectFile[];
+  /** The IDs of those being read now. */
+  reading: ReadonlySet<string>;
+  /** The IDs of those that were read, and don't say. */
+  unsaid: ReadonlySet<string>;
+}
+
 /**
  * Finds out which bed needs what for files that were added before that was
  * read, from the stored 3MF. It's saved too, if the person may, so it's only
  * done once.
  */
-export function useReadBeds(workspaceId: string, files: ProjectFile[], canChange: boolean) {
+export function useReadBeds(
+  workspaceId: string,
+  files: ProjectFile[],
+  canChange: boolean,
+): ReadBeds {
   const uploads = useModelUploads(workspaceId);
   const saveBeds = useSaveBeds(workspaceId);
   const unread = files.filter(
@@ -49,7 +62,6 @@ export function useReadBeds(workspaceId: string, files: ProjectFile[], canChange
   });
 
   const reading = new Set<string>();
-  /** The ones whose 3MF was read, and doesn't say. */
   const unsaid = new Set<string>();
   const known = new Map<string, number[][]>();
   unread.forEach(({ id }, i) => {

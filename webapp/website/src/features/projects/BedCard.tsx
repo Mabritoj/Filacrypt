@@ -28,8 +28,11 @@ export interface BedCardProps {
   /** Whether the model shows only this bed. */
   isHighlighted?: boolean;
   onHighlight: () => void;
-  /** Opens the spools to choose from for a filament. Leave out for someone who may only look. */
-  onChoose?: (key: string) => void;
+  /**
+   * Opens the spools to choose from for a filament: one more, or one in place of `instead`.
+   * Leave out for someone who may only look.
+   */
+  onChoose?: (key: string, instead?: string[]) => void;
   /** Takes the sliced file of this bed. Leave out for someone who may only look. */
   onAddSliced?: (files: File[]) => void;
   isSaving?: boolean;
@@ -120,25 +123,71 @@ export function BedCard({
             <div className={styles.text}>
               <Text as="p" className={styles.name}>
                 {filamentName(filament.need)}
-                {filament.grams !== undefined && `, ${formatWeight(filament.grams, weightUnit)}`}
               </Text>
+              {filament.grams !== undefined && !isPrinted && (
+                <Text variant="meta" as="p">
+                  {formatWeight(filament.grams, weightUnit)} needed{copies > 1 && ' for each'}
+                </Text>
+              )}
               {!isPrinted && <Spools filament={filament} printers={printers} />}
             </div>
-            {onChoose && !isPrinted && (filament.isShort || filament.spools.length === 0) && (
-              <Button
-                variant="secondary"
-                size="sm"
-                aria-label={`Choose a spool, ${filamentName(filament.need)}, ${title}`}
-                onClick={() => onChoose(filament.need.key)}
-                disabled={isSaving}
-              >
-                Choose
-              </Button>
+            {onChoose && !isPrinted && (
+              <SpoolButtons
+                filament={filament}
+                title={title}
+                onChoose={(instead) => onChoose(filament.need.key, instead)}
+                isSaving={isSaving}
+              />
             )}
           </li>
         ))}
       </ul>
     </Card>
+  );
+}
+
+interface SpoolButtonsProps {
+  filament: BedFilament;
+  /** The name of the bed. */
+  title: string;
+  onChoose: (instead?: string[]) => void;
+  isSaving?: boolean;
+}
+
+/** Chooses a spool, adds one when they aren't enough, or takes another one instead. */
+function SpoolButtons({
+  filament: { need, spools, isShort },
+  title,
+  onChoose,
+  isSaving,
+}: SpoolButtonsProps) {
+  const isChosen = spools.length > 0;
+  const rest = `${filamentName(need)}, ${title}`;
+  return (
+    <div className={styles.buttons}>
+      {(isShort || !isChosen) && (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`${isChosen ? 'Add another spool' : 'Choose a spool'}, ${rest}`}
+          onClick={() => onChoose()}
+          disabled={isSaving}
+        >
+          {isChosen ? 'Add' : 'Choose'}
+        </Button>
+      )}
+      {isChosen && (
+        <Button
+          variant="secondary"
+          size="sm"
+          aria-label={`Change spool, ${rest}`}
+          onClick={() => onChoose(spools.map(({ id }) => id))}
+          disabled={isSaving}
+        >
+          Change
+        </Button>
+      )}
+    </div>
   );
 }
 

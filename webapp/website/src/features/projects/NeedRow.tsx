@@ -119,8 +119,12 @@ export function NeedRow({
         <div className={styles.what}>
           <Text variant="title" as="h3" id={headingId}>
             {name}
-            {need.grams > 0 && `, ${formatWeight(need.grams, weightUnit)}`}
           </Text>
+          {need.grams > 0 && (
+            <Text as="p" className={styles.needed}>
+              {formatWeight(need.grams, weightUnit)} needed
+            </Text>
+          )}
           <Text variant="meta" as="p" className={styles.parts}>
             {partsText(need.parts)}
           </Text>
@@ -147,7 +151,6 @@ export function NeedRow({
                   use={use}
                   printers={printers}
                   weightUnit={weightUnit}
-                  showGrams={need.grams > 0}
                   // With one spool, it's simply all of them.
                   showPrints={uses.length > 1}
                   onRemove={onRemoveSpool && (() => onRemoveSpool(use.spool.id))}
@@ -199,7 +202,6 @@ interface ChosenSpoolProps {
   use: SpoolUse;
   printers: Printer[];
   weightUnit: WeightUnit;
-  showGrams: boolean;
   showPrints: boolean;
   onRemove?: () => void;
   isSaving?: boolean;
@@ -209,14 +211,12 @@ function ChosenSpool({
   use: { spool, availableG, grams, prints, isCloseCall },
   printers,
   weightUnit,
-  showGrams,
   showPrints,
   onRemove,
   isSaving,
 }: ChosenSpoolProps) {
   const place = findSpool(printers, spool.id);
   const where = place ? placeLabel(place.printer, place.slot) : spool.storageLocation;
-  const left = formatWeight(availableG, weightUnit);
 
   return (
     <Card tone="sunken" padding="none" className={styles.spool}>
@@ -236,7 +236,7 @@ function ChosenSpool({
         </Text>
         {showPrints && prints.length > 0 && (
           <Text variant="meta" as="p">
-            For {countNames(prints)}
+            {formatWeight(grams, weightUnit)} for {countNames(prints)}
           </Text>
         )}
         {isCloseCall && (
@@ -246,8 +246,8 @@ function ChosenSpool({
         )}
       </div>
       <div className={styles.amount}>
-        <span className={styles.grams}>{showGrams ? formatWeight(grams, weightUnit) : left}</span>
-        {showGrams && <Text variant="meta">of {left} left</Text>}
+        <span className={styles.grams}>{formatWeight(availableG, weightUnit)}</span>
+        <Text variant="meta">available</Text>
       </div>
       {onRemove && (
         <IconButton

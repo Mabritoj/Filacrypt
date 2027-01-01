@@ -20,6 +20,10 @@
   overflow-wrap: anywhere;
 }
 
+.what .needed {
+  font-weight: 600;
+}
+
 /* A model can have dozens. */
 .parts {
   display: -webkit-box;

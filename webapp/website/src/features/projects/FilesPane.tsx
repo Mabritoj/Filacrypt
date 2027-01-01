@@ -7,11 +7,12 @@ import styles from './ProjectPage.module.css';
 
 export type FilesTab = 'view' | 'files';
 
-export interface FilesPaneProps extends Omit<ModelSectionProps, 'files'> {
+export interface FilesPaneProps extends Omit<ModelSectionProps, 'files' | 'file'> {
   /** How many files the project has. */
   fileCount: number;
   /** Those that can be shown in 3D. Without any, there are only the files. */
   models: ProjectFile[];
+  openModel?: ProjectFile;
   tab: FilesTab;
   onTabChange: (tab: FilesTab) => void;
   addButton: ReactNode;
@@ -23,6 +24,7 @@ export interface FilesPaneProps extends Omit<ModelSectionProps, 'files'> {
 export function FilesPane({
   fileCount,
   models,
+  openModel,
   tab,
   onTabChange,
   addButton,
@@ -31,7 +33,7 @@ export function FilesPane({
 }: FilesPaneProps) {
   const id = useId();
 
-  if (models.length === 0) {
+  if (!openModel) {
     return (
       <div className={styles.pane}>
         <div className={styles.heading}>
@@ -58,7 +60,7 @@ export function FilesPane({
       />
       {/* Kept, or going back to it would download the model again. */}
       <TabPanel tabsId={id} tabId="view" hidden={tab !== 'view'}>
-        <ModelSection {...section} files={models} />
+        <ModelSection {...section} files={models} file={openModel} />
       </TabPanel>
       <TabPanel tabsId={id} tabId="files" hidden={tab !== 'files'}>
         {children}

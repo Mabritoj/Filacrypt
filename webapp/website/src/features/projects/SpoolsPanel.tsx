@@ -15,6 +15,8 @@ export interface SpoolsPanelProps {
   workspaceId: string;
   projectId: string;
   need: AllocatedNeed;
+  /** The chosen ones that the next pick takes the place of. Without any, it's one more. */
+  instead?: string[];
   needs: AllocatedNeed[];
   spools: Spool[];
   printers: Printer[];
@@ -31,6 +33,7 @@ export function SpoolsPanel({
   workspaceId,
   projectId,
   need,
+  instead = [],
   needs,
   spools,
   printers,
@@ -39,8 +42,25 @@ export function SpoolsPanel({
   onClose,
 }: SpoolsPanelProps) {
   const changeFilament = useChangeFilament(workspaceId, projectId);
-  const { close, sameMaterial, others } = suggestSpools(need, needs, spools);
   const ids = (list: Spool[]) => list.map(({ id }) => id);
+  /** What the project comes to with these spools for this filament. */
+  const withSpools = (spoolIds: string[]) =>
+    allocate(
+      needs.map((other) => (other.key === need.key ? { ...other, spoolIds } : other)),
+      spools,
+    );
+  const keyed = (list: AllocatedNeed[]) => list.find(({ key }) => key === need.key)!;
+
+  const chosenIds = ids(need.uses.map(({ spool }) => spool));
+  // Once one was picked they are gone, and the next pick is one more.
+  const leaving = chosenIds.filter((id) => instead.includes(id));
+  const staying = chosenIds.filter((id) => !leaving.includes(id));
+  const before = leaving.length > 0 ? withSpools(staying) : needs;
+  const { close, sameMaterial, others } = suggestSpools(
+    keyed(before),
+    before,
+    spools.filter(({ id }) => !leaving.includes(id)),
+  );
   const choices = useSpoolChoices({
     spools: [...close, ...sameMaterial, ...others],
     printers,
@@ -55,17 +75,19 @@ export function SpoolsPanel({
   });
 
   function add(spool: Spool) {
-    const spoolIds = [...ids(need.uses.map((use) => use.spool)), spool.id];
-    const after = allocate(
-      needs.map((other) => (other.key === need.key ? { ...other, spoolIds } : other)),
-      spools,
-    ).find(({ key }) => key === need.key);
+    const spoolIds = [...staying, spool.id];
+    const { status } = keyed(withSpools(spoolIds));
     changeFilament.mutate([{ ...identityOf(need), spoolIds }], {
-      onSuccess: () => after?.status !== 'short' && onClose(),
+      onSuccess: () => status !== 'short' && onClose(),
     });
   }
 
-  const chosen = listNames(need.uses.map(({ spool }) => spool.materialName));
+  const namesOf = (spoolIds: string[]) =>
+    listNames(
+      need.uses.flatMap(({ spool }) => (spoolIds.includes(spool.id) ? spool.materialName : [])),
+    );
+  const chosen = namesOf(chosenIds);
+  const needed = `Needs ${formatWeight(need.grams, weightUnit)}`;
 
   return (
     <SidePanel
@@ -77,11 +99,13 @@ export function SpoolsPanel({
     >
       <div className={styles.body}>
         <Text tone="muted" role="status">
-          {need.missingG > 0 && need.uses.length > 0
-            ? `${chosen} chosen, ${formatWeight(need.missingG, weightUnit)} to go.`
-            : need.grams > 0
-              ? `Needs ${formatWeight(need.grams, weightUnit)}${chosen && `. ${chosen} chosen`}.`
-              : `Used for: ${partsText(need.parts)}.`}
+          {leaving.length > 0
+            ? `Pick one to use instead of ${namesOf(leaving)}, on every bed with this filament.${need.grams > 0 ? ` ${needed}.` : ''}`
+            : need.missingG > 0 && need.uses.length > 0
+              ? `${chosen} chosen, ${formatWeight(need.missingG, weightUnit)} to go.`
+              : need.grams > 0
+                ? `${needed}${chosen && `. ${chosen} chosen`}.`
+                : `Used for: ${partsText(need.parts)}.`}
         </Text>
         <SpoolPicker
           choices={choices}

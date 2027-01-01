@@ -32,6 +32,7 @@ export function PictureButton({ picture, label, isPressed, onClick }: PictureBut
         interactive
         aria-pressed={isPressed}
         aria-label={label}
+        title="Show in 3D"
         onClick={onClick}
         className={styles.button}
       >
@@ -41,6 +42,12 @@ export function PictureButton({ picture, label, isPressed, onClick }: PictureBut
           <ModelIcon size={28} className={styles.closed} />
         )}
       </Card>
+      {/* Says that there's more to see. Without a picture, the same icon is there already. */}
+      {picture.state === 'drawn' && (
+        <span className={styles.hint} data-active={isPressed}>
+          <ModelIcon size={15} />
+        </span>
+      )}
     </span>
   );
 }

@@ -170,7 +170,8 @@ async function chooseInMenu(menu: string, item: string) {
 describe('filament', () => {
   it('shows what each one is for, and how much of it', async () => {
     await openPage();
-    const blacks = need(/Black PLA, 300 g/);
+    const blacks = need(/^Black PLA$/);
+    expect(blacks.getByText('300 g needed')).toBeInTheDocument();
     expect(blacks.getByText('Base, Arm, clips.gcode')).toBeInTheDocument();
     expect(blacks.getByText('Choose a spool')).toBeInTheDocument();
     expect(blacks.getByText(/isn’t sliced yet: 1 bed of lamp.3mf/)).toBeInTheDocument();
@@ -207,9 +208,10 @@ describe('filament', () => {
     ]);
 
     const list = within(screen.getByRole('list', { name: 'Spools for Black PLA' }));
-    expect(list.getByText('For lamp_base.bgcode')).toBeInTheDocument();
-    expect(list.getByText('For clips.gcode ×2')).toBeInTheDocument();
-    expect(list.getByText('of 210 g left')).toBeInTheDocument();
+    expect(list.getByText('260 g for lamp_base.bgcode')).toBeInTheDocument();
+    expect(list.getByText('40 g for clips.gcode ×2')).toBeInTheDocument();
+    expect(list.getByText('210 g')).toBeInTheDocument();
+    expect(list.getAllByText('available')).toHaveLength(2);
     expect(list.getByRole('link', { name: 'Galaxy Black' })).toHaveAttribute(
       'href',
       '/inventory/spool-galaxy-black',
@@ -540,7 +542,7 @@ describe('files', () => {
     expect(await screen.findByText('2 of 3 printed')).toBeInTheDocument();
     expect(sent[0]).toMatchObject({ path: '/files/file-clips', body: { beds: [{ printed: 2 }] } });
     // Less to print, so less to choose spools for.
-    expect(screen.getByRole('region', { name: /Black PLA, 280 g/ })).toBeInTheDocument();
+    expect(need(/Black PLA/).getByText('280 g needed')).toBeInTheDocument();
 
     click('Undo printed, clips.gcode');
     expect(await screen.findByText('1 of 3 printed')).toBeInTheDocument();
@@ -560,7 +562,7 @@ describe('files', () => {
     await chooseInMenu('lamp.3mf options', 'Set copies');
     fireEvent.change(dialog().getByRole('spinbutton'), { target: { value: '2' } });
     click('Save', dialog());
-    expect(await screen.findByRole('region', { name: /Black PLA, 560 g/ })).toBeInTheDocument();
+    expect(await need(/Black PLA/).findByText('560 g needed')).toBeInTheDocument();
   });
 
   it('takes a sliced file off, or a whole file out', async () => {
@@ -716,34 +718,50 @@ describe('the model in 3D', () => {
     });
     afterEach(() => void Reflect.deleteProperty(Element.prototype, 'scrollIntoView'));
 
-    it('shows only the bed that is picked, up close, until another tab is opened', async () => {
+    it('shows the first bed, or the one that is picked, up close', async () => {
       await openPage();
       await addTwoBeds();
       await view();
-      openTab('By bed');
-      const second = await show('Show only this bed, Bed 2');
       await waitFor(() => expect(drawn()).toEqual(['26272f', 'e8621d']));
       const whole = uniforms.view[0];
-      click('Zoom in');
+      openTab('By bed');
+      expect(await show('Show only this bed, Bed 1')).toHaveAttribute('aria-pressed', 'true');
+      expect(section().getByText('Showing bed 1.')).toBeInTheDocument();
 
+      const second = await show('Show only this bed, Bed 2');
       fireEvent.click(second);
       expect(second).toHaveAttribute('aria-pressed', 'true');
       expect(section().getByText('Showing bed 2.')).toBeInTheDocument();
-      // Only the lid, and not the body before it.
-      expect(drawn()).toEqual(['e8621d', 'e8621d']);
       const close = uniforms.view[0];
       expect(close).not.toBe(whole);
 
       click('Zoom in');
       expect(uniforms.view[0]).toBeCloseTo(close * 1.3);
+      // Drawn twice now: only the lid, and never the body.
+      expect(drawn()).toEqual(['e8621d', 'e8621d']);
       openTab('Filament');
       expect(section().queryByText('Showing bed 2.')).not.toBeInTheDocument();
       expect(drawn()).toEqual(['26272f', 'e8621d']);
       expect(uniforms.view[0]).toBe(whole);
+    });
 
+    it('goes back to the bed from before, and never to a filament', async () => {
+      await openPage();
+      await addTwoBeds();
+      await view();
+      openTab('By bed');
+      fireEvent.click(await show('Show only this bed, Bed 2'));
+      openTab('Filament');
       fireEvent.click(await show('Show only these parts, Orange PETG'));
       openTab('By bed');
-      expect(drawn()).toEqual(['26272f', 'e8621d']);
+      expect(section().getByText('Showing bed 2.')).toBeInTheDocument();
+
+      click('Show everything', section());
+      openTab('Filament');
+      const parts = await show('Show only these parts, Orange PETG');
+      expect(parts).toHaveAttribute('aria-pressed', 'false');
+      openTab('By bed');
+      expect(section().queryByText(/^Showing bed/)).not.toBeInTheDocument();
       expect(await show('Show only this bed, Bed 2')).toHaveAttribute('aria-pressed', 'false');
     });
 
@@ -760,7 +778,7 @@ describe('the model in 3D', () => {
       expect(await screen.findByRole('img', { name: /^vase\.3mf in 3D/ })).toBeInTheDocument();
       expect(section().getByRole('combobox')).toHaveDisplayValue('vase.3mf');
 
-      // Another model from the list shows all of it.
+      // Another model from the list starts at its own first bed.
       fireEvent.click(await show('Show only this bed, Bed 1'));
       expect(await section().findByText('Showing bed 1.')).toBeInTheDocument();
       fireEvent.change(section().getByRole('combobox'), { target: { value: 'file-vase' } });
@@ -953,6 +971,60 @@ describe('by bed', () => {
     await waitFor(() =>
       expect(bed('Bed 2').queryByText('No spool chosen')).not.toBeInTheDocument(),
     );
+  });
+
+  describe('changes a spool', () => {
+    const [black, petg] = mockModel.filaments;
+    const filaments = [
+      { ...black, onBeds: [1] },
+      { ...petg, onBeds: [1, 2] },
+    ];
+    const use = (...spoolIds: string[]) => {
+      project = { ...project!, choices: [{ colorHex: '#000000', materialType: 'PLA', spoolIds }] };
+    };
+    beforeEach(() => {
+      project = { ...mockProject, files: [{ ...mockModel, filaments, beds: [] }] };
+    });
+
+    it('for another one', async () => {
+      use(galaxyBlack.id);
+      await openPage();
+      byBed();
+      click('Change spool, Black PLA, Bed 1');
+      expect(dialog().getByRole('status')).toHaveTextContent(
+        'Pick one to use instead of Galaxy Black, on every bed with this filament.',
+      );
+      expect(dialog().queryByRole('button', { name: /Galaxy Black/ })).not.toBeInTheDocument();
+      fireEvent.click(dialog().getByRole('button', { name: /Jet Black/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(sent[0].body).toMatchObject({ spoolIds: [jetBlack.id] });
+      expect(bed('Bed 1').getByText(/^Jet Black/)).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Choose a spool, Orange PETG, Bed 1' }),
+      ).toBeVisible();
+    });
+
+    it('and asks for one more when that isn’t enough', async () => {
+      const beds = [
+        { name: 'a_bed1.gcode', number: 1, grams: [{ index: 1, grams: 300 }], printed: 0 },
+      ];
+      project = { ...project!, files: [{ ...mockModel, filaments, beds }] };
+      use(galaxyBlack.id);
+      await openPage();
+      byBed();
+      expect(bed('Bed 1').getByText('300 g needed')).toBeInTheDocument();
+      click('Change spool, Black PLA, Bed 1');
+      fireEvent.click(dialog().getByRole('button', { name: /Jet Black/ }));
+      expect(await dialog().findByText('Jet Black chosen, 90 g to go.')).toBeInTheDocument();
+      // Free to pick again.
+      expect(dialog().getByRole('button', { name: /Galaxy Black/ })).toBeEnabled();
+      click('Close', dialog());
+      expect(bed('Bed 1').getByText('Not enough for this bed')).toBeInTheDocument();
+      click('Add another spool, Black PLA, Bed 1');
+      fireEvent.click(dialog().getByRole('button', { name: /Galaxy Black/ }));
+      await waitFor(() => expect(sent).toHaveLength(2));
+      expect(sent[1].body).toMatchObject({ spoolIds: [jetBlack.id, galaxyBlack.id] });
+    });
   });
 
   it('asks for the file again when its beds were never read', async () => {
