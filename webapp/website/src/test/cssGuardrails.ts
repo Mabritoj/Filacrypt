@@ -7,14 +7,14 @@
 export interface CssViolations {
   /** Hex, rgb()/rgba() or hsl()/hsla() literals -- use a var(--color-*) token. */
   colors: number;
-  /** 'Hanken Grotesk' / 'JetBrains Mono' written out -- use a font token. */
+  /** 'Hanken Grotesk', 'JetBrains Mono' or 'Barlow Condensed' written out -- use a font token. */
   fonts: number;
   /** `outline: none|0` that removes the keyboard focus ring without a replacement. */
   focusSuppressions: number;
 }
 
 const COLOR_LITERAL = /#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/g;
-const FONT_LITERAL = /'Hanken Grotesk'|'JetBrains Mono'/g;
+const FONT_LITERAL = /'Hanken Grotesk'|'JetBrains Mono'|'Barlow Condensed'/g;
 // Innermost `selector { declarations }` blocks. An @media wrapper's own
 // brace is skipped because its body contains braces, so each nested rule is
 // still matched with its own selector.

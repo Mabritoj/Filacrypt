@@ -5,12 +5,8 @@
   flex-direction: column;
   gap: 24px;
   padding: clamp(20px, 2.6vw, 36px);
-  background: linear-gradient(
-    160deg,
-    var(--color-hero-surface-lit),
-    var(--color-hero-surface-to) 85%
-  );
-  border: 1px solid var(--color-hero-border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-2xl);
 }
 
@@ -25,7 +21,7 @@
   justify-content: space-between;
   gap: 16px;
   padding-top: 20px;
-  border-top: 1px solid var(--color-hero-border);
+  border-top: 1px solid var(--color-border);
 }
 
 .name {
@@ -55,7 +51,7 @@
 .weight {
   font: 800 var(--text-display-2) / 1 var(--font-sans);
   letter-spacing: -0.03em;
-  color: var(--color-brand-hover);
+  color: var(--color-brand);
 }
 
 .controls {
@@ -68,17 +64,7 @@
 .slider {
   flex: 1 1 220px;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   font: 600 var(--text-lg) / 1.5 var(--font-sans);
-}
-
-.slider input {
-  width: 100%;
-  height: 44px;
-  margin: 0;
-  accent-color: var(--color-brand);
-  cursor: pointer;
 }
 
 .swatches {

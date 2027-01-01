@@ -75,7 +75,7 @@ export interface UsageHistoryProps {
 /** What a spool was used for: every print, and every weight set by hand. */
 export function UsageHistory({ workspaceId, spool, canUpdate }: UsageHistoryProps) {
   const { weightUnit } = usePreferences();
-  const { data: events, isLoadingError } = useUsageEvents(workspaceId, spool.id);
+  const { data: events, isLoadingError, refetch } = useUsageEvents(workspaceId, spool.id);
   const [moving, setMoving] = useState<PrintEvent | null>(null);
 
   // A notification links straight here, also from the same page.
@@ -114,7 +114,7 @@ export function UsageHistory({ workspaceId, spool, canUpdate }: UsageHistoryProp
       </div>
       {isLoadingError && (
         <div className={styles.notice}>
-          <ErrorMessage message="The history didn't load. Reload the page to try again." />
+          <ErrorMessage message="The history didn't load." onRetry={() => void refetch()} />
         </div>
       )}
       {!entries && !isLoadingError && (

@@ -56,7 +56,7 @@ it('says how much is missing', () => {
   expect(outcome(need([260], []))).toMatchObject({ status: 'open', missingG: 260 });
 });
 
-it('keeps prints whole when they can be, also when the obvious way doesn’t work', () => {
+it("keeps prints whole when they can be, also when the obvious way doesn't work", () => {
   // Filling x first with 60 and 30 leaves no whole place for the rest.
   expect(
     outcome(need([60, 50, 50, 30], ['x', 'y']), spool('x', 100), spool('y', 90)),
@@ -67,7 +67,7 @@ it('keeps prints whole when they can be, also when the obvious way doesn’t wor
   });
 });
 
-it('names the print that needs a change of spool when they can’t', () => {
+it("names the print that needs a change of spool when they can't", () => {
   expect(outcome(need([260], ['x', 'y']), spool('x', 210), spool('y', 400))).toMatchObject({
     status: 'ready',
     uses: { x: '', y: 'a' },
@@ -101,7 +101,7 @@ it('counts a spool once when two filaments use it', () => {
   expect(second.uses[0].availableG).toBe(100);
 });
 
-it('doesn’t judge what it can’t count', () => {
+it("doesn't judge what it can't count", () => {
   const unknown = { uncounted: ['lamp.3mf'] };
   expect(outcome(need([], ['x'], unknown), spool('x', 5)).status).toBe('chosen');
   expect(outcome(need([100], ['x'], unknown), spool('x', 500)).status).toBe('chosen');

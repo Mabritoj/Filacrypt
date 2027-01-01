@@ -8,13 +8,14 @@ import { AppHeader } from '../../components/AppHeader';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
-import { ErrorMessage } from '../../components/ErrorMessage';
 import { PlusIcon } from '../../components/icons';
+import { LoadError } from '../../components/LoadError';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament, isOwnerOrAdmin } from '../../utils/permissions';
+import { retryFailed } from '../../utils/retryFailed';
 import { LogPrintPanel } from '../prints/LogPrintPanel';
 import { WaitingPrints } from '../prints/WaitingPrints';
 import { LoadPanel } from './LoadPanel';
@@ -49,10 +50,13 @@ export function PrintersPage() {
   const { data: spools } = spoolsQuery;
   const { data: workspace } = workspaceQuery;
 
-  if (printersQuery.isLoadingError || spoolsQuery.isLoadingError || workspaceQuery.isError) {
+  if (printersQuery.isLoadingError || spoolsQuery.isLoadingError || workspaceQuery.isLoadingError) {
     return (
       <PageShell centered header={<AppHeader />}>
-        <ErrorMessage message="Something went wrong loading your printers." />
+        <LoadError
+          message="Your printers didn't load."
+          onRetry={() => retryFailed([printersQuery, spoolsQuery, workspaceQuery])}
+        />
       </PageShell>
     );
   }
@@ -108,7 +112,7 @@ export function PrintersPage() {
       <WaitingPrints workspaceId={workspaceId} canUpdate={canLoad} />
 
       {printers.length === 0 ? (
-        <EmptyState title="No printers yet" action={canManage && addButton}>
+        <EmptyState picture="printers" title="No printers yet" action={canManage && addButton}>
           {canManage
             ? 'Add a printer to keep track of which spool is loaded in it.'
             : 'An owner or admin of this workspace can add one.'}

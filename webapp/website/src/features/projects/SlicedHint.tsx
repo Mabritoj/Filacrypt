@@ -26,14 +26,14 @@ const isLeft = (file: ProjectFile) =>
 
 /** What isn't sliced, as the start of a sentence. */
 function unsliced(files: ProjectFile[]): string {
-  if (files.length > 1) return `${listNames(files.map(({ name }) => name))} aren’t sliced yet.`;
+  if (files.length > 1) return `${listNames(files.map(({ name }) => name))} aren't sliced yet.`;
   const [file] = files;
-  if (file.beds.length === 0) return `${file.name} isn’t sliced yet.`;
+  if (file.beds.length === 0) return `${file.name} isn't sliced yet.`;
   const left = file.bedCount - file.beds.length;
   const numbers = unslicedBeds(file);
   return left === 1
-    ? `${numbers ? `Bed ${numbers[0]}` : 'One bed'} of ${file.name} isn’t sliced yet.`
-    : `${left} beds of ${file.name} aren’t sliced yet.`;
+    ? `${numbers ? `Bed ${numbers[0]}` : 'One bed'} of ${file.name} isn't sliced yet.`
+    : `${left} beds of ${file.name} aren't sliced yet.`;
 }
 
 /** Says why there are no grams, or not all of them, and takes the files that have them. */

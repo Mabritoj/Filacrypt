@@ -196,7 +196,7 @@ export async function readShapes(file: Blob, signal?: AbortSignal): Promise<Shap
     });
   }
   for (const { id, matrix, bed } of printed) place({ id, matrix }, looks.ofItem(id), bed);
-  if (placed.length === 0) throw new UnreadableFile('There’s nothing to print in this file.');
+  if (placed.length === 0) throw new UnreadableFile("There's nothing to print in this file.");
 
   const close = closeGaps(placed);
   return {

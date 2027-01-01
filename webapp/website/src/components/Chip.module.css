@@ -36,7 +36,7 @@
 }
 
 .chip[aria-pressed='true'] {
-  background: var(--color-brand);
+  background: var(--color-brand-fill);
   border-color: var(--color-brand);
   color: var(--color-brand-ink);
 }

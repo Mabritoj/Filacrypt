@@ -22,7 +22,7 @@ const adding = (model: ProjectFile, ...added: Bed[]) => ({
 });
 
 describe('bedChoices', () => {
-  it('asks only when the name doesn’t tell', () => {
+  it("asks only when the name doesn't tell", () => {
     const model = file();
     const changes = adding(model, bed('lamp_bed2.bgcode'), bed('renamed.bgcode'));
     expect(bedChoices(changes, [model])).toEqual([
@@ -54,7 +54,7 @@ describe('bedChoices', () => {
     expect(bedChoices(changes, [model], new Set(['lamp_bed3.bgcode']))).toHaveLength(1);
   });
 
-  it('starts with the only bed that’s left', () => {
+  it("starts with the only bed that's left", () => {
     const model = file([bed('a', { number: 1 }), bed('b', { number: 3 })]);
     const choices = bedChoices(adding(model, bed('c')), [model]);
     expect([...chosenBeds(choices, new Map()).values()]).toEqual([2]);

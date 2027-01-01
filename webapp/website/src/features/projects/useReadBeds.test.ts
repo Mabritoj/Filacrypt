@@ -9,7 +9,7 @@ it('matches filaments by their place, also after a color change', () => {
   expect(bedsFor(saved, { bedCount: 2, filaments })).toEqual([[1], [1, 2], [2]]);
 });
 
-it('gives nothing when it isn’t known for every filament', () => {
+it("gives nothing when it isn't known for every filament", () => {
   const filaments = [filament(1, [1]), filament(1, [2]), filament(2)];
   expect(bedsFor(saved, { bedCount: 2, filaments })).toBeNull();
   expect(bedsFor(saved, { bedCount: 2, filaments: filaments.slice(0, 2) })).toBeNull();

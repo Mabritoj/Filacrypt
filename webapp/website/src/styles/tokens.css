@@ -15,6 +15,8 @@
   /* Type. Families are the only place the font names appear. */
   --font-sans: 'Hanken Grotesk', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  /* The landing page's headlines and the link preview, never the app itself. */
+  --font-display: 'Barlow Condensed', 'Arial Narrow', system-ui, sans-serif;
 
   --text-2xs: 10px; /* micro labels */
   --text-xs: 11px; /* eyebrows, badges, field labels */
@@ -28,13 +30,15 @@
   --text-4xl: 28px; /* page <h1> */
   --text-display-1: 32px; /* detail hero, marketing section titles */
   --text-display-2: 40px; /* big numbers, marketing CTA */
-  --text-display-3: clamp(44px, 5.6vw, 80px); /* landing hero only */
 
-  /* Marketing type (Landing). Fluid, so it needs no per-breakpoint overrides. */
+  /* Marketing type (Landing). Fluid, so it needs no per-breakpoint overrides.
+     The headlines are set in --font-display, which is narrow: it needs to be
+     about 1.4 times the size of --font-sans to look as big. */
   --text-marketing-body: 16px;
   --text-marketing-lead: 19px;
-  --text-marketing-title: clamp(32px, 3.4vw, 48px);
-  --text-marketing-cta: clamp(36px, 4.4vw, 60px);
+  --text-marketing-title: clamp(42px, 4.6vw, 64px);
+  --text-marketing-cta: clamp(48px, 6vw, 84px);
+  --text-marketing-hero: clamp(60px, 8.4vw, 120px);
 
   /* Space: 4px base. For new and rebuilt components; existing modules
      move onto it as they're rebuilt in later phases. */
@@ -78,17 +82,12 @@
   --duration-base: 180ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
-  /* Marketing / auth extras (Landing, Login). Those pages always sit in a
-     data-theme="dark" subtree and use its colors; these are the additions. */
-  --color-hero-surface-from: #3a3632;
-  --color-hero-surface-to: #2a2b2e;
-  --color-hero-surface-lit: #4a4038; /* top of the hero spool card */
-  --color-hero-glow: #35291f; /* copper light behind the page */
-  --color-hero-border: #6b6259;
-
   /* Numerals on the spool scale, whose plate is light in both themes. */
   --spool-scale: #ece8e2;
   --spool-scale-ink: #22201c;
+
+  /* The outlines of a spool drawn like the brand's pictures. */
+  --spool-ink: #1d1f22;
 }
 
 /*
@@ -105,6 +104,11 @@
   subtree can opt into one -- e.g. <div data-theme="dark"> on the always-dark
   marketing pages. Such a subtree must also set `color: var(--color-text)`:
   `color` inherits its computed value from outside, not the redefined token.
+
+  Copper comes in two. --color-brand-fill, with --color-brand-ink on it, is
+  behind words and icons: buttons, a picked option, a count. It is the same in
+  both themes. --color-brand is for copper on its own: text, lines, bars, rings.
+  The light theme needs it darker, or it couldn't be read on white.
 */
 :root,
 [data-theme='dark'] {
@@ -122,7 +126,8 @@
   --color-text-subtle: #a3a7ae;
   --color-brand: #e0935a;
   --color-brand-hover: #eda874;
-  --color-brand-deep: #8f5024;
+  --color-brand-fill: #e0935a;
+  --color-brand-fill-hover: #eda874;
   --color-brand-ink: #1b1008;
   --color-knob: #ffffff;
   /* Needs attention but not an error: low stock, unhealthy tag. */
@@ -166,8 +171,9 @@
   --color-text-subtle: #636871;
   --color-brand: #a5501a;
   --color-brand-hover: #8a4012;
-  --color-brand-deep: #74360f;
-  --color-brand-ink: #ffffff;
+  --color-brand-fill: #e0935a;
+  --color-brand-fill-hover: #d5864b;
+  --color-brand-ink: #1b1008;
   --color-knob: #ffffff;
   --color-warning: #7a5800;
   --color-warning-bg: #fbf1d6;

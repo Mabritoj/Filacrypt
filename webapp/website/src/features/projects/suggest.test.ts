@@ -99,7 +99,7 @@ it('counts what another filament of the project takes', () => {
   expect(suggest([black(100), other], spools).close).toEqual(['free', 'shared']);
 });
 
-it('takes any material when the file doesn’t name one, and has no close ones without a color', () => {
+it("takes any material when the file doesn't name one, and has no close ones without a color", () => {
   const spools = [spool('jet', JET, { materialType: 'PETG' }), spool('white', '#ffffff')];
   expect(suggest([black(0, [], { materialType: undefined })], spools)).toEqual({
     close: ['jet'],

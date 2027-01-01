@@ -70,7 +70,8 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     return (
       <PageShell centered>
         <EmptyState
-          title="Something went wrong."
+          picture="error"
+          title="Something went wrong"
           titleAs="h1"
           action={<Button onClick={() => window.location.reload()}>Reload page</Button>}
         >

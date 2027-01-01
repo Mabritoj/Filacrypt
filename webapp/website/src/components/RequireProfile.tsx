@@ -2,6 +2,8 @@ import { useEffect, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useUser } from '../api/user';
 import { useThemeStore } from '../stores/themeStore';
+import { retryFailed } from '../utils/retryFailed';
+import { LoadError } from './LoadError';
 import { LoadingSpool } from './LoadingSpool';
 import { PageShell } from './PageShell';
 import { RequireAuth } from './RequireAuth';
@@ -39,7 +41,7 @@ function ProfileGate({ children }: RequireProfileProps) {
   if (userQuery.isError) {
     return (
       <PageShell centered>
-        Something went wrong loading your profile. Please refresh the page.
+        <LoadError message="Your profile didn't load." onRetry={() => retryFailed([userQuery])} />
       </PageShell>
     );
   }

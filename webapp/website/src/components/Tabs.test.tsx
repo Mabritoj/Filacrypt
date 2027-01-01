@@ -16,6 +16,19 @@ describe('Tabs', () => {
     expect(screen.getByRole('tab', { name: 'Members' })).toHaveAttribute('aria-selected', 'false');
   });
 
+  it('brings an open tab that is past the edge into view', () => {
+    const boxes: Record<string, [number, number]> = { tablist: [0, 100], tab: [80, 150] };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const [left, right] = boxes[this.getAttribute('role') ?? ''] ?? [0, 0];
+      return new DOMRect(left, 0, right - left, 20);
+    });
+    renderWithProviders(<Tabs tabs={tabs} activeId="members" onChange={vi.fn()} />);
+
+    expect(screen.getByRole('tablist').scrollLeft).toBe(50);
+  });
+
   it('calls onChange with the clicked tab id', () => {
     const onChange = vi.fn();
     renderWithProviders(<Tabs tabs={tabs} activeId="general" onChange={onChange} />);

@@ -49,10 +49,10 @@
 }
 
 .outline {
-  background: var(--color-surface);
+  background: var(--color-bg);
   border-color: var(--color-border-strong);
 }
 
 .outline:hover:not(:disabled) {
-  background: var(--color-chip);
+  background: var(--color-surface);
 }

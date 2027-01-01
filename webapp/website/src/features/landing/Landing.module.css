@@ -1,10 +1,7 @@
 .page {
+  composes: ground from '../../styles/halftone.module.css';
   color: var(--color-text);
   min-height: 100%;
-  background:
-    radial-gradient(1200px 900px at 88% 0, var(--color-hero-glow), transparent 72%),
-    radial-gradient(1200px 620px at 50% 100%, var(--color-hero-glow), transparent 74%),
-    var(--color-bg);
 }
 
 .container {
@@ -59,13 +56,13 @@
 
 .heroTitle {
   margin: 0;
-  font: 800 var(--text-display-3) / 1 var(--font-sans);
-  letter-spacing: -0.035em;
+  font: 700 var(--text-marketing-hero) / 0.95 var(--font-display);
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
 .heroSubtitle {
-  margin: 28px 0 0;
+  margin: 32px 0 0;
   max-width: 480px;
   font: 500 var(--text-marketing-lead) / 1.55 var(--font-sans);
   color: var(--color-text-muted-2);
@@ -102,8 +99,9 @@
 
 .sectionTitle {
   margin: 0 0 40px;
-  font: 700 var(--text-marketing-title) / 1.08 var(--font-sans);
-  letter-spacing: -0.025em;
+  text-wrap: balance;
+  font: 700 var(--text-marketing-title) / 1 var(--font-display);
+  letter-spacing: -0.005em;
 }
 
 /* how it works */
@@ -119,9 +117,16 @@
 
 .stepCard {
   padding: 28px;
-  background: linear-gradient(160deg, var(--color-hero-surface-from), var(--color-hero-surface-to));
-  border: 1px solid var(--color-hero-border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-xl);
+}
+
+.stepPicture {
+  display: grid;
+  place-items: center;
+  height: 210px;
+  margin-bottom: 24px;
 }
 
 .stepNumber {
@@ -131,7 +136,7 @@
   width: 44px;
   height: 44px;
   border-radius: var(--radius-md);
-  background: var(--color-brand);
+  background: var(--color-brand-fill);
   font: 800 var(--text-2xl) var(--font-sans);
   color: var(--color-brand-ink);
 }
@@ -155,8 +160,8 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   overflow: hidden;
-  background: var(--color-hero-border);
-  border: 1px solid var(--color-hero-border);
+  background: var(--color-border);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-2xl);
 }
 
@@ -231,7 +236,7 @@
   gap: clamp(32px, 5vw, 72px);
   align-items: center;
   padding: clamp(28px, 4.5vw, 64px);
-  background: var(--color-brand);
+  background: var(--color-brand-fill);
   border-radius: var(--radius-2xl);
   color: var(--color-brand-ink);
 }
@@ -242,8 +247,8 @@
 
 .standardTitle {
   margin: 0 0 18px;
-  font: 700 var(--text-marketing-title) / 1.08 var(--font-sans);
-  letter-spacing: -0.025em;
+  font: 700 var(--text-marketing-title) / 1 var(--font-display);
+  letter-spacing: -0.005em;
 }
 
 .standardBody {
@@ -291,8 +296,8 @@
 
 .finalCtaTitle {
   margin: 56px 0 0;
-  font: 800 var(--text-marketing-cta) / 1.04 var(--font-sans);
-  letter-spacing: -0.03em;
+  font: 700 var(--text-marketing-cta) / 0.98 var(--font-display);
+  letter-spacing: -0.01em;
   text-wrap: balance;
 }
 
@@ -311,7 +316,7 @@
   justify-content: space-between;
   gap: 12px 24px;
   padding: 24px 0 40px;
-  border-top: 1px solid var(--color-hero-border);
+  border-top: 1px solid var(--color-border);
 }
 
 .footerBrand {
@@ -333,10 +338,28 @@
   .navLinks {
     gap: 18px;
   }
+
+  /* One to a row, so the picture goes beside its words. */
+  .stepCard {
+    display: grid;
+    grid-template-columns: minmax(0, 300px) minmax(0, 1fr);
+    gap: 32px;
+    align-items: center;
+  }
+
+  .stepPicture {
+    height: auto;
+    margin-bottom: 0;
+  }
 }
 
 @media (max-width: 640px) {
   .navLinks .navLink {
     display: none;
+  }
+
+  .stepCard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
 }

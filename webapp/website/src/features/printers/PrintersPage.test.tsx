@@ -186,11 +186,15 @@ describe('PrintersPage', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading printers…');
   });
 
-  it('says so when they cannot be loaded', async () => {
-    server.use(http.get(`${API}/printers`, () => new HttpResponse(null, { status: 500 })));
+  it('says so when they cannot be loaded, and tries again', async () => {
+    server.use(
+      http.get(`${API}/printers`, () => new HttpResponse(null, { status: 500 }), { once: true }),
+    );
     renderWithProviders(<PrintersPage />);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('loading your printers');
+    expect(await screen.findByRole('alert')).toHaveTextContent("Your printers didn't load.");
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Printers' })).toBeInTheDocument();
   });
 
   it('lets someone who may not update filament look, but not change anything', async () => {

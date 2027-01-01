@@ -458,7 +458,7 @@ describe('FilamentDetail', () => {
       server.use(http.get(`${API}/printers`, failWith('nope')));
       await openSpool();
 
-      expect(await screen.findByText(/checking which printer/)).toBeInTheDocument();
+      expect(await screen.findByText(/^Your printers didn't load\./)).toBeInTheDocument();
     });
   });
 
@@ -716,12 +716,12 @@ describe('FilamentDetail', () => {
     renderAtSpool('spool-galaxy-black');
 
     expect(await screen.findByText(/something went wrong/i)).toBeInTheDocument();
-    expect(screen.queryByText('Spool not found.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Spool not found')).not.toBeInTheDocument();
   });
 
   it('shows a not-found state for an unknown spool id', async () => {
     renderAtSpool('does-not-exist');
-    expect(await screen.findByText('Spool not found.')).toBeInTheDocument();
+    expect(await screen.findByText('Spool not found')).toBeInTheDocument();
   });
 
   it('shows the header while spool data is still loading', async () => {

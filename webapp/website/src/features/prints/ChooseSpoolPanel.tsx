@@ -11,6 +11,7 @@ import { NumberInput } from '../../components/NumberInput';
 import { SidePanel } from '../../components/SidePanel';
 import { Text } from '../../components/Text';
 import { formatUsedWeight } from '../../utils/units';
+import { retryFailed } from '../../utils/retryFailed';
 import { SpoolPicker } from '../printers/SpoolPicker';
 import { groupByPlace, useSpoolChoices } from '../printers/useSpoolChoices';
 import { printPlaceLabel } from './printText';
@@ -27,8 +28,10 @@ export interface ChooseSpoolPanelProps {
 /** Chooses which spool a print used: one tap on a spool saves it and closes the panel. */
 export function ChooseSpoolPanel({ workspaceId, print, from, onClose }: ChooseSpoolPanelProps) {
   const { weightUnit } = usePreferences();
-  const { data: spools, isLoadingError: spoolsFailed } = useSpools(workspaceId);
-  const { data: printers, isLoadingError: printersFailed } = usePrinters(workspaceId);
+  const spoolsQuery = useSpools(workspaceId);
+  const printersQuery = usePrinters(workspaceId);
+  const { data: spools } = spoolsQuery;
+  const { data: printers } = printersQuery;
   const assignSpool = useAssignSpool(workspaceId);
   const [gramsToMove, setGramsToMove] = useState(String(print.usedWeightG));
 
@@ -101,8 +104,11 @@ export function ChooseSpoolPanel({ workspaceId, print, from, onClose }: ChooseSp
             />
           </Field>
         )}
-        {spoolsFailed || printersFailed ? (
-          <ErrorMessage message="Something went wrong loading your spools." />
+        {spoolsQuery.isLoadingError || printersQuery.isLoadingError ? (
+          <ErrorMessage
+            message="Your spools didn't load."
+            onRetry={() => retryFailed([spoolsQuery, printersQuery])}
+          />
         ) : !spools || !printers ? (
           <LoadingSpool message="Loading spools…" size="sm" />
         ) : (

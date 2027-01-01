@@ -4,6 +4,8 @@
 .panel {
   --color-brand: var(--color-chat);
   --color-brand-hover: var(--color-chat-hover);
+  --color-brand-fill: var(--color-chat);
+  --color-brand-fill-hover: var(--color-chat-hover);
   --color-brand-ink: var(--color-chat-ink);
   --color-focus-ring: var(--color-chat);
 }
@@ -21,7 +23,7 @@
   height: 52px;
   border: none;
   border-radius: 50%;
-  background: var(--color-brand);
+  background: var(--color-brand-fill);
   color: var(--color-brand-ink);
   cursor: pointer;
   box-shadow: var(--shadow-raised);
@@ -81,7 +83,7 @@
   max-width: 85%;
   padding: 8px 12px;
   border-radius: var(--radius-lg);
-  background: var(--color-brand);
+  background: var(--color-brand-fill);
   color: var(--color-brand-ink);
 }
 

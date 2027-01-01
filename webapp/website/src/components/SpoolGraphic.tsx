@@ -14,6 +14,8 @@ export interface SpoolGraphicProps {
   netWeightG: number;
   /** The gram scale across the flange. Turn off where the drawing is only decoration. */
   showScale?: boolean;
+  /** Ink outlines, like the brand's pictures: for the landing and sign-in pages. */
+  inked?: boolean;
   /** Layout only: set `max-width` here, the drawing scales to fit. */
   className?: string;
 }
@@ -28,6 +30,7 @@ export function SpoolGraphic({
   remainingWeightG,
   netWeightG,
   showScale = true,
+  inked = false,
   className,
 }: SpoolGraphicProps) {
   const clipId = useId();
@@ -35,7 +38,11 @@ export function SpoolGraphic({
   const radius = windingRadius(fractionOf(remainingWeightG));
 
   return (
-    <svg viewBox="0 0 400 400" className={cx(styles.spool, className)} aria-hidden="true">
+    <svg
+      viewBox="0 0 400 400"
+      className={cx(styles.spool, inked && styles.inked, className)}
+      aria-hidden="true"
+    >
       <defs>
         <clipPath id={clipId}>
           <circle cx={CENTER} cy={CENTER} r={radius} />

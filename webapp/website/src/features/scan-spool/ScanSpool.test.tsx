@@ -452,7 +452,7 @@ describe('ScanSpool', () => {
     );
     renderScanSpoolRaw();
 
-    expect(await screen.findByText(/went wrong loading your workspace/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^Your workspace didn't load\./)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add to inventory' })).not.toBeInTheDocument();
   });
 });

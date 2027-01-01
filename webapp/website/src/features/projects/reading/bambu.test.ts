@@ -28,14 +28,14 @@ describe('a Bambu Studio project', () => {
     });
   });
 
-  it('takes the filament of the whole for a part that has none of its own, and its name when it’s the only one', async () => {
+  it("takes the filament of the whole for a part that has none of its own, and its name when it's the only one", async () => {
     expect(await usedBy('a.3mf', { config: oneObject(bambuPart(1), { extruder: 2 }) })).toEqual({
       2: ['Lamp'],
     });
     expect(await usedBy('a.3mf', { config: oneObject('', {}) })).toEqual({ 1: ['Lamp'] });
   });
 
-  it('has the filament for one kind of line, also when it’s chosen for the whole project', async () => {
+  it("has the filament for one kind of line, also when it's chosen for the whole project", async () => {
     const config = oneObject(
       bambuPart(1, { name: 'A', wall_filament: 3 }) + bambuPart(2, { name: 'B', extruder: 2 }),
     );
@@ -57,7 +57,7 @@ describe('a Bambu Studio project', () => {
     });
   });
 
-  it('leaves out what isn’t printed, and has what a modifier changes', async () => {
+  it("leaves out what isn't printed, and has what a modifier changes", async () => {
     const config = oneObject(
       bambuPart(1, { extruder: 2 }) +
         bambuPart(5, { extruder: 3 }, 'modifier_part') +
@@ -169,7 +169,7 @@ describe('with several plates', () => {
     ]);
   });
 
-  it('is one bed when the file doesn’t say what is where', async () => {
+  it("is one bed when the file doesn't say what is where", async () => {
     expect((await read('a.3mf', { config, model: model(item(1), item(2)) })).bedCount).toBe(1);
   });
 });
@@ -183,15 +183,15 @@ it.each([
   [
     'a sliced file',
     { config: bambuPlate(1, [], { gcode_file: 'Metadata/plate_1.gcode' }), model: '<build/>' },
-    'Sliced files from Bambu Studio and OrcaSlicer can’t be read yet. Add the project they were made from.',
+    "Sliced files from Bambu Studio and OrcaSlicer can't be read yet. Add the project they were made from.",
   ],
-  ['a shape that isn’t there', { shapes: {} }, 'This file is damaged.'],
+  ["a shape that isn't there", { shapes: {} }, 'This file is damaged.'],
   [
     'settings that break off',
     { more: { 'Metadata/project_settings.config': '{' } },
     'This file is damaged.',
   ],
-])('says why it can’t be read: %s', async (_what, options, message) => {
+])("says why it can't be read: %s", async (_what, options, message) => {
   await expect(read('a.3mf', options)).rejects.toMatchObject({ name: 'UnreadableFile', message });
 });
 

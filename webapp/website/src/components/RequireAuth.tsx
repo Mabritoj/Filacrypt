@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useSession } from '../hooks/useSession';
+import { LoadError } from './LoadError';
 import { LoadingSpool } from './LoadingSpool';
 import { PageShell } from './PageShell';
 
@@ -23,7 +24,10 @@ export function RequireAuth({ children }: RequireAuthProps) {
     case 'error':
       return (
         <PageShell centered>
-          Something went wrong signing you in. Please refresh the page.
+          <LoadError
+            message="Signing you in didn't work."
+            onRetry={() => window.location.reload()}
+          />
         </PageShell>
       );
     case 'signedOut':

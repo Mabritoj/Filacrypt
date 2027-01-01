@@ -79,6 +79,21 @@ describe('AccountSettings', () => {
     expect(screen.getByDisplayValue(String(mockWorkspace.defaultDiameterMm))).toBeInTheDocument();
   });
 
+  it('says so when they do not load, and tries again', async () => {
+    renderAccountSettings();
+    server.use(
+      http.get(
+        `${import.meta.env.VITE_API_URL}/workspaces/ws-1`,
+        () => new HttpResponse(null, { status: 500 }),
+        { once: true },
+      ),
+    );
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Your settings didn't load.");
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(mockUser.username)).toBeInTheDocument();
+  });
+
   it('saves edited preference and inventory-default changes together', async () => {
     const { queryClient } = renderAccountSettings();
     await screen.findByText(mockUser.name);

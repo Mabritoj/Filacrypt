@@ -62,7 +62,7 @@ describe('filamentNeeds', () => {
     expect(needsOf({ ...mockModel, bedCount: 1 }).map(filamentName)).toEqual(['Black PLA']);
   });
 
-  it('doesn’t know the grams of a color change, which the file gives together', () => {
+  it("doesn't know the grams of a color change, which the file gives together", () => {
     const [black, white] = needsOf({
       ...mockSliced,
       filaments: [
@@ -129,7 +129,7 @@ describe('the beds of a model', () => {
     expect(bedNumber(mockModel, bed('shade.bgcode', 2))).toBeUndefined();
   });
 
-  it('leave a filament out of what isn’t counted when the bed that’s left doesn’t use it', () => {
+  it("leave a filament out of what isn't counted when the bed that's left doesn't use it", () => {
     expect(unslicedBeds(read)).toEqual([2]);
     const [blackNeed, orangeNeed] = needsOf(read);
     expect(blackNeed.uncounted).toEqual([]);
@@ -158,7 +158,7 @@ describe('how often each bed is printed', () => {
     expect(withCopies({ ...file, bedCount: 1 }, [1], 4)).toEqual({ copies: 4 });
   });
 
-  it('is set for the others together when it isn’t known which they are', () => {
+  it("is set for the others together when it isn't known which they are", () => {
     expect(withCopies({ ...file, bedCopies: [4, 1, 1] }, [], 3)).toEqual({
       copies: 3,
       bedCopies: [4, 3, 3],

@@ -70,7 +70,7 @@ export function BedPictures({
                 <LoadingSpool size="sm" message="Drawing…" />
               ) : (
                 <Text variant="meta">
-                  {chosen === undefined ? 'Choose a bed to see it' : 'There’s nothing on it'}
+                  {chosen === undefined ? 'Choose a bed to see it' : "There's nothing on it"}
                 </Text>
               )}
             </div>
