@@ -378,9 +378,15 @@ describe('managing printers', () => {
     click('Add printer');
     const dialog = within(screen.getByRole('dialog', { name: 'Add printer' }));
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: ' XL ' } });
-    click('5', dialog);
-    expect(dialog.getByLabelText('Spools it holds at once')).toHaveValue(5);
-    fireEvent.click(dialog.getByRole('radio', { name: 'Tools' }));
+    const choices = within(dialog.getByRole('radiogroup', { name: 'Spools it holds at once' }));
+    expect(choices.getAllByRole('radio').map((choice) => choice.textContent)).toEqual([
+      ...['1', '4', '5', '8', 'Other'],
+    ]);
+    expect(dialog.queryByRole('radio', { name: 'Tool' })).not.toBeInTheDocument();
+    fireEvent.click(choices.getByRole('radio', { name: '5' }));
+    expect(dialog.queryByLabelText('How many')).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('radio', { name: 'Tool' }));
+    expect(dialog.getByText('Filacrypt will say “XL, tool 2”.')).toBeInTheDocument();
     click('Add printer', dialog);
 
     expect(await screen.findByRole('region', { name: 'XL' })).toHaveTextContent(
@@ -410,17 +416,28 @@ describe('managing printers', () => {
     click('MK3.9 options');
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit printer' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Edit printer' }));
-    fireEvent.change(dialog.getByLabelText('Spools it holds at once'), { target: { value: '1' } });
+    expect(dialog.getByRole('radio', { name: '5' })).toBeChecked();
+    fireEvent.click(dialog.getByRole('radio', { name: '1' }));
     click('Save changes', dialog);
     expect(await dialog.findByRole('alert')).toHaveTextContent('Unload slot 2');
 
-    fireEvent.change(dialog.getByLabelText('Spools it holds at once'), { target: { value: '2' } });
+    fireEvent.click(dialog.getByRole('radio', { name: 'Other' }));
+    const count = dialog.getByLabelText('How many');
+    expect(count).toBeInvalid();
+    fireEvent.change(count, { target: { value: '21' } });
+    expect(count).toBeInvalid();
+    fireEvent.change(count, { target: { value: '2' } });
+    expect(count).toBeValid();
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'MMU' } });
     click('Save changes', dialog);
 
     expect(await screen.findByRole('region', { name: 'MMU' })).toHaveTextContent(
       '1 of 2 slots loaded',
     );
+    click('MMU options');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit printer' }));
+    expect(screen.getByRole('radio', { name: 'Other' })).toBeChecked();
+    expect(screen.getByLabelText('How many')).toHaveValue(2);
   });
 
   it('logs a print from the menu', async () => {

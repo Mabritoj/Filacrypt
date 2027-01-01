@@ -400,7 +400,7 @@ Add a printer. All three fields are required, and any other is a `400`:
 | Field | Rule |
 | --- | --- |
 | `name` | text, 1 to 80 characters without the outer spaces |
-| `slotCount` | whole number, 1 to 16: how many spools it holds at once |
+| `slotCount` | whole number, 1 to 20: how many spools it holds at once |
 | `slotWord` | `slot` or `tool`: what this printer calls them |
 
 - **201** → `{ "printer": {...} }`
@@ -431,7 +431,7 @@ Remove a printer, for good: adding it again makes a new one. Its spools are unlo
 What is in a slot, and what was in it before.
 
 - **200** → `{ "slot": { "loaded": {...} | null, "recentSpoolIds": ["..."] } }`. `recentSpoolIds` has up to 10 earlier spools, most recent first. Some may have been deleted since.
-- **400** → `slot` isn't a whole number from 1 to 16
+- **400** → `slot` isn't a whole number from 1 to 20
 - **403** → see [Authorization model](#authorization-model)
 - **404** → no such printer, or it doesn't have this slot
 

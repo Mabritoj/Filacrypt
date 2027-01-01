@@ -142,5 +142,5 @@ test('checks what is sent', () => {
   expect(() => parseInput(connectionSchema, { name: ' ', secretHash: 'x' })).toThrow("name can't be blank; secretHash isn't a known field");
   expect(() => parseInput(connectionUpdateSchema, { printers: [{ id: 'core-1' }] })).toThrow('printers.0.printerId is required');
   expect(() => parseInput(printerReportSchema, { printers: [CORE, CORE] })).toThrow('printers names a printer more than once');
-  expect(() => parseInput(printerReportSchema, { printers: [{ ...CORE, slotCount: 17 }] })).toThrow('printers.0.slotCount can be at most 16');
+  expect(() => parseInput(printerReportSchema, { printers: [{ ...CORE, slotCount: 21 }] })).toThrow('printers.0.slotCount can be at most 20');
 });

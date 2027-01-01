@@ -267,7 +267,7 @@ test('a slot lists the spools that were in it before, most recent first and each
 
 describe('input', () => {
   test.each([
-    [{ name: ' ', slotCount: 17 }, "name can't be blank; slotCount can be at most 16; slotWord is required"],
+    [{ name: ' ', slotCount: 21 }, "name can't be blank; slotCount can be at most 20; slotWord is required"],
     [{ name: 'x'.repeat(81), slotCount: 0, slotWord: 'bay' }, 'name can be at most 80 characters; slotCount must be at least 1; slotWord must be one of: slot, tool'],
     [{ name: 'A', slotCount: 1, slotWord: 'slot', id: 'x' }, "id isn't a known field"],
   ])('a printer: %j', (body, message) => {
@@ -284,7 +284,7 @@ describe('input', () => {
     expect(() => parseInput(loadSchema, { spoolId: 'a#b' })).toThrow("spoolId isn't in the right format");
   });
 
-  test.each(['0', '17', '1.5', 'x', '', '-1', '001'])('slot %j is refused', (value) => {
+  test.each(['0', '21', '1.5', 'x', '', '-1', '001'])('slot %j is refused', (value) => {
     expect(() => parseInput(slotNumberSchema, value)).toThrow(expect.objectContaining({ statusCode: 400 }));
   });
 });

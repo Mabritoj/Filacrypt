@@ -107,7 +107,7 @@ On a phone, the load panel and the spool page:
 
 ### Adding a printer
 
-A small `Modal`: name, number of slots (1 to 16, with quick choices 1, 5 and 8), and "slot" or "tool". With no printers yet, the page is an `EmptyState` that explains the point in a sentence and has the same button. Removing a printer asks first, unloads its spools without changing their weights, and leaves its past prints in the history under its name. There is no archive: added back, it is a new printer, so its spools are loaded again and "used in this slot before" starts empty. Renaming a printer or changing its slots never needs removing it.
+A small `Modal`: name, number of slots (1, 4, 5, 8, or another number up to 20), and "slot" or "tool". With no printers yet, the page is an `EmptyState` that explains the point in a sentence and has the same button. Removing a printer asks first, unloads its spools without changing their weights, and leaves its past prints in the history under its name. There is no archive: added back, it is a new printer, so its spools are loaded again and "used in this slot before" starts empty. Renaming a printer or changing its slots never needs removing it.
 
 ### States to build
 

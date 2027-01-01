@@ -60,7 +60,7 @@ test('a bad request lists every wrong field and saves nothing', async () => {
     code: 'VALIDATION_ERROR',
     fields: [
       { field: 'name', message: "can't be blank" },
-      { field: 'slotCount', message: 'can be at most 16' },
+      { field: 'slotCount', message: 'can be at most 20' },
       { field: 'slotWord', message: 'is required' },
       { field: 'color', message: "isn't a known field" },
     ],

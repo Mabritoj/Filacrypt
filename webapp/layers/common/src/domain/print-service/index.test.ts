@@ -407,7 +407,7 @@ describe('input', () => {
     ['neither grams nor a length', { used: [{ slot: 1 }] }, 'used.0 needs either grams or lengthMm'],
     ['both grams and a length', { used: [{ slot: 1, grams: 1, lengthMm: 1 }] }, 'used.0 needs either grams or lengthMm'],
     ['a slot twice', { used: [{ slot: 1, grams: 1 }, { slot: 1, grams: 1 }] }, 'used names a slot more than once'],
-    ['slot 17', { used: [{ slot: 17, grams: 1 }] }, 'used.0.slot can be at most 16'],
+    ['slot 21', { used: [{ slot: 21, grams: 1 }] }, 'used.0.slot can be at most 20'],
     ['less than nothing', { used: [{ slot: 1, grams: -1 }] }, 'used.0.grams must be at least 0'],
     ['an ID with a #', { printId: 'a#b' }, "printId isn't in the right format"],
     ['an unknown field', { user: 'x' }, "user isn't a known field"],

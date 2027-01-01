@@ -2,18 +2,23 @@ import { useId, useState, type FormEvent } from 'react';
 import { useSavePrinter } from '../../api/printers';
 import type { Printer } from '../../api/types';
 import { Button } from '../../components/Button';
-import { Chip } from '../../components/Chip';
 import { ErrorMessage } from '../../components/ErrorMessage';
 import { Field } from '../../components/Field';
 import { Modal } from '../../components/Modal';
 import { NumberInput } from '../../components/NumberInput';
 import { SegmentedControl } from '../../components/SegmentedControl';
+import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
+import { LIMITS } from '../../utils/limits';
 import styles from './PrinterDialog.module.css';
 
-const MAX_SLOTS = 16;
-/** One nozzle, an MMU or AMS-style unit, a tool changer. */
-const COMMON_SLOT_COUNTS = [1, 5, 8];
+/** One nozzle, an AMS, an MMU, a tool changer. Anything else is typed in. */
+const COMMON_SLOT_COUNTS = ['1', '4', '5', '8'];
+const OTHER = 'other';
+const SLOT_COUNT_OPTIONS = [
+  ...COMMON_SLOT_COUNTS.map((count) => ({ value: count, label: count })),
+  { value: OTHER, label: 'Other' },
+];
 
 export interface PrinterDialogProps {
   workspaceId: string;
@@ -27,13 +32,18 @@ export function PrinterDialog({ workspaceId, printer, onClose }: PrinterDialogPr
   const savePrinter = useSavePrinter(workspaceId);
   const formId = useId();
   const [name, setName] = useState(printer?.name ?? '');
-  const [slotCount, setSlotCount] = useState(String(printer?.slotCount ?? 1));
+  const savedCount = String(printer?.slotCount ?? 1);
+  const isCommon = COMMON_SLOT_COUNTS.includes(savedCount);
+  const [slotChoice, setSlotChoice] = useState(isCommon ? savedCount : OTHER);
+  const [otherCount, setOtherCount] = useState(isCommon ? '' : savedCount);
   const [slotWord, setSlotWord] = useState(printer?.slotWord ?? 'slot');
+
+  const slotCount = Number(slotChoice === OTHER ? otherCount : slotChoice);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     savePrinter.mutate(
-      { id: printer?.id, name: name.trim(), slotCount: Number(slotCount), slotWord },
+      { id: printer?.id, name: name.trim(), slotCount, slotWord },
       { onSuccess: onClose },
     );
   }
@@ -61,7 +71,7 @@ export function PrinterDialog({ workspaceId, printer, onClose }: PrinterDialogPr
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="MK4S"
-            maxLength={80}
+            maxLength={LIMITS.name}
             autoComplete="off"
             // Spaces alone aren't a name.
             pattern=".*\S.*"
@@ -69,37 +79,47 @@ export function PrinterDialog({ workspaceId, printer, onClose }: PrinterDialogPr
             required
           />
         </Field>
-        <Field label="Spools it holds at once" hint="Count each tool or MMU slot.">
-          <NumberInput
-            value={slotCount}
-            onChange={(event) => setSlotCount(event.target.value)}
-            min={1}
-            max={MAX_SLOTS}
-            step={1}
-            inputMode="numeric"
-            required
+        <div className={styles.choice}>
+          <SegmentedControl
+            label="Spools it holds at once"
+            value={slotChoice}
+            onChange={setSlotChoice}
+            options={SLOT_COUNT_OPTIONS}
           />
-        </Field>
-        <div className={styles.quick} role="group" aria-label="Common numbers of spools">
-          {COMMON_SLOT_COUNTS.map((count) => (
-            <Chip
-              key={count}
-              pressed={slotCount === String(count)}
-              onClick={() => setSlotCount(String(count))}
-            >
-              {count}
-            </Chip>
-          ))}
+          <Text variant="meta" as="p">
+            Count each tool, or each slot of an MMU or AMS.
+          </Text>
         </div>
-        <SegmentedControl
-          label="It calls them"
-          value={slotWord}
-          onChange={setSlotWord}
-          options={[
-            { value: 'slot', label: 'Slots' },
-            { value: 'tool', label: 'Tools' },
-          ]}
-        />
+        {slotChoice === OTHER && (
+          <Field label="How many" hint={`From 1 to ${LIMITS.slots}.`}>
+            <NumberInput
+              value={otherCount}
+              onChange={(event) => setOtherCount(event.target.value)}
+              min={1}
+              max={LIMITS.slots}
+              step={1}
+              inputMode="numeric"
+              required
+            />
+          </Field>
+        )}
+        {/* A printer that holds one is only called by its name. */}
+        {slotCount > 1 && (
+          <div className={styles.choice}>
+            <SegmentedControl
+              label="Call each one a"
+              value={slotWord}
+              onChange={setSlotWord}
+              options={[
+                { value: 'slot', label: 'Slot' },
+                { value: 'tool', label: 'Tool' },
+              ]}
+            />
+            <Text variant="meta" as="p">
+              Filacrypt will say “{name.trim() || 'MK4S'}, {slotWord} 2”.
+            </Text>
+          </div>
+        )}
         {savePrinter.isError && <ErrorMessage message={savePrinter.error.message} />}
       </form>
     </Modal>
