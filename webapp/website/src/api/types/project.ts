@@ -18,6 +18,8 @@ export interface FileFilament {
 /** One sliced file, which prints one bed. */
 export interface Bed {
   name: string;
+  /** Which bed of its model it is, from 1. Left out when there is one bed, or when it isn't known. */
+  number?: number;
   /** What one print of it uses, as far as the file says. */
   grams: { index: number; grams: number }[];
   /** How many of the copies are printed. */

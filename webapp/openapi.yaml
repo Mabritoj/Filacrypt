@@ -3210,6 +3210,11 @@ components:
           minLength: 1
           maxLength: 200
           description: The sliced file's name. A file can't have the same one twice.
+        number:
+          type: integer
+          minimum: 1
+          maximum: 16
+          description: Which bed of the file it is, from 1. Left out when there is one bed, or when it isn't known. Two sliced files can't be the same bed.
         grams:
           type: array
           maxItems: 32

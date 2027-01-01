@@ -2,8 +2,10 @@ import { useState } from 'react';
 import { useStoreModel } from '../../api/models';
 import { useChangeFiles, type NewProjectFile, type ProjectFileChange } from '../../api/projects';
 import type { Project, ProjectFile } from '../../api/types';
+import { answerBed, bedChoices, chosenBeds, placeBeds } from './bedChoices';
 import { bedOf, planChanges, questionsAbout, unknownFilaments, withBed } from './additions';
 import type { Question, ReadFile } from './additions';
+import { bedInName } from './needs';
 import { shrinkPicture } from './picture';
 import { listNames } from './projectText';
 import { readPrintFile } from './reading/readPrintFile';
@@ -29,6 +31,14 @@ interface Waiting {
   yes: ReadonlySet<string>;
   count: number;
   plan: (yes: ReadonlySet<string>) => Changes;
+  /** The files of the project that `plan` goes by. */
+  files: ProjectFile[];
+  /** The picture in each sliced file, by its name. */
+  pictures: ReadonlyMap<string, string | undefined>;
+  /** Sliced files that were added to another bed than their name says. */
+  unsure: ReadonlySet<string>;
+  /** The beds that were chosen for sliced files. */
+  beds: ReadonlyMap<string, number>;
 }
 
 async function readAll(files: File[]): Promise<{ read: ReadFile[]; failures: Failure[] }> {
@@ -51,17 +61,26 @@ async function readAll(files: File[]): Promise<{ read: ReadFile[]; failures: Fai
   return { read, failures };
 }
 
-/** Puts sliced files in with the model they were made from, as far as they match it. */
-function planBeds(read: ReadFile[], model: ProjectFile): { changes: Changes; failures: Failure[] } {
+/**
+ * Puts sliced files in with the model they were made from, as far as they match
+ * it. `bed` is the one they were added to. `unsure` has the names of files that
+ * say they are another one.
+ */
+function planSliced(read: ReadFile[], model: ProjectFile, bed?: number) {
   const failures: Failure[] = [];
+  const unsure = new Set<string>();
   let { beds } = model;
   let count = 0;
   for (const file of read) {
     const unknown = unknownFilaments(file, model);
+    const sliced = bedOf(file);
+    const named = bedInName(sliced.name, model.bedCount);
+    if (bed && named && named !== bed) unsure.add(sliced.name);
+    else if (bed && model.bedCount > 1) sliced.number = bed;
     // With one bed, a new sliced file is a new version of the one there was.
     const next = withBed(
       model.bedCount === 1 && beds.length === 1 ? [{ ...beds[0], name: file.name }] : beds,
-      bedOf(file),
+      sliced,
     );
     if (file.kind !== 'sliced') {
       failures.push({ name: file.name, message: 'Only a sliced file has grams.' });
@@ -75,10 +94,12 @@ function planBeds(read: ReadFile[], model: ProjectFile): { changes: Changes; fai
       count += 1;
     }
   }
-  return {
-    changes: { add: [], models: [], change: count > 0 ? [{ id: model.id, beds }] : [] },
-    failures,
+  const changes: Changes = {
+    add: [],
+    models: [],
+    change: count > 0 ? [{ id: model.id, beds }] : [],
   };
+  return { changes, failures, unsure };
 }
 
 /**
@@ -100,9 +121,15 @@ export function useAddFiles(
     setWaiting(null);
   };
 
+  /** The sliced files whose bed has to be chosen, which depends on the answers before it. */
+  const choicesOf = ({ plan, yes, files, unsure }: Waiting) => bedChoices(plan(yes), files, unsure);
+  const isWaiting = (next: Waiting) =>
+    next.questions.length > 0 || next.failures.length > 0 || choicesOf(next).length > 0;
+
   async function save(next: Waiting) {
-    setWaiting(next.questions.length > 0 || next.failures.length > 0 ? next : null);
-    const { models, ...changes } = next.plan(next.yes);
+    setWaiting(isWaiting(next) ? next : null);
+    const chosen = chosenBeds(choicesOf(next), next.beds);
+    const { models, ...changes } = placeBeds(next.plan(next.yes), next.files, chosen);
     let added: ProjectFile[];
     try {
       added = await mutateAsync(changes);
@@ -120,26 +147,39 @@ export function useAddFiles(
     });
   }
 
-  /** `model`: they are the sliced files of this one. */
-  async function start(files: File[], model?: ProjectFile) {
+  /** `model`: they are the sliced files of this one, and of its `bed` when that's known. */
+  async function start(files: File[], model?: ProjectFile, bed?: number) {
     reset();
     setIsReading(true);
     const { read, failures } = await readAll(files);
     setIsReading(false);
 
+    const about = {
+      files: project.files,
+      pictures: new Map(
+        [...project.files, ...read]
+          .filter(({ kind }) => kind === 'sliced')
+          .map((file) => [bedOf(file).name, file.picture]),
+      ),
+      beds: new Map<string, number>(),
+    };
     let next: Waiting;
     if (model) {
-      const beds = planBeds(read, model);
+      const sliced = planSliced(read, model, bed);
       next = {
-        failures: [...failures, ...beds.failures],
+        ...about,
+        unsure: sliced.unsure,
+        failures: [...failures, ...sliced.failures],
         questions: [],
         yes: new Set(),
-        count: read.length - beds.failures.length,
-        plan: () => beds.changes,
+        count: read.length - sliced.failures.length,
+        plan: () => sliced.changes,
       };
     } else {
       const questions = questionsAbout(read, project.files);
       next = {
+        ...about,
+        unsure: new Set(),
         failures,
         questions,
         yes: new Set(questions.map(({ id }) => id)),
@@ -147,10 +187,11 @@ export function useAddFiles(
         plan: (yes) => planChanges(read, project.files, questions, yes),
       };
     }
-    if (next.questions.length > 0 || next.failures.length > 0) setWaiting(next);
+    if (isWaiting(next)) setWaiting(next);
     else await save(next);
   }
 
+  const choices = waiting ? choicesOf(waiting) : [];
   return {
     start,
     isBusy: isReading || isPending,
@@ -165,6 +206,17 @@ export function useAddFiles(
         else yes.delete(id);
         return { ...current, yes };
       }),
+    /** Which bed a sliced file is, as far as that has to be asked. */
+    choices: choices.map((choice) => ({
+      ...choice,
+      picture: waiting?.pictures.get(choice.name),
+      chosen: chosenBeds(choices, waiting?.beds ?? new Map()).get(choice.id),
+    })),
+    chooseBed: (id: string, number: number) =>
+      setWaiting(
+        (current) =>
+          current && { ...current, beds: answerBed(choicesOf(current), current.beds, id, number) },
+      ),
     confirm: () => void (waiting && save(waiting)),
     close,
   };

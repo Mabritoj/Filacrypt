@@ -408,15 +408,18 @@ describe('files', () => {
   const dialogText = async (text: string) =>
     within(await screen.findByRole('dialog')).findByText(text);
 
+  const lampRow = () =>
+    within(screen.getByRole('heading', { name: 'lamp.3mf' }).closest('li') as HTMLElement);
+
   it('takes a sliced file for a model, if it fits', async () => {
     await openPage();
-    const button = screen.getByRole('button', { name: 'Add sliced file' });
-    chooseFiles(button, gcodeFile('shade.gcode', '0, 5.52'));
+    const button = lampRow().getByRole('button', { name: 'Add sliced file' });
+    chooseFiles(button, gcodeFile('shade_bed2.gcode', '0, 5.52'));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({
       method: 'PATCH',
       path: '/files/file-lamp',
-      body: { beds: [mockModel.beds[0], { name: 'shade.gcode', printed: 0 }] },
+      body: { beds: [mockModel.beds[0], { name: 'shade_bed2.gcode', number: 2, printed: 0 }] },
     });
     // Both beds have one now.
     await waitFor(() => expect(button).not.toBeInTheDocument());
@@ -425,12 +428,109 @@ describe('files', () => {
   it('refuses a sliced file with filament the model doesn’t have', async () => {
     await openPage();
     chooseFiles(
-      screen.getByRole('button', { name: 'Add sliced file' }),
+      lampRow().getByRole('button', { name: 'Add sliced file' }),
       gcodeFile('other.gcode', '1, 0, 4'),
     );
     expect(await dialogText('other.gcode')).toBeInTheDocument();
     expect(dialog().getByText(/It uses filament 3, and lamp.3mf doesn’t\./)).toBeInTheDocument();
     expect(sent).toEqual([]);
+  });
+
+  describe('which bed a sliced file is', () => {
+    const [blackPla, petg] = mockModel.filaments;
+    const both = [1, 2];
+    const twoBeds = {
+      ...mockModel,
+      filaments: [
+        { ...blackPla, onBeds: both },
+        { ...petg, onBeds: both },
+      ],
+      beds: [{ name: 'old.gcode', number: 1, grams: [{ index: 1, grams: 9 }], printed: 0 }],
+    };
+    const radio = (name: string) => dialog().getByRole('radio', { name });
+    beforeEach(() => {
+      project = { ...mockProject, files: [twoBeds] };
+    });
+
+    it('is asked when the file doesn’t say', async () => {
+      await openPage();
+      chooseFiles(
+        lampRow().getByRole('button', { name: 'Add sliced file' }),
+        gcodeFile('renamed.gcode'),
+      );
+      await screen.findByRole('group', { name: 'Which bed of lamp.3mf is renamed.gcode?' });
+      // The only one without a sliced file.
+      expect(radio('Bed 2 · 2 filaments')).toBeChecked();
+      fireEvent.click(radio('Bed 1 · 2 filaments · replaces old.gcode'));
+      click('Add 1 file', dialog());
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0].body).toMatchObject({ beds: [{ name: 'renamed.gcode', number: 1 }] });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    });
+
+    it('has to be chosen when any could be it', async () => {
+      project = { ...mockProject, files: [{ ...twoBeds, beds: [] }] };
+      await openPage();
+      chooseFiles(
+        lampRow().getByRole('button', { name: 'Add sliced file' }),
+        gcodeFile('renamed.gcode'),
+      );
+      await screen.findByRole('dialog');
+      const confirm = dialog().getByRole('button', { name: 'Add 1 file' });
+      expect(confirm).toBeDisabled();
+      fireEvent.click(radio('Bed 1 · 2 filaments'));
+      expect(confirm).toBeEnabled();
+    });
+
+    it('is the one it was added to, unless its name says another', async () => {
+      await openPage();
+      fireEvent.click(screen.getByRole('tab', { name: 'By bed' }));
+      const button = () => screen.getByRole('button', { name: 'Add sliced file, Bed 2' });
+      chooseFiles(button(), gcodeFile('lamp_bed1.gcode'));
+      await screen.findByRole('dialog');
+      expect(radio('Bed 1 · 2 filaments · replaces old.gcode')).toBeChecked();
+      click('Cancel', dialog());
+
+      chooseFiles(button(), gcodeFile('renamed.gcode'));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0].body).toMatchObject({
+        beds: [{ name: 'old.gcode' }, { name: 'renamed.gcode', number: 2 }],
+      });
+      await waitFor(() => expect(button).toThrow());
+    });
+  });
+
+  describe('the hint about sliced files', () => {
+    it('says what they are for, and takes them', async () => {
+      project = { ...mockProject, files: [{ ...mockModel, bedCount: 1, beds: [] }] };
+      await openPage();
+      const hint = screen.getByText('Only colors so far');
+      const [button] = screen.getAllByRole('button', { name: 'Add sliced file' });
+      chooseFiles(button, gcodeFile('lamp.gcode'));
+      await waitFor(() => expect(hint).not.toBeInTheDocument());
+      expect(sent[0].body).toMatchObject({ beds: [{ name: 'lamp.gcode' }] });
+    });
+
+    it('names the bed that’s left', async () => {
+      const beds = [{ ...mockModel.beds[0], number: 1 }];
+      project = { ...mockProject, files: [{ ...mockModel, beds }] };
+      await openPage();
+      expect(screen.getByText('Bed 2 of lamp.3mf isn’t sliced yet.')).toBeInTheDocument();
+    });
+
+    it('leads to the files when there are several', async () => {
+      const vase = { ...mockModel, id: 'file-vase', name: 'vase.3mf' };
+      project = { ...mockProject, files: [mockModel, vase] };
+      await openPage();
+      expect(screen.getByText('lamp.3mf and vase.3mf aren’t sliced yet.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Show files' })).toBeInTheDocument();
+    });
+
+    it('isn’t there when everything is sliced', async () => {
+      project = { ...mockProject, files: [mockSliced] };
+      await openPage();
+      expect(screen.queryByText(/from PrusaSlicer/)).not.toBeInTheDocument();
+    });
   });
 
   it('marks one copy as printed, and takes it back', async () => {
@@ -736,7 +836,7 @@ describe('by bed', () => {
     byBed();
 
     expect(screen.queryByRole('region', { name: /PLA/ })).not.toBeInTheDocument();
-    expect(bed('Bed 1').getByText('2 filaments')).toBeInTheDocument();
+    expect(bed('Bed 1').getByText('2 filaments · Not sliced yet')).toBeInTheDocument();
     expect(bed('Bed 1').getByText(/^Galaxy Black · /)).toBeInTheDocument();
     expect(bed('Bed 2').queryByText(/PLA/)).not.toBeInTheDocument();
 

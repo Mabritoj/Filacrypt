@@ -14,6 +14,7 @@ export interface FileButtonProps {
   loading?: boolean;
   disabled?: boolean;
   className?: string;
+  'aria-label'?: string;
   children: ReactNode;
 }
 

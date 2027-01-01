@@ -25,6 +25,8 @@ export interface BedPlan {
   copies: number;
   printed: number;
   filaments: BedFilament[];
+  /** Whether it has a sliced file. */
+  isSliced: boolean;
   /** Several beds together, because it isn't known which of them needs what. */
   isMixed: boolean;
   /** Which bed of its file needs what isn't saved. */
@@ -53,6 +55,7 @@ function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
     return {
       number,
       fileId: id,
+      isSliced: true,
       key: `${id} ${i}`,
       title: isSeveral && number ? `Bed ${number}` : bed.name,
       files: kind === 'sliced' ? [] : isSeveral && number ? [name, bed.name] : [name],
@@ -66,7 +69,13 @@ function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
   });
 
   const left = unslicedBeds(file);
-  const rest = { fileId: id, files: isSeveral ? [name] : [], copies, printed: file.printed };
+  const rest = {
+    fileId: id,
+    isSliced: false,
+    files: isSeveral ? [name] : [],
+    copies,
+    printed: file.printed,
+  };
   const unsliced =
     left && !isUnread
       ? left.map((number) => ({

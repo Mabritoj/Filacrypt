@@ -562,7 +562,7 @@ One project, with its files in the order they were added.
       { "index": 1, "colorHex": "#26272f", "materialType": "PLA", "parts": ["Base", "Arm"], "onBeds": [1, 2] },
       { "index": 2, "colorHex": "#e8621d", "materialType": "PETG", "parts": ["Shade"], "onBeds": [2] }
     ],
-    "beds": [{ "name": "lamp-bed1.bgcode", "grams": [{ "index": 1, "grams": 130.4 }], "printed": 1 }],
+    "beds": [{ "name": "lamp-bed1.bgcode", "number": 1, "grams": [{ "index": 1, "grams": 130.4 }], "printed": 1 }],
     "copies": 2, "printed": 0, "picture": "data:image/webp;base64,...", "addedAt": "...", "addedBy": "..."
   }],
   "createdAt": "...", "createdBy": "...", "updatedAt": "..."
@@ -570,7 +570,7 @@ One project, with its files in the order they were added.
 ```
 
 - `filaments` is what the file needs. `index` is the filament's place in the slicer. `colorHex` and `materialType` are left out when the file doesn't say. `isStarterColor` is `true` for a color the slicer filled in, as long as nobody has said it's the one they want. `onBeds` are the beds it's used on, from 1; it's left out when there is one bed, or when it isn't known.
-- `beds` are the sliced files that belong to it. They say how many grams one print uses, so a file without them has no grams. `bedCount` is how many beds there are, sliced or not.
+- `beds` are the sliced files that belong to it. They say how many grams one print uses, so a file without them has no grams. `number` is which bed it is, from 1, and no two can have the same one; it's left out when there is one bed, or when it isn't known. `bedCount` is how many beds there are, sliced or not.
 - `copies` is how often the file is printed. Each bed has its own `printed`; the file's `printed` is for the beds that aren't in `beds`, so for all of a file that isn't sliced.
 - `modelBytes` is how large the stored model is. It's left out when there is none, and then there is nothing to show in 3D.
 - `choices` are the spools chosen for each filament. A filament is its color and material: files that need the same one share its spools. One with `isStarterColor` is kept apart from the same color chosen by a person. A spool that was deleted is left out.

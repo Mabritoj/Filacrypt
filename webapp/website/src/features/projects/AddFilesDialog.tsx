@@ -4,6 +4,7 @@ import { Modal } from '../../components/Modal';
 import { Radio } from '../../components/Radio';
 import { Text } from '../../components/Text';
 import type { Question } from './additions';
+import { ProjectPicture } from './ProjectPicture';
 import { countOf } from './projectText';
 import type { AddFiles } from './useAddFiles';
 import styles from './dialogs.module.css';
@@ -26,7 +27,7 @@ function wording(question: Question): { ask: string; yes: string; no: string } {
 
 /** What has to be known before the files are added, and which ones can't be. */
 export function AddFilesDialog({ adding }: { adding: AddFiles }) {
-  const { waiting, isSaving, error, answer, confirm, close } = adding;
+  const { waiting, isSaving, error, answer, choices, chooseBed, confirm, close } = adding;
   if (!waiting) return null;
   const { failures, questions, yes, count } = waiting;
 
@@ -42,7 +43,11 @@ export function AddFilesDialog({ adding }: { adding: AddFiles }) {
             <Button variant="secondary" onClick={close} disabled={isSaving}>
               Cancel
             </Button>
-            <Button onClick={confirm} loading={isSaving}>
+            <Button
+              onClick={confirm}
+              loading={isSaving}
+              disabled={choices.some(({ chosen }) => !chosen)}
+            >
               {isSaving ? 'Adding…' : `Add ${countOf(count, 'file')}`}
             </Button>
           </>
@@ -73,6 +78,38 @@ export function AddFilesDialog({ adding }: { adding: AddFiles }) {
             </fieldset>
           );
         })}
+        {choices.map(({ id, name, modelName, picture, options, chosen }) => (
+          <fieldset key={id} className={styles.question} disabled={isSaving}>
+            <legend className={styles.legend}>
+              Which bed of {modelName} is {name}?
+            </legend>
+            <div className={styles.beds}>
+              {picture && (
+                <div className={styles.picture}>
+                  <ProjectPicture picture={picture} filaments={[]} size="lg" />
+                </div>
+              )}
+              <div className={styles.question}>
+                {options.map(({ number, filaments, replaces }) => (
+                  <Radio
+                    key={number}
+                    name={id}
+                    checked={chosen === number}
+                    onChange={() => chooseBed(id, number)}
+                  >
+                    {[
+                      `Bed ${number}`,
+                      filaments && countOf(filaments, 'filament'),
+                      replaces && `replaces ${replaces}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Radio>
+                ))}
+              </div>
+            </div>
+          </fieldset>
+        ))}
         {failures.length > 0 && (
           <div>
             <p className={styles.legend}>

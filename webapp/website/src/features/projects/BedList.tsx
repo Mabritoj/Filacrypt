@@ -14,6 +14,8 @@ export interface BedListProps {
   weightUnit: WeightUnit;
   /** Opens the spools to choose from for a filament. Leave out for someone who may only look. */
   onChoose?: (key: string) => void;
+  /** Takes the sliced file of a bed, by its number when that's known. Leave out for someone who may only look. */
+  onAddSliced?: (files: File[], model: ProjectFile, bed?: number) => void;
   isSaving?: boolean;
 }
 
@@ -25,6 +27,7 @@ export function BedList({
   printers,
   weightUnit,
   onChoose,
+  onAddSliced,
   isSaving,
 }: BedListProps) {
   const beds = useReadBeds(workspaceId, files, onChoose !== undefined);
@@ -45,6 +48,15 @@ export function BedList({
           weightUnit={weightUnit}
           isSaving={isSaving}
           onChoose={onChoose}
+          onAddSliced={
+            onAddSliced &&
+            ((chosen) =>
+              onAddSliced(
+                chosen,
+                beds.files.find(({ id }) => id === plan.fileId)!,
+                plan.number,
+              ))
+          }
         />
       ))}
     </div>
