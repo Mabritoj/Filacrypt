@@ -557,14 +557,6 @@ describe('files', () => {
     expect(await screen.findByText('Printed', { selector: 'section *' })).toBeInTheDocument();
   });
 
-  it('sets how many copies to print', async () => {
-    await openPage();
-    await chooseInMenu('lamp.3mf options', 'Set copies');
-    fireEvent.change(dialog().getByRole('spinbutton'), { target: { value: '2' } });
-    click('Save', dialog());
-    expect(await need(/Black PLA/).findByText('560 g needed')).toBeInTheDocument();
-  });
-
   it('takes a sliced file off, or a whole file out', async () => {
     await openPage();
     await chooseInMenu('lamp.3mf options', 'Take off lamp_base.bgcode');
@@ -727,6 +719,9 @@ describe('the model in 3D', () => {
       openTab('By bed');
       expect(await show('Show only this bed, Bed 1')).toHaveAttribute('aria-pressed', 'true');
       expect(section().getByText('Showing bed 1.')).toBeInTheDocument();
+      // What it comes from is said here, not on its card.
+      expect(section().getByText('lamp.3mf')).toBeInTheDocument();
+      expect(section().getByText('Not added yet')).toBeInTheDocument();
 
       const second = await show('Show only this bed, Bed 2');
       fireEvent.click(second);
@@ -739,7 +734,7 @@ describe('the model in 3D', () => {
       expect(uniforms.view[0]).toBeCloseTo(close * 1.3);
       // Drawn twice now: only the lid, and never the body.
       expect(drawn()).toEqual(['e8621d', 'e8621d']);
-      openTab('Filament');
+      openTab('Total filament');
       expect(section().queryByText('Showing bed 2.')).not.toBeInTheDocument();
       expect(drawn()).toEqual(['26272f', 'e8621d']);
       expect(uniforms.view[0]).toBe(whole);
@@ -751,13 +746,13 @@ describe('the model in 3D', () => {
       await view();
       openTab('By bed');
       fireEvent.click(await show('Show only this bed, Bed 2'));
-      openTab('Filament');
+      openTab('Total filament');
       fireEvent.click(await show('Show only these parts, Orange PETG'));
       openTab('By bed');
       expect(section().getByText('Showing bed 2.')).toBeInTheDocument();
 
       click('Show everything', section());
-      openTab('Filament');
+      openTab('Total filament');
       const parts = await show('Show only these parts, Orange PETG');
       expect(parts).toHaveAttribute('aria-pressed', 'false');
       openTab('By bed');
@@ -1027,12 +1022,102 @@ describe('by bed', () => {
     });
   });
 
+  describe('has a quantity for each bed', () => {
+    const number = (name: string) => screen.getByRole('spinbutton', { name: `Quantity, ${name}` });
+    const beds = [1, 2].map((n) => ({
+      name: `lamp_bed${n}.bgcode`,
+      number: n,
+      grams: [{ index: 1, grams: n * 100 }],
+      printed: 0,
+    }));
+    const [black] = mockModel.filaments;
+    const model = { ...mockModel, filaments: [{ ...black, onBeds: [1, 2] }], beds };
+
+    it('that counts at once, and is saved when the clicks are over', async () => {
+      project = { ...mockProject, files: [model] };
+      await openPage();
+      byBed();
+      click('One more, Quantity, Bed 2');
+      click('One more, Quantity, Bed 2');
+      click('One more, Quantity, Bed 1');
+      click('One less, Quantity, Bed 1');
+      expect(number('Bed 2')).toHaveValue(3);
+      expect(bed('Bed 2').getByText('1 filament · 600 g (200 g each)')).toBeInTheDocument();
+      expect(bed('Bed 2').getByText('600 g needed')).toBeInTheDocument();
+      expect(bed('Bed 1').getByText('100 g needed')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: 'Total filament' }));
+      expect(need(/Black PLA/).getByText('700 g needed')).toBeInTheDocument();
+      expect(sent).toEqual([]);
+
+      await waitFor(() =>
+        expect(sent).toEqual([
+          { method: 'PATCH', path: '/files/file-lamp', body: { copies: 1, bedCopies: [1, 3] } },
+        ]),
+      );
+      byBed();
+      expect(number('Bed 2')).toHaveValue(3);
+    });
+
+    it('and the files say which bed each of them is', async () => {
+      project = { ...mockProject, files: [{ ...model, beds: [beds[0]], bedCopies: [2, 1] }] };
+      await openPage();
+      expect(screen.getByText('Bed 1: lamp_bed1.bgcode')).toBeInTheDocument();
+      expect(screen.getByText('0 of 2 printed')).toBeInTheDocument();
+      expect(screen.getByText('Bed 2, not sliced yet')).toBeInTheDocument();
+    });
+
+    it('that goes back when it can’t be saved', async () => {
+      project = { ...mockProject, files: [model] };
+      server.use(
+        http.patch(`${LAMP}/files/:fileId`, () => new HttpResponse(null, { status: 503 })),
+      );
+      await openPage();
+      byBed();
+      click('One more, Quantity, Bed 1');
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      await waitFor(() => expect(number('Bed 1')).toHaveValue(1));
+    });
+
+    it('that is saved when the page is left right away', async () => {
+      project = { ...mockProject, files: [model] };
+      await openPage();
+      byBed();
+      click('One more, Quantity, Bed 1');
+      fireEvent.click(screen.getByRole('link', { name: 'Projects', current: false }));
+      await waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0].body).toEqual({ copies: 1, bedCopies: [2, 1] });
+    });
+
+    it('beside the heading when there is only one', async () => {
+      project = { ...mockProject, files: [mockSliced] };
+      await openPage();
+      expect(number('clips.gcode')).toHaveValue(3);
+      fireEvent.change(number('clips.gcode'), { target: { value: '5' } });
+      expect(need(/Black PLA/).getByText('80 g needed')).toBeInTheDocument();
+      await waitFor(() => expect(sent[0]?.body).toEqual({ copies: 5 }));
+    });
+  });
+
+  it('says which model a bed is of only when there are several', async () => {
+    const other = { ...mockModel, id: 'file-vase', name: 'vase.3mf' };
+    project = { ...mockProject, files: [mockModel, other, mockSliced] };
+    await openPage();
+    byBed();
+    const [lamp, vase] = screen.getAllByRole('region', { name: '1 more bed' });
+    expect(within(lamp).getByText('lamp.3mf')).toBeInTheDocument();
+    expect(within(vase).getByText('vase.3mf')).toBeInTheDocument();
+    expect(bed('clips.gcode').getAllByText('clips.gcode')).toHaveLength(1);
+  });
+
   it('asks for the file again when its beds were never read', async () => {
     await openPage();
     byBed();
     expect(bed('lamp_base.bgcode').getByText('1 filament · 260 g')).toBeInTheDocument();
+    expect(bed('lamp_base.bgcode').queryByText('lamp.3mf')).not.toBeInTheDocument();
     expect(bed('1 more bed').getByText(/Add lamp\.3mf again/)).toBeInTheDocument();
-    expect(bed('clips.gcode').getByText('1 filament · 20 g each · 1 of 3 printed')).toBeVisible();
+    expect(
+      bed('clips.gcode').getByText('1 filament · 40 g (20 g each) · 1 of 3 printed'),
+    ).toBeVisible();
   });
 
   describe('finds out which bed needs what from the stored 3MF', () => {

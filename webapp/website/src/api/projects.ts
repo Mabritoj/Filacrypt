@@ -98,7 +98,7 @@ export type NewProjectFile = Omit<
   replaces: string[];
 };
 export type ProjectFileChange = { id: string } & Partial<
-  Pick<ProjectFile, 'copies' | 'printed' | 'beds'>
+  Pick<ProjectFile, 'copies' | 'bedCopies' | 'printed' | 'beds'>
 >;
 
 /**

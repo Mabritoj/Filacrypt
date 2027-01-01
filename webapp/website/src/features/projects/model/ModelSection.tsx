@@ -11,7 +11,7 @@ import { LoadingSpool } from '../../../components/LoadingSpool';
 import { Select } from '../../../components/Select';
 import { Text } from '../../../components/Text';
 import type { AllocatedNeed } from '../allocate';
-import { bedNumbers, filamentName } from '../needs';
+import { bedNumber, bedNumbers, filamentName } from '../needs';
 import { bedKey, type Picture, type Pictures } from './pictures';
 import { UnreadableFile } from '../reading/types';
 import type { Drawing, Selection } from './drawShapes';
@@ -198,6 +198,9 @@ export function ModelSection({
               </Button>
             </div>
           )}
+          {highlighted?.kind === 'bed' && highlighted.fileId === file.id && (
+            <BedFiles file={file} bed={highlighted.bed} isNamed={files.length > 1} />
+          )}
         </>
       ) : shapes.isError ? (
         <>
@@ -237,5 +240,39 @@ export function ModelSection({
         </>
       )}
     </Card>
+  );
+}
+
+interface BedFilesProps {
+  file: ProjectFile;
+  /** Its number, from 1. */
+  bed: number;
+  /** The name of the model is there already. */
+  isNamed: boolean;
+}
+
+/** The files that what's shown of a bed comes from. */
+function BedFiles({ file, bed, isNamed }: BedFilesProps) {
+  const sliced = file.beds.find((other) => bedNumber(file, other) === bed);
+  const names = [
+    !isNamed && { label: 'Model', name: file.name },
+    { label: 'Sliced file', name: sliced?.name ?? 'Not added yet' },
+  ];
+  return (
+    <dl className={styles.files}>
+      {names.map(
+        (one) =>
+          one && (
+            <div key={one.label}>
+              <Text variant="meta" as="dt">
+                {one.label}
+              </Text>
+              <Text variant="bodySm" as="dd">
+                {one.name}
+              </Text>
+            </div>
+          ),
+      )}
+    </dl>
   );
 }

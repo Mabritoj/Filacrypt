@@ -32,7 +32,6 @@ import { canFilament } from '../../utils/permissions';
 import { AddFilesDialog } from './AddFilesDialog';
 import type { AllocatedNeed } from './allocate';
 import { BedList } from './BedList';
-import { CopiesDialog } from './CopiesDialog';
 import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { FilesPane, type FilesTab } from './FilesPane';
@@ -43,12 +42,14 @@ import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
 import { bedKey, type Pictures } from './model/pictures';
 import { ProjectNameDialog } from './ProjectNameDialog';
+import { Quantity } from './Quantity';
 import { projectSummary, readNeeds } from './projectText';
 import { PRINT_FILES } from './reading/readPrintFile';
 import { SlicedHint } from './SlicedHint';
 import { SpoolsPanel } from './SpoolsPanel';
 import { suggestSpools } from './suggest';
 import { useAddFiles } from './useAddFiles';
+import { useQuantities } from './useQuantities';
 import { useReadBeds } from './useReadBeds';
 import styles from './ProjectPage.module.css';
 
@@ -130,7 +131,6 @@ type Open =
   | { kind: 'delete' }
   | { kind: 'spools'; key: string; instead?: string[] }
   | { kind: 'correct'; key: string }
-  | { kind: 'copies'; fileId: string }
   | { kind: 'remove'; fileId: string };
 
 interface ShownBed {
@@ -148,13 +148,15 @@ interface ProjectDetailsProps {
 
 function ProjectDetails({
   workspaceId,
-  project,
+  project: saved,
   spools,
   printers,
   workspace,
 }: ProjectDetailsProps) {
   const navigate = useNavigate();
   const { weightUnit } = usePreferences();
+  const quantities = useQuantities(workspaceId, saved);
+  const { project } = quantities;
   const paneRef = useRef<HTMLDivElement>(null);
   const listsId = useId();
   const [tab, setTab] = useState<FilesTab>('view');
@@ -220,7 +222,9 @@ function ProjectDetails({
   const openFile =
     open && 'fileId' in open ? files.find(({ id }) => id === open.fileId) : undefined;
   // One in a dialog is shown there.
-  const pageError = open ? undefined : (changeFiles.error ?? changeFilament.error)?.message;
+  const pageError = open
+    ? undefined
+    : (changeFiles.error ?? changeFilament.error ?? quantities.error)?.message;
 
   function setPrinted(file: ProjectFile, { bed }: PrintUnit, printed: number) {
     const { id, beds } = file;
@@ -378,7 +382,8 @@ function ProjectDetails({
                     key={file.id}
                     file={file}
                     weightUnit={weightUnit}
-                    isSaving={isSaving}
+                    // No more can be printed than the quantity that is saved.
+                    isSaving={isSaving || quantities.isSaving}
                     actions={
                       canChange
                         ? {
@@ -390,7 +395,6 @@ function ProjectDetails({
                                   { id: file.id, beds: file.beds.filter((_bed, i) => i !== bed) },
                                 ],
                               }),
-                            onSetCopies: () => setOpen({ kind: 'copies', fileId: file.id }),
                             onRemove: () => setOpen({ kind: 'remove', fileId: file.id }),
                           }
                         : undefined
@@ -407,7 +411,7 @@ function ProjectDetails({
                   id={listsId}
                   aria-label="What it needs"
                   tabs={[
-                    { id: 'filament', label: 'Filament' },
+                    { id: 'filament', label: 'Total filament' },
                     { id: 'beds', label: 'By bed' },
                   ]}
                   activeId={list}
@@ -431,6 +435,7 @@ function ProjectDetails({
                       {...(canChange && {
                         onChoose: (key, instead) => setOpen({ kind: 'spools', key, instead }),
                         onAddSliced: (chosen, model, bed) => void adding.start(chosen, model, bed),
+                        onQuantity: quantities.setQuantity,
                       })}
                     />
                   ) : (
@@ -442,6 +447,15 @@ function ProjectDetails({
               <div className={styles.pane}>
                 <div className={styles.heading}>
                   <Text variant="h2">Filament</Text>
+                  <Quantity
+                    of={files[0].name}
+                    value={files[0].copies}
+                    onChange={
+                      canChange
+                        ? (quantity) => quantities.setQuantity(files[0], [1], quantity)
+                        : undefined
+                    }
+                  />
                 </div>
                 <div>{filamentRows}</div>
               </div>
@@ -497,17 +511,6 @@ function ProjectDetails({
           projectId={project.id}
           need={openNeed}
           needs={needs}
-          onClose={close}
-        />
-      )}
-      {open?.kind === 'copies' && openFile && (
-        <CopiesDialog
-          file={openFile}
-          pending={changeFiles.isPending}
-          error={changeFiles.error?.message}
-          onSave={(copies) =>
-            changeFiles.mutate({ change: [{ id: openFile.id, copies }] }, { onSuccess: close })
-          }
           onClose={close}
         />
       )}
