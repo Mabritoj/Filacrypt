@@ -59,7 +59,7 @@ async function readAll(files: File[]): Promise<{ read: ReadFile[]; failures: Fai
         model: parsed.kind === 'model' ? file : undefined,
       });
     } catch (error) {
-      const message = error instanceof UnreadableFile ? error.message : 'It couldn’t be read.';
+      const message = error instanceof UnreadableFile ? error.message : "It couldn't be read.";
       failures.push({ name: file.name, message });
     }
   }
@@ -91,7 +91,7 @@ function planSliced(read: ReadFile[], model: ProjectFile, bed?: number) {
       failures.push({ name: file.name, message: 'Only a sliced file has grams.' });
     } else if (unknown.length > 0) {
       const which = `filament ${listNames(unknown.map(String))}`;
-      failures.push({ name: file.name, message: `It uses ${which}, and ${model.name} doesn’t.` });
+      failures.push({ name: file.name, message: `It uses ${which}, and ${model.name} doesn't.` });
     } else if (next.length > model.bedCount) {
       failures.push({ name: file.name, message: `Every bed of ${model.name} has a sliced file.` });
     } else {

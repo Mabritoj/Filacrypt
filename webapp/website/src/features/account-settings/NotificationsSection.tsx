@@ -18,7 +18,7 @@ export interface NotificationsSectionProps {
 /** Which kinds of notification this person gets. Each switch saves by itself. */
 export function NotificationsSection({ workspace }: NotificationsSectionProps) {
   const { weightUnit } = usePreferences();
-  const { data: settings, isLoadingError, error } = useNotificationSettings();
+  const { data: settings, isLoadingError, refetch } = useNotificationSettings();
   const update = useUpdateNotificationSetting();
 
   // Only those who can do something about a print hear about it.
@@ -40,7 +40,12 @@ export function NotificationsSection({ workspace }: NotificationsSectionProps) {
       title="Notifications"
       description="What the bell at the top tells you about. This is for you only, and saved right away."
     >
-      {isLoadingError && <ErrorMessage message={error.message} />}
+      {isLoadingError && (
+        <ErrorMessage
+          message="Your notification settings didn't load."
+          onRetry={() => void refetch()}
+        />
+      )}
       {!settings && !isLoadingError && <LoadingSpool message="Loading your settings…" size="sm" />}
       {update.error && <ErrorMessage message={update.error.message} />}
       <ul className={styles.list}>

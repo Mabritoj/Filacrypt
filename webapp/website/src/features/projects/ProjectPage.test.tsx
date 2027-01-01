@@ -174,7 +174,7 @@ describe('filament', () => {
     expect(blacks.getByText('300 g needed')).toBeInTheDocument();
     expect(blacks.getByText('Base, Arm, clips.gcode')).toBeInTheDocument();
     expect(blacks.getByText('Choose a spool')).toBeInTheDocument();
-    expect(blacks.getByText(/isn’t sliced yet: 1 bed of lamp.3mf/)).toBeInTheDocument();
+    expect(blacks.getByText(/isn't sliced yet: 1 bed of lamp.3mf/)).toBeInTheDocument();
 
     // No grams, so none are mentioned.
     const oranges = need(/^Orange PETG$/);
@@ -218,7 +218,7 @@ describe('filament', () => {
     );
   });
 
-  it('is done after one spool when the grams aren’t known', async () => {
+  it("is done after one spool when the grams aren't known", async () => {
     await openPage();
     click('Choose a spool, 1 close match', need(/Orange PETG/));
     fireEvent.click(dialog().getByRole('button', { name: /Signal Orange/ }));
@@ -235,7 +235,7 @@ describe('filament', () => {
       blacks.getByRole('button', { name: 'Add another spool for the last 90 g' }),
     ).toBeEnabled();
 
-    click('Don’t use Jet Black', blacks);
+    click("Don't use Jet Black", blacks);
     await waitFor(() => expect(blacks.queryByText('90 g short')).not.toBeInTheDocument());
     expect(sent).toEqual([{ method: 'PUT', path: '/filament', body: { ...black, spoolIds: [] } }]);
   });
@@ -269,11 +269,11 @@ describe('filament', () => {
     });
   });
 
-  it('says so on the page when a change isn’t saved', async () => {
+  it("says so on the page when a change isn't saved", async () => {
     choose('spool-jet-black');
     server.use(http.put(`${LAMP}/filament`, () => refusal()));
     await openPage();
-    click('Don’t use Jet Black');
+    click("Don't use Jet Black");
     expect(await screen.findByText('Refused')).toBeInTheDocument();
   });
 });
@@ -316,7 +316,7 @@ describe('colors the slicer filled in', () => {
     project = { ...project!, choices };
     await openPage();
     expect(screen.queryByText('Starter color')).not.toBeInTheDocument();
-    click('Don’t use Jet Black', need(/Orange PLA/));
+    click("Don't use Jet Black", need(/Orange PLA/));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0].body).toEqual({
       colorHex: '#ff8000',
@@ -385,7 +385,7 @@ describe('files', () => {
     expect(sent[0].body).toMatchObject({ name: 'clips.gcode', replaces: [] });
   });
 
-  it('says which files it can’t read and why, and adds the others', async () => {
+  it("says which files it can't read and why, and adds the others", async () => {
     await openPage();
     add(new File(['no'], 'photo.jpg'), gcodeFile('hook.gcode'));
     expect(await screen.findByText('photo.jpg')).toBeInTheDocument();
@@ -399,7 +399,7 @@ describe('files', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('keeps the files at hand when they can’t be saved', async () => {
+  it("keeps the files at hand when they can't be saved", async () => {
     await openPage();
     server.use(http.post(`${LAMP}/files`, () => refusal(), { once: true }));
     add(gcodeFile('hook.gcode'));
@@ -427,14 +427,14 @@ describe('files', () => {
     await waitFor(() => expect(button).not.toBeInTheDocument());
   });
 
-  it('refuses a sliced file with filament the model doesn’t have', async () => {
+  it("refuses a sliced file with filament the model doesn't have", async () => {
     await openPage();
     chooseFiles(
       lampRow().getByRole('button', { name: 'Add sliced file' }),
       gcodeFile('other.gcode', '1, 0, 4'),
     );
     expect(await dialogText('other.gcode')).toBeInTheDocument();
-    expect(dialog().getByText(/It uses filament 3, and lamp.3mf doesn’t\./)).toBeInTheDocument();
+    expect(dialog().getByText(/It uses filament 3, and lamp.3mf doesn't\./)).toBeInTheDocument();
     expect(sent).toEqual([]);
   });
 
@@ -454,7 +454,7 @@ describe('files', () => {
       project = { ...mockProject, files: [twoBeds] };
     });
 
-    it('is asked when the file doesn’t say', async () => {
+    it("is asked when the file doesn't say", async () => {
       await openPage();
       chooseFiles(
         lampRow().getByRole('button', { name: 'Add sliced file' }),
@@ -513,22 +513,22 @@ describe('files', () => {
       expect(sent[0].body).toMatchObject({ beds: [{ name: 'lamp.gcode' }] });
     });
 
-    it('names the bed that’s left', async () => {
+    it("names the bed that's left", async () => {
       const beds = [{ ...mockModel.beds[0], number: 1 }];
       project = { ...mockProject, files: [{ ...mockModel, beds }] };
       await openPage();
-      expect(screen.getByText('Bed 2 of lamp.3mf isn’t sliced yet.')).toBeInTheDocument();
+      expect(screen.getByText("Bed 2 of lamp.3mf isn't sliced yet.")).toBeInTheDocument();
     });
 
     it('leads to the files when there are several', async () => {
       const vase = { ...mockModel, id: 'file-vase', name: 'vase.3mf' };
       project = { ...mockProject, files: [mockModel, vase] };
       await openPage();
-      expect(screen.getByText('lamp.3mf and vase.3mf aren’t sliced yet.')).toBeInTheDocument();
+      expect(screen.getByText("lamp.3mf and vase.3mf aren't sliced yet.")).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Show files' })).toBeInTheDocument();
     });
 
-    it('isn’t there when everything is sliced', async () => {
+    it("isn't there when everything is sliced", async () => {
       project = { ...mockProject, files: [mockSliced] };
       await openPage();
       expect(screen.queryByText(/from PrusaSlicer/)).not.toBeInTheDocument();
@@ -548,7 +548,7 @@ describe('files', () => {
     expect(await screen.findByText('1 of 3 printed')).toBeInTheDocument();
   });
 
-  it('marks a bed that isn’t sliced as printed too', async () => {
+  it("marks a bed that isn't sliced as printed too", async () => {
     await openPage();
     click('Mark printed, 1 bed of lamp.3mf');
     await waitFor(() =>
@@ -590,11 +590,11 @@ describe('the project itself', () => {
   it('may be gone', async () => {
     project = null;
     await openPage();
-    expect(screen.getByRole('heading', { name: 'Project not found.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Project not found' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to projects' })).toBeInTheDocument();
   });
 
-  it('can’t be changed by someone who may only look', async () => {
+  it("can't be changed by someone who may only look", async () => {
     choose('spool-jet-black');
     server.use(
       http.get(API, () =>
@@ -616,7 +616,7 @@ describe('the project itself', () => {
     }
   });
 
-  it('says so when it can’t be loaded', async () => {
+  it("says so when it can't be loaded", async () => {
     server.use(http.get(LAMP, () => new HttpResponse(null, { status: 500 })));
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(
@@ -630,9 +630,7 @@ describe('the project itself', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(
-      await screen.findByText('Something went wrong loading this project.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/^This project didn't load\./)).toBeInTheDocument();
   });
 });
 
@@ -879,14 +877,14 @@ describe('the model in 3D', () => {
     server.use(http.get(`${STORAGE}/lamp`, () => new HttpResponse(null, { status: 503 })));
     project = { ...mockProject, files: [{ ...mockModel, modelBytes: 1 }] };
     await openPage();
-    expect(await section().findByRole('alert')).toHaveTextContent('couldn’t be loaded');
+    expect(await section().findByRole('alert')).toHaveTextContent("didn't load");
     const content = await (await solidFile('lamp.3mf')).arrayBuffer();
     server.use(http.get(`${STORAGE}/lamp`, () => HttpResponse.arrayBuffer(content)));
     click('Try again', section());
     expect(await view()).toBeInTheDocument();
   });
 
-  it('is still shown when it can’t be stored, and says so', async () => {
+  it("is still shown when it can't be stored, and says so", async () => {
     server.use(
       http.post(
         `${LAMP}/files/:fileId/model`,
@@ -903,10 +901,10 @@ describe('the model in 3D', () => {
     await openPage();
     await addLamp();
     expect(await view()).toBeInTheDocument();
-    expect(await section().findByText(/isn’t stored.* No room\.$/)).toBeInTheDocument();
+    expect(await section().findByText(/isn't stored.* No room\.$/)).toBeInTheDocument();
     click('Try again', section());
     await waitFor(() => expect(stored.at(-1)).toBe('done'));
-    await waitFor(() => expect(section().queryByText(/isn’t stored/)).not.toBeInTheDocument());
+    await waitFor(() => expect(section().queryByText(/isn't stored/)).not.toBeInTheDocument());
   });
 
   it('can be any of several', async () => {
@@ -927,7 +925,7 @@ describe('the model in 3D', () => {
     expect(await screen.findByRole('img', { name: /^vase\.3mf in 3D/ })).toBeInTheDocument();
   });
 
-  it('isn’t there for a project without one', async () => {
+  it("isn't there for a project without one", async () => {
     project = mockProject;
     await openPage();
     expect(screen.queryByRole('tab', { name: '3D view' })).not.toBeInTheDocument();
@@ -999,7 +997,7 @@ describe('by bed', () => {
       ).toBeVisible();
     });
 
-    it('and asks for one more when that isn’t enough', async () => {
+    it("and asks for one more when that isn't enough", async () => {
       const beds = [
         { name: 'a_bed1.gcode', number: 1, grams: [{ index: 1, grams: 300 }], printed: 0 },
       ];
@@ -1066,7 +1064,7 @@ describe('by bed', () => {
       expect(screen.getByText('Bed 2, not sliced yet')).toBeInTheDocument();
     });
 
-    it('that goes back when it can’t be saved', async () => {
+    it("that goes back when it can't be saved", async () => {
       project = { ...mockProject, files: [model] };
       server.use(
         http.patch(`${LAMP}/files/:fileId`, () => new HttpResponse(null, { status: 503 })),
@@ -1167,7 +1165,7 @@ describe('by bed', () => {
       expect(downloads).toBe(1);
     });
 
-    it('but only shows it to someone who can’t change filament', async () => {
+    it("but only shows it to someone who can't change filament", async () => {
       await storeLamp(at(100, 1) + at(450, 2));
       server.use(
         http.get(API, () =>
@@ -1193,7 +1191,7 @@ describe('by bed', () => {
       expect(sent).toEqual([]);
     });
 
-    it('and says so when the file doesn’t tell', async () => {
+    it("and says so when the file doesn't tell", async () => {
       await storeLamp(at(100, 1) + at(900, 2));
       await openPage();
       byBed();
@@ -1203,7 +1201,7 @@ describe('by bed', () => {
       expect(sent).toEqual([]);
     });
 
-    it('and asks for the file when the stored one can’t be loaded', async () => {
+    it("and asks for the file when the stored one can't be loaded", async () => {
       server.use(http.get(`${STORAGE}/lamp`, () => new HttpResponse(null, { status: 503 })));
       await openPage();
       byBed();
@@ -1211,7 +1209,7 @@ describe('by bed', () => {
     });
   });
 
-  it('isn’t there for a single bed', async () => {
+  it("isn't there for a single bed", async () => {
     project = { ...mockProject, files: [mockSliced] };
     await openPage();
     expect(screen.queryByRole('tab')).not.toBeInTheDocument();

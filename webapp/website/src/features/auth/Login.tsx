@@ -129,6 +129,7 @@ export function Login() {
               remainingWeightG={720}
               netWeightG={1000}
               showScale={false}
+              inked
               className={styles.spool}
             />
             <div className={styles.illustrationCaption}>

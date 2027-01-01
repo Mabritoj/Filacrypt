@@ -38,7 +38,7 @@ describe('a PrusaSlicer project', () => {
     });
   });
 
-  it('shows a color set for a tool instead of the filament’s own', async () => {
+  it("shows a color set for a tool instead of the filament's own", async () => {
     const settings = { ...TWO_COLORS, extruder_colour: ';#00FF00' };
     const { filaments } = await readPrintFile(await projectFile('lamp.3mf', { settings }));
     expect(filaments.map(({ colorHex }) => colorHex)).toEqual(['#26272f', '#00ff00']);
@@ -202,7 +202,7 @@ describe('a PrusaSlicer project', () => {
     ]);
   });
 
-  it('leaves out an object that isn’t printed', async () => {
+  it("leaves out an object that isn't printed", async () => {
     const model =
       '<object id="1"></object><object id="2"></object><item objectid="1" printable="0"/><item objectid="2" printable="1"/>';
     const { filaments } = await readPrintFile(await projectFile('lamp.3mf', { model }));
@@ -222,7 +222,7 @@ describe('a PrusaSlicer project', () => {
     ]);
   });
 
-  it('says nothing about a color or material it doesn’t know', async () => {
+  it("says nothing about a color or material it doesn't know", async () => {
     const settings = { ...TWO_COLORS, filament_colour: ';#E8621D', filament_type: 'NYLON;FLEX' };
     const { filaments } = await readPrintFile(await projectFile('lamp.3mf', { settings }));
     expect(filaments).toEqual([
@@ -268,7 +268,7 @@ describe('a sliced file', () => {
     expect(await picture?.text()).toBe('a larger one');
   });
 
-  it('leaves out the ones it doesn’t use', async () => {
+  it("leaves out the ones it doesn't use", async () => {
     const file = await binaryGcodeFile('lamp.bgcode', '0, 5.52, 0.00');
     expect((await readPrintFile(file)).filaments).toEqual([{ ...ORANGE, grams: 5.52, parts: [] }]);
   });
@@ -279,12 +279,12 @@ describe('a sliced file', () => {
   });
 });
 
-describe('a file it can’t use', () => {
+describe("a file it can't use", () => {
   const file = (name: string, content = 'Not that kind of file.') => new File([content], name);
 
   it.each([
     ['another kind', () => file('lamp.stl'), 'Only 3MF and G-code files can be read.'],
-    ['a zip that isn’t one', () => file('lamp.3mf'), 'This file is damaged, or not a 3MF file.'],
+    ["a zip that isn't one", () => file('lamp.3mf'), 'This file is damaged, or not a 3MF file.'],
     ['an empty one', () => file('lamp.3mf', ''), 'This file is damaged, or not a 3MF file.'],
     [
       'a zip without a model',
@@ -307,7 +307,7 @@ describe('a file it can’t use', () => {
       "This file doesn't say which filament it uses.",
     ],
     [
-      'binary G-code that isn’t',
+      "binary G-code that isn't",
       () => file('a.bgcode'),
       'This file is damaged, or not a binary G-code file.',
     ],

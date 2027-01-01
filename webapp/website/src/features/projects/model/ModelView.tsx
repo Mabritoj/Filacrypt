@@ -160,7 +160,7 @@ export function ModelView({
     return (
       <div className={cx(styles.frame, className)}>
         <Text tone="muted" as="p" className={styles.unable}>
-          This browser can’t show models in 3D.
+          This browser can&apos;t show models in 3D.
         </Text>
       </div>
     );

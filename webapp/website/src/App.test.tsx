@@ -105,10 +105,14 @@ describe('App', () => {
     },
   );
 
-  it('answers an address it does not know', async () => {
+  it('answers an address it does not know, with the way back to the app around it', async () => {
     open('/no-such-page');
 
-    expect(await screen.findByText(/coming soon/i)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This page wandered off' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to inventory' })).toBeInTheDocument();
   });
 
   it('returns someone to the page they were after, once signed in', async () => {

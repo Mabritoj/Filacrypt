@@ -16,7 +16,7 @@ function wording(question: Question): { ask: string; yes: string; no: string } {
     return {
       ask: `Was ${question.name} sliced from ${question.modelName}?`,
       yes: `Yes, use its grams for ${question.modelName}`,
-      no: 'No, it’s a print of its own',
+      no: "No, it's a print of its own",
     };
   }
   return {
@@ -117,7 +117,7 @@ export function AddFilesDialog({ adding, pictures }: { adding: AddFiles; picture
         {failures.length > 0 && (
           <div>
             <p className={styles.legend}>
-              {failures.length === 1 ? 'This one can’t be added:' : 'These can’t be added:'}
+              {failures.length === 1 ? "This one can't be added:" : "These can't be added:"}
             </p>
             <ul className={styles.list}>
               {failures.map(({ name, message }, i) => (

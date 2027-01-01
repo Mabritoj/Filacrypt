@@ -5,11 +5,11 @@ import { Button } from './Button';
 import { EmptyState } from './EmptyState';
 
 describe('EmptyState', () => {
-  it('renders the eyebrow, title, body and action', () => {
-    renderWithProviders(
+  it('renders the picture, title, body and action', () => {
+    const { container } = renderWithProviders(
       <EmptyState
-        eyebrow="Coming soon"
-        title="This page isn't built yet."
+        picture="notFound"
+        title="This page wandered off"
         titleAs="h1"
         action={<Button to="/">Back to Filacrypt</Button>}
       >
@@ -17,16 +17,16 @@ describe('EmptyState', () => {
       </EmptyState>,
     );
 
-    expect(screen.getByText('Coming soon')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 1, name: "This page isn't built yet." }),
+      screen.getByRole('heading', { level: 1, name: 'This page wandered off' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Check back later.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Back to Filacrypt' })).toHaveAttribute('href', '/');
   });
 
   it('uses an h2 by default', () => {
-    renderWithProviders(<EmptyState title="Spool not found." />);
-    expect(screen.getByRole('heading', { level: 2, name: 'Spool not found.' })).toBeInTheDocument();
+    renderWithProviders(<EmptyState title="Spool not found" />);
+    expect(screen.getByRole('heading', { level: 2, name: 'Spool not found' })).toBeInTheDocument();
   });
 });

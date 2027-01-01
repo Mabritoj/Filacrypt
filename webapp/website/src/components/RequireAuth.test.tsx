@@ -49,9 +49,7 @@ describe('RequireAuth', () => {
 
     renderAtProtectedRoute();
 
-    expect(
-      await screen.findByText('Something went wrong signing you in. Please refresh the page.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/^Signing you in didn't work\./)).toBeInTheDocument();
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument();
 
     consoleErrorSpy.mockRestore();

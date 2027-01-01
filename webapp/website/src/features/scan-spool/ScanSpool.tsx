@@ -7,13 +7,14 @@ import type { Spool, Workspace } from '../../api/types';
 import { AppHeader } from '../../components/AppHeader';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
-import { ErrorMessage } from '../../components/ErrorMessage';
 import { NfcIcon } from '../../components/icons';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
+import { LoadError } from '../../components/LoadError';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { useNfcScan, type NfcScanError, type NfcScanResult } from '../../hooks/useNfcScan';
+import { retryFailed } from '../../utils/retryFailed';
 import { toNewSpool, type SpoolDraft } from '../spool-form/spoolForm';
 import { AddSpoolForm } from './AddSpoolForm';
 import { TagPreview } from './TagPreview';
@@ -204,10 +205,13 @@ export function ScanSpool() {
     );
   }
 
-  if (workspaceQuery.isError) {
+  if (workspaceQuery.isLoadingError) {
     return (
       <PageShell centered header={header}>
-        <ErrorMessage message="Something went wrong loading your workspace." />
+        <LoadError
+          message="Your workspace didn't load."
+          onRetry={() => retryFailed([workspaceQuery])}
+        />
       </PageShell>
     );
   }

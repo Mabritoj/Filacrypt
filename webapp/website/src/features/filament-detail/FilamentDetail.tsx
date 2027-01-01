@@ -6,12 +6,13 @@ import { AppHeader } from '../../components/AppHeader';
 import { Button } from '../../components/Button';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
-import { ErrorMessage } from '../../components/ErrorMessage';
+import { LoadError } from '../../components/LoadError';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { useIsPhone } from '../../hooks/useMediaQuery';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
+import { retryFailed } from '../../utils/retryFailed';
 import { hasBlankDetails } from './blankDetails';
 import { EditSpoolPanel } from './EditSpoolPanel';
 import { SpoolDetails } from './SpoolDetails';
@@ -48,13 +49,18 @@ export function FilamentDetail() {
     );
   }
 
-  if (spoolQuery.isLoadingError || workspaceQuery.isError) {
+  if (spoolQuery.isLoadingError || workspaceQuery.isLoadingError) {
     return (
       <PageShell centered header={<AppHeader breadcrumb={[INVENTORY]} />}>
-        <ErrorMessage message="Something went wrong loading this spool." />
-        <Button to="/inventory" variant="secondary">
-          Back to inventory
-        </Button>
+        <LoadError
+          message="This spool didn't load."
+          onRetry={() => retryFailed([spoolQuery, workspaceQuery])}
+          action={
+            <Button to="/inventory" variant="secondary">
+              Back to inventory
+            </Button>
+          }
+        />
       </PageShell>
     );
   }
@@ -63,13 +69,10 @@ export function FilamentDetail() {
     return (
       <PageShell centered header={<AppHeader breadcrumb={[INVENTORY]} />}>
         <EmptyState
-          title="Spool not found."
+          picture="notFound"
+          title="Spool not found"
           titleAs="h1"
-          action={
-            <Button to="/inventory" variant="secondary">
-              Back to inventory
-            </Button>
-          }
+          action={<Button to="/inventory">Back to inventory</Button>}
         >
           It may have been deleted, or the link is wrong.
         </EmptyState>

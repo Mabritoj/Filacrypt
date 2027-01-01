@@ -7,6 +7,7 @@ import { Alert } from '../../../components/Alert';
 import { Button } from '../../../components/Button';
 import { Card } from '../../../components/Card';
 import { Field } from '../../../components/Field';
+import { ErrorMessage } from '../../../components/ErrorMessage';
 import { LoadingSpool } from '../../../components/LoadingSpool';
 import { Select } from '../../../components/Select';
 import { Text } from '../../../components/Text';
@@ -203,19 +204,12 @@ export function ModelSection({
           )}
         </>
       ) : shapes.isError ? (
-        <>
-          <Alert tone="error">
-            {shapes.error instanceof UnreadableFile
-              ? shapes.error.message
-              : 'The model couldn’t be loaded.'}
-          </Alert>
-          {/* What's in the file doesn't change by reading it again. */}
-          {!(shapes.error instanceof UnreadableFile) && (
-            <Button variant="secondary" onClick={() => void shapes.refetch()}>
-              Try again
-            </Button>
-          )}
-        </>
+        // What's in the file doesn't change by reading it again.
+        shapes.error instanceof UnreadableFile ? (
+          <ErrorMessage message={shapes.error.message} />
+        ) : (
+          <ErrorMessage message="The model didn't load." onRetry={() => void shapes.refetch()} />
+        )
       ) : (
         <div className={styles.waiting}>
           <LoadingSpool message={upload ? 'Building the 3D view…' : 'Getting the model…'} />
@@ -224,13 +218,14 @@ export function ModelSection({
 
       {upload?.status === 'pending' && (
         <Text variant="meta" as="p" role="status">
-          Storing {file.name}, so you can open it later too. Keep Filacrypt open until it’s done.
+          Storing {file.name}, so you can open it later too. Keep Filacrypt open until it&apos;s
+          done.
         </Text>
       )}
       {upload?.status === 'error' && !file.modelBytes && (
         <>
           <Alert tone="warning">
-            {file.name} isn’t stored, so it can’t be opened in 3D later. {upload.error}
+            {file.name} isn&apos;t stored, so it can&apos;t be opened in 3D later. {upload.error}
           </Alert>
           {canBeStored(upload.content) && (
             <Button variant="secondary" onClick={() => storeModel.mutate(upload)}>

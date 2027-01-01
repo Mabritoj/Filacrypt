@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { ErrorMessage } from './ErrorMessage';
 
 describe('ErrorMessage', () => {
@@ -11,5 +11,12 @@ describe('ErrorMessage', () => {
   it('is announced to assistive tech', () => {
     render(<ErrorMessage message="Something went wrong." />);
     expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong.');
+  });
+
+  it('offers to try again where that can help', () => {
+    const onRetry = vi.fn();
+    render(<ErrorMessage message="The history didn't load." onRetry={onRetry} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

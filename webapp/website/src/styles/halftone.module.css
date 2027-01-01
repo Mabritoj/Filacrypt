@@ -1,0 +1,28 @@
+/*
+  The ground of the signed-out pages: flat graphite, with the print dots of the
+  brand's pictures fading in from a corner. Compose it on a page's root:
+  `composes: ground from '../../styles/halftone.module.css';`. The signed-in
+  pages stay plain, as people compare filament colors on them.
+*/
+
+.ground {
+  position: relative;
+  isolation: isolate;
+  background: var(--color-bg);
+}
+
+.ground::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--color-brand) 42%, transparent) 1.5px,
+      transparent 1.7px
+    )
+    0 0 / 11px 11px;
+  /* Kept to the corner on narrow screens, clear of the words. */
+  mask: radial-gradient(70vw 55vw at 96% 0, black, transparent 75%);
+  pointer-events: none;
+}

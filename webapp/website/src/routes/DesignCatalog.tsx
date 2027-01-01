@@ -13,6 +13,9 @@ import { Breadcrumb } from '../components/Breadcrumb';
 import { ColorSwatch } from '../components/ColorSwatch';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { Field } from '../components/Field';
+import { EmptyState } from '../components/EmptyState';
+import { ErrorMessage } from '../components/ErrorMessage';
+import { LoadError } from '../components/LoadError';
 import { LoadingSpool } from '../components/LoadingSpool';
 import { FileButton } from '../components/FileButton';
 import { IconButton } from '../components/IconButton';
@@ -35,6 +38,7 @@ import {
 import { Menu, MenuGroup, MenuItem } from '../components/Menu';
 import { Modal } from '../components/Modal';
 import { NumberInput } from '../components/NumberInput';
+import { Picture, PICTURE_NAMES } from '../components/Picture';
 import { Popover } from '../components/Popover';
 import { ProgressBar } from '../components/ProgressBar';
 import { Radio } from '../components/Radio';
@@ -412,6 +416,13 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
             netWeightG={750}
             className={styles.spool}
           />
+          <SpoolGraphic
+            colorHex="#cf9161"
+            remainingWeightG={720}
+            netWeightG={1000}
+            inked
+            className={styles.spool}
+          />
         </div>
       </Section>
 
@@ -476,10 +487,32 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
 
       <Section title="Alert">
         <div className={styles.stack}>
-          <Alert tone="error">Something went wrong loading this spool.</Alert>
+          <Alert tone="error">That code&apos;s wrong or expired. Try again.</Alert>
           <Alert tone="warning">This spool is running low.</Alert>
           <Alert tone="success">Added to inventory.</Alert>
           <Alert>Tags written by other apps may be missing fields.</Alert>
+          <ErrorMessage message="The history didn't load." onRetry={() => {}} />
+        </div>
+      </Section>
+
+      <Section title="Picture">
+        <div className={styles.row}>
+          {PICTURE_NAMES.map((name) => (
+            <Picture key={name} name={name} lazy />
+          ))}
+        </div>
+      </Section>
+
+      <Section title="EmptyState & LoadError">
+        <div className={styles.row}>
+          <EmptyState
+            picture="inventory"
+            title="No spools yet"
+            action={<Button to="/scan">Add your first spool</Button>}
+          >
+            Add one to keep track of what&apos;s left on it.
+          </EmptyState>
+          <LoadError message="Your inventory didn't load." onRetry={() => {}} />
         </div>
       </Section>
     </>

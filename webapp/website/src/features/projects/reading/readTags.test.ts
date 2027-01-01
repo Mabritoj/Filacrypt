@@ -32,7 +32,7 @@ it('gives up on a tag that never ends', async () => {
   expect(cancel).toHaveBeenCalled();
 });
 
-it('stops unpacking when it’s told to', async () => {
+it("stops unpacking when it's told to", async () => {
   function* endless() {
     for (;;) yield '<a/>';
   }

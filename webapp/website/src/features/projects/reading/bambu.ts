@@ -180,7 +180,7 @@ export async function readBambu(zip: ZipFile, name: string): Promise<ParsedFile>
   if (placed.length === 0) {
     throw new UnreadableFile(
       project.plates.some(({ isSliced }) => isSliced)
-        ? 'Sliced files from Bambu Studio and OrcaSlicer can’t be read yet. Add the project they were made from.'
+        ? "Sliced files from Bambu Studio and OrcaSlicer can't be read yet. Add the project they were made from."
         : "There's nothing to print in this file.",
     );
   }

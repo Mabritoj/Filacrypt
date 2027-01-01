@@ -75,7 +75,7 @@ function notes(need: AllocatedNeed, closeCount: number, weightUnit: WeightUnit):
     ),
     // Without any grams, amounts aren't mentioned at all.
     ...(grams > 0 && uncounted.length > 0
-      ? [`Not counted, because it isn’t sliced yet: ${listNames(uncounted)}.`]
+      ? [`Not counted, because it isn't sliced yet: ${listNames(uncounted)}.`]
       : []),
   ];
 }
@@ -251,7 +251,7 @@ function ChosenSpool({
       </div>
       {onRemove && (
         <IconButton
-          label={`Don’t use ${spool.materialName}`}
+          label={`Don't use ${spool.materialName}`}
           icon={<CloseIcon size={14} />}
           onClick={onRemove}
           disabled={isSaving}

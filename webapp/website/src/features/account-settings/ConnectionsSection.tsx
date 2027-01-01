@@ -10,6 +10,7 @@ import { LoadingSpool } from '../../components/LoadingSpool';
 import { Select } from '../../components/Select';
 import { Text } from '../../components/Text';
 import { formatRelativeTime } from '../../utils/format';
+import { retryFailed } from '../../utils/retryFailed';
 import { AddConnectionDialog } from './AddConnectionDialog';
 import styles from './ConnectionsSection.module.css';
 
@@ -26,7 +27,7 @@ export function ConnectionsSection({ workspaceId }: ConnectionsSectionProps) {
   const printersQuery = usePrinters(workspaceId);
   const { data: connections } = connectionsQuery;
   const { data: printers } = printersQuery;
-  const failed = [connectionsQuery, printersQuery].find(({ isLoadingError }) => isLoadingError);
+  const failed = connectionsQuery.isLoadingError || printersQuery.isLoadingError;
   const deleteConnection = useDeleteConnection(workspaceId);
   const [adding, setAdding] = useState(false);
   const [disconnecting, setDisconnecting] = useState<Connection | null>(null);
@@ -46,7 +47,12 @@ export function ConnectionsSection({ workspaceId }: ConnectionsSectionProps) {
         <Button onClick={() => setAdding(true)}>Add connection</Button>
       </div>
 
-      {failed?.error && <ErrorMessage message={failed.error.message} />}
+      {failed && (
+        <ErrorMessage
+          message="Your connections didn't load."
+          onRetry={() => retryFailed([connectionsQuery, printersQuery])}
+        />
+      )}
       {!failed && !(connections && printers) && (
         <LoadingSpool message="Loading connections…" size="sm" className={styles.loading} />
       )}

@@ -8,13 +8,14 @@ import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
 import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
-import { ErrorMessage } from '../../components/ErrorMessage';
 import { PlusIcon } from '../../components/icons';
+import { LoadError } from '../../components/LoadError';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
+import { retryFailed } from '../../utils/retryFailed';
 import { ProjectNameDialog } from './ProjectNameDialog';
 import { ProjectPicture } from './ProjectPicture';
 import { isSettled, projectSummary, readNeeds } from './projectText';
@@ -34,10 +35,13 @@ export function ProjectsPage() {
   const { data: spools } = spoolsQuery;
   const { data: workspace } = workspaceQuery;
 
-  if (projectsQuery.isLoadingError || spoolsQuery.isLoadingError || workspaceQuery.isError) {
+  if (projectsQuery.isLoadingError || spoolsQuery.isLoadingError || workspaceQuery.isLoadingError) {
     return (
       <PageShell centered header={<AppHeader />}>
-        <ErrorMessage message="Something went wrong loading your projects." />
+        <LoadError
+          message="Your projects didn't load."
+          onRetry={() => retryFailed([projectsQuery, spoolsQuery, workspaceQuery])}
+        />
       </PageShell>
     );
   }
@@ -74,7 +78,7 @@ export function ProjectsPage() {
       </div>
 
       {projects.length === 0 ? (
-        <EmptyState title="No projects yet" action={addButton}>
+        <EmptyState picture="projects" title="No projects yet" action={addButton}>
           Add the files you want to print, and see which of your spools match their colors.
         </EmptyState>
       ) : (

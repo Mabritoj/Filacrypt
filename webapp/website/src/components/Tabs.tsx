@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useRovingSelection } from '../hooks/useRovingSelection';
 import styles from './Tabs.module.css';
 
@@ -44,9 +44,27 @@ export function Tabs({
     'horizontal',
   );
 
+  // On a phone the open tab can be past the edge. Only the list moves, never the page.
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const open = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !open) return;
+    const listBox = list.getBoundingClientRect();
+    const tabBox = open.getBoundingClientRect();
+    if (tabBox.left < listBox.left) list.scrollLeft -= listBox.left - tabBox.left;
+    if (tabBox.right > listBox.right) list.scrollLeft += tabBox.right - listBox.right;
+  }, [activeId]);
+
   return (
     <div className={styles.bar}>
-      <div className={styles.tablist} role="tablist" aria-label={ariaLabel} onKeyDown={onKeyDown}>
+      <div
+        ref={listRef}
+        className={styles.tablist}
+        role="tablist"
+        aria-label={ariaLabel}
+        onKeyDown={onKeyDown}
+      >
         {tabs.map((tab) => (
           <button
             key={tab.id}

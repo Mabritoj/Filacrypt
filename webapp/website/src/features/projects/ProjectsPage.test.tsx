@@ -106,7 +106,7 @@ it('adds the first project and opens it', async () => {
   expect(sent).toEqual({ name: 'Desk lamp' });
 });
 
-it('keeps the dialog open when the project can’t be added', async () => {
+it("keeps the dialog open when the project can't be added", async () => {
   server.use(http.post(`${API}/projects`, () => refusal()));
   openPage();
   fireEvent.click(await screen.findByRole('button', { name: 'New project' }));
@@ -133,10 +133,8 @@ it('offers no changes to someone who may only look', async () => {
   expect(screen.queryByRole('button', { name: 'New project' })).not.toBeInTheDocument();
 });
 
-it('says so when the projects can’t be loaded', async () => {
+it("says so when the projects can't be loaded", async () => {
   server.use(http.get(`${API}/projects`, () => new HttpResponse(null, { status: 500 })));
   openPage();
-  expect(
-    await screen.findByText('Something went wrong loading your projects.'),
-  ).toBeInTheDocument();
+  expect(await screen.findByText(/^Your projects didn't load\./)).toBeInTheDocument();
 });

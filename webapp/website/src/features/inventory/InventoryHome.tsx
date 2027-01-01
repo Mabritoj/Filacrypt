@@ -7,12 +7,14 @@ import { useWorkspace } from '../../api/workspace';
 import { AppHeader } from '../../components/AppHeader';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorMessage } from '../../components/ErrorMessage';
+import { LoadError } from '../../components/LoadError';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { PageShell } from '../../components/PageShell';
 import { Popover } from '../../components/Popover';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
 import { formatWeight } from '../../utils/units';
+import { retryFailed } from '../../utils/retryFailed';
 import { Button } from '../../components/Button';
 import { Chip } from '../../components/Chip';
 import { FilterIcon } from '../../components/icons';
@@ -110,10 +112,13 @@ export function InventoryHome() {
     );
   }
 
-  if (spoolsQuery.isLoadingError || workspaceQuery.isError) {
+  if (spoolsQuery.isLoadingError || workspaceQuery.isLoadingError) {
     return (
       <PageShell centered header={<AppHeader />}>
-        <ErrorMessage message="Something went wrong loading your inventory." />
+        <LoadError
+          message="Your inventory didn't load."
+          onRetry={() => retryFailed([spoolsQuery, workspaceQuery])}
+        />
       </PageShell>
     );
   }
@@ -124,8 +129,11 @@ export function InventoryHome() {
     return (
       <PageShell>
         <AppHeader showAddSpool={false} />
-        <Text variant="h1">Inventory</Text>
+        <div className={styles.titleRow}>
+          <Text variant="h1">Inventory</Text>
+        </div>
         <EmptyState
+          picture="inventory"
           title="No spools yet"
           action={canAdd && <Button to="/scan">Add your first spool</Button>}
         >

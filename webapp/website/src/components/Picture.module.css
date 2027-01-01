@@ -1,0 +1,6 @@
+/* The width comes from the element, so the page doesn't move when it loads. */
+.picture {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
