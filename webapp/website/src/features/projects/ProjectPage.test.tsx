@@ -14,7 +14,7 @@ import { fakeCaches } from '../../test/caches';
 import { fakeGraphics } from '../../test/graphics';
 import { chooseFiles, refusal } from '../../test/helpers';
 import { server } from '../../test/msw/server';
-import { gcodeFile, projectFile, solidFile } from '../../test/printFiles';
+import { gcodeFile, projectFile, solidFile, TWO_COLORS } from '../../test/printFiles';
 import { ProjectPage } from './ProjectPage';
 
 const API = `${import.meta.env.VITE_API_URL}/workspaces/ws-1`;
@@ -571,11 +571,9 @@ describe('the model in 3D', () => {
     await openPage();
     await addLamp();
     await view();
-    expect(section().getByText(/^These are the colors in the file/)).toBeInTheDocument();
     click(/^Choose a spool/, need(/PLA/));
     fireEvent.click(dialog().getByRole('button', { name: /Jet Black/ }));
     await waitFor(() => expect(drawn()).toEqual(['17171a', 'e8621d']));
-    expect(section().getByText(/Parts without a spool have the color in the file/)).toBeVisible();
   });
 
   it('shows the parts of each filament, and only those when asked', async () => {
@@ -755,6 +753,97 @@ describe('by bed', () => {
     expect(bed('lamp_base.bgcode').getByText('1 filament · 260 g')).toBeInTheDocument();
     expect(bed('1 more bed').getByText(/Add lamp\.3mf again/)).toBeInTheDocument();
     expect(bed('clips.gcode').getByText('1 filament · 20 g each · 1 of 3 printed')).toBeVisible();
+  });
+
+  describe('finds out which bed needs what from the stored 3MF', () => {
+    const at = (x: number, id: number) =>
+      `<item objectid="${id}" transform="1 0 0 0 1 0 0 0 1 ${x} 90 5"/>`;
+    const unread = { ...mockModel, modelBytes: 1, beds: [] };
+    let downloads: number;
+    /** Lets the storage answer. */
+    let answer: () => void;
+    beforeEach(() => {
+      downloads = 0;
+      project = { ...mockProject, files: [unread] };
+    });
+    const storeLamp = async (model: string) => {
+      const file = await projectFile('lamp.3mf', {
+        beds: 2,
+        model,
+        settings: { ...TWO_COLORS, bed_shape: '0x0,250x0,250x210,0x210' },
+      });
+      const content = await file.arrayBuffer();
+      server.use(
+        http.get(`${STORAGE}/lamp`, async () => {
+          downloads += 1;
+          await new Promise<void>((resolve) => (answer = resolve));
+          return HttpResponse.arrayBuffer(content);
+        }),
+      );
+    };
+
+    it('and saves it', async () => {
+      await storeLamp(at(100, 1) + at(450, 2));
+      await openPage();
+      byBed();
+      expect(bed('2 beds').getByRole('status')).toHaveTextContent(/^Finding out which bed/);
+      await waitFor(() => expect(downloads).toBe(1));
+      answer();
+      await screen.findByRole('region', { name: 'Bed 1' });
+      // The color in the file is another one: it was corrected here.
+      expect(bed('Bed 1').getByText('Black PLA')).toBeInTheDocument();
+      expect(bed('Bed 2').getByText('Orange PETG')).toBeInTheDocument();
+      await waitFor(() =>
+        expect(sent).toEqual([
+          { method: 'PATCH', path: '/files/file-lamp', body: { filamentBeds: [[1], [2]] } },
+        ]),
+      );
+      // The 3D view was getting it already.
+      expect(downloads).toBe(1);
+    });
+
+    it('but only shows it to someone who can’t change filament', async () => {
+      await storeLamp(at(100, 1) + at(450, 2));
+      server.use(
+        http.get(API, () =>
+          HttpResponse.json({
+            workspace: {
+              ...mockWorkspace,
+              callerRole: 'member',
+              callerFilamentPermissions: {
+                create: false,
+                read: true,
+                update: false,
+                delete: false,
+              },
+            },
+          }),
+        ),
+      );
+      await openPage();
+      byBed();
+      await waitFor(() => expect(downloads).toBe(1));
+      answer();
+      expect(await screen.findByRole('region', { name: 'Bed 2' })).toBeInTheDocument();
+      expect(sent).toEqual([]);
+    });
+
+    it('and says so when the file doesn’t tell', async () => {
+      await storeLamp(at(100, 1) + at(900, 2));
+      await openPage();
+      byBed();
+      await waitFor(() => expect(downloads).toBe(1));
+      answer();
+      expect(await bed('2 beds').findByText(/a part stands beside the beds/)).toBeInTheDocument();
+      expect(sent).toEqual([]);
+    });
+
+    it('and asks for the file when the stored one can’t be loaded', async () => {
+      server.use(http.get(`${STORAGE}/lamp`, () => new HttpResponse(null, { status: 503 })));
+      await openPage();
+      byBed();
+      expect(await bed('2 beds').findByText(/Add lamp\.3mf again/)).toBeInTheDocument();
+    });
   });
 
   it('isn’t there for a single bed', async () => {

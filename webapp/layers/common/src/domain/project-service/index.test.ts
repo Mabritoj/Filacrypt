@@ -86,6 +86,23 @@ describe('files', () => {
     await expect(add({ bedCount: 3, filaments })).resolves.toMatchObject({ filaments });
   });
 
+  it('take the beds of their filaments later', async () => {
+    const filaments = [
+      { index: 1, colorHex: '#000000', parts: ['Base'] },
+      { index: 2, parts: [] },
+    ];
+    const file = await add({ bedCount: 2, beds: [], filaments });
+    const update = (filamentBeds: number[][]) => service.updateFile('ws-1', id, file.id, { filamentBeds });
+    await expect(update([[1]])).rejects.toMatchObject({ statusCode: 400, details: { fields: [{ field: 'filamentBeds' }] } });
+    await expect(update([[1], [3]])).rejects.toMatchObject({ statusCode: 400, details: { fields: [{ field: 'filaments.1.onBeds' }] } });
+    const updated = await update([[1, 2], [2]]);
+    expect(updated.filaments).toEqual([
+      { ...filaments[0], onBeds: [1, 2] },
+      { ...filaments[1], onBeds: [2] },
+    ]);
+    expect(updated).not.toHaveProperty('filamentBeds');
+  });
+
   it('refuse grams for a filament they don’t have', async () => {
     await expect(add({ beds: [bed('one'), { name: 'two', grams: [{ index: 3, grams: 5 }] }] })).rejects.toMatchObject({
       message: "beds.1.grams is for a filament this file doesn't have",

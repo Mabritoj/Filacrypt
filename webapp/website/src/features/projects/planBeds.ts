@@ -1,6 +1,6 @@
 import type { Project, ProjectFile, Spool } from '../../api/types';
 import type { AllocatedNeed } from './allocate';
-import { bedNumber, filamentKey, unslicedBeds } from './needs';
+import { bedNumber, filamentKey, isUnread as hasUnreadBeds, unslicedBeds } from './needs';
 
 /** One filament of a bed. */
 export interface BedFilament {
@@ -16,6 +16,7 @@ export interface BedFilament {
 /** What to have in the printer for one bed. */
 export interface BedPlan {
   key: string;
+  fileId: string;
   /** Its place in the model, from 1, when that's known. */
   number?: number;
   title: string;
@@ -26,7 +27,7 @@ export interface BedPlan {
   filaments: BedFilament[];
   /** Several beds together, because it isn't known which of them needs what. */
   isMixed: boolean;
-  /** Its model was added before beds were read, or has something beside its beds. */
+  /** Which bed of its file needs what isn't saved. */
   isUnread: boolean;
 }
 
@@ -40,7 +41,7 @@ const LAST = 1000;
 function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
   const { id, name, kind, bedCount, filaments, beds, copies } = file;
   const isSeveral = bedCount > 1;
-  const isUnread = isSeveral && filaments.some(({ onBeds }) => !onBeds);
+  const isUnread = hasUnreadBeds(file);
 
   const sliced = beds.map((bed, i) => {
     const number = bedNumber(file, bed);
@@ -51,6 +52,7 @@ function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
     const isMissing = own.some(({ index }) => !here.some((other) => other.index === index));
     return {
       number,
+      fileId: id,
       key: `${id} ${i}`,
       title: isSeveral && number ? `Bed ${number}` : bed.name,
       files: kind === 'sliced' ? [] : isSeveral && number ? [name, bed.name] : [name],
@@ -64,7 +66,7 @@ function planFile(file: ProjectFile, needs: AllocatedNeed[]): BedPlan[] {
   });
 
   const left = unslicedBeds(file);
-  const rest = { files: isSeveral ? [name] : [], copies, printed: file.printed };
+  const rest = { fileId: id, files: isSeveral ? [name] : [], copies, printed: file.printed };
   const unsliced =
     left && !isUnread
       ? left.map((number) => ({

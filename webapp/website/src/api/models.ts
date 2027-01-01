@@ -74,11 +74,53 @@ export function useModelUploads(workspaceId: string): ReadonlyMap<string, ModelU
   return new Map(uploads.map((upload) => [upload.file.id, upload]));
 }
 
-/** Gets a stored model: from this device if it was opened here before. */
-export async function fetchModel(
+/** A download that is going on, and how many wait for it. */
+interface Download {
+  content: Promise<Blob>;
+  waiting: number;
+  stop: AbortController;
+}
+const downloads = new Map<string, Download>();
+
+/**
+ * Gets a stored model: from this device if it was opened here before. Two that
+ * want the same one at once share the download, which stops when neither
+ * waits for it anymore.
+ */
+export function fetchModel(
   workspaceId: string,
   file: Pick<ProjectFile, 'projectId' | 'id'>,
-  signal?: AbortSignal,
+  signal: AbortSignal,
+): Promise<Blob> {
+  const download = downloads.get(file.id) ?? startDownload(workspaceId, file);
+  download.waiting += 1;
+  signal.addEventListener('abort', () => {
+    download.waiting -= 1;
+    if (download.waiting > 0) return;
+    forget(file.id, download);
+    download.stop.abort();
+  });
+  return download.content;
+}
+
+function startDownload(workspaceId: string, file: Pick<ProjectFile, 'projectId' | 'id'>): Download {
+  const stop = new AbortController();
+  const download = { content: getContent(workspaceId, file, stop.signal), waiting: 0, stop };
+  downloads.set(file.id, download);
+  const done = () => forget(file.id, download);
+  download.content.then(done, done);
+  return download;
+}
+
+/** Unless another one has started since. */
+function forget(fileId: string, download: Download) {
+  if (downloads.get(fileId) === download) downloads.delete(fileId);
+}
+
+async function getContent(
+  workspaceId: string,
+  file: Pick<ProjectFile, 'projectId' | 'id'>,
+  signal: AbortSignal,
 ): Promise<Blob> {
   const kept = await keptModel(file.id);
   if (kept) return kept;

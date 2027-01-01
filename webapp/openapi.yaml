@@ -1376,7 +1376,7 @@ paths:
       - $ref: '#/components/parameters/FileId'
     patch:
       tags: [Projects]
-      summary: Change a file's copies, what is printed, or its sliced files
+      summary: Change a file's copies, what is printed, its sliced files, or the beds of its filaments
       operationId: updateProjectFile
       description: >
         Partial update: send only the fields you want to change; `beds` is the whole
@@ -3328,6 +3328,17 @@ components:
           maxItems: 16
           items:
             $ref: '#/components/schemas/ProjectBed'
+        filamentBeds:
+          type: array
+          maxItems: 32
+          description: The `onBeds` of every filament of the file, in the same order. For a file that was added before they were read.
+          items:
+            type: array
+            maxItems: 16
+            items:
+              type: integer
+              minimum: 1
+              maximum: 16
 
     ProjectFilament:
       type: object

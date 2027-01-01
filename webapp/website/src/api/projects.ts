@@ -126,6 +126,21 @@ export function useChangeFiles(workspaceId: string, projectId: string) {
   );
 }
 
+/**
+ * Saves which beds each filament of a file is on, in the order of its
+ * filaments. Not a change someone made, so it's no reason to hold up the page.
+ */
+export function useSaveBeds(workspaceId: string) {
+  const queryClient = useQueryClient();
+  return async ({ projectId, id }: ProjectFile, filamentBeds: number[][]) => {
+    await apiRequest(`${path(workspaceId, projectId)}/files/${id}`, 'update file', {
+      method: 'PATCH',
+      body: { filamentBeds },
+    });
+    await queryClient.invalidateQueries({ queryKey: queryKeys.projects(workspaceId) });
+  };
+}
+
 export function useDeleteFile(workspaceId: string, projectId: string) {
   return useProjectChange(workspaceId, (fileId: string) =>
     apiRequest(`${path(workspaceId, projectId)}/files/${fileId}`, 'remove file', {

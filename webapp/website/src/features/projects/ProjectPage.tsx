@@ -31,13 +31,12 @@ import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
 import { AddFilesDialog } from './AddFilesDialog';
 import type { AllocatedNeed } from './allocate';
-import { BedCard } from './BedCard';
+import { BedList } from './BedList';
 import { CopiesDialog } from './CopiesDialog';
 import { CorrectFilamentDialog } from './CorrectFilamentDialog';
 import { FileRow } from './FileRow';
 import { FilesPane, type FilesTab } from './FilesPane';
 import { NeedRow } from './NeedRow';
-import { planBeds } from './planBeds';
 import type { PartPictures } from './model/ModelSection';
 import { useShownModels } from './model/useShownModels';
 import { identityOf, type PrintUnit } from './needs';
@@ -351,20 +350,15 @@ function ProjectDetails({
                 />
                 <TabPanel tabsId={listsId} tabId={list}>
                   {list === 'beds' ? (
-                    <div className={styles.rows}>
-                      {planBeds(files, needs).map((plan) => (
-                        <BedCard
-                          key={plan.key}
-                          plan={plan}
-                          printers={printers}
-                          weightUnit={weightUnit}
-                          isSaving={isSaving}
-                          onChoose={
-                            canChange ? (key) => setOpen({ kind: 'spools', key }) : undefined
-                          }
-                        />
-                      ))}
-                    </div>
+                    <BedList
+                      workspaceId={workspaceId}
+                      files={files}
+                      needs={needs}
+                      printers={printers}
+                      weightUnit={weightUnit}
+                      isSaving={isSaving}
+                      onChoose={canChange ? (key) => setOpen({ kind: 'spools', key }) : undefined}
+                    />
                   ) : (
                     filamentRows
                   )}

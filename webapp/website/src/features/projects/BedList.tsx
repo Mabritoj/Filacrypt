@@ -1,0 +1,52 @@
+import type { Printer, ProjectFile } from '../../api/types';
+import type { WeightUnit } from '../../utils/units';
+import type { AllocatedNeed } from './allocate';
+import { BedCard } from './BedCard';
+import { planBeds } from './planBeds';
+import { useReadBeds } from './useReadBeds';
+import styles from './ProjectPage.module.css';
+
+export interface BedListProps {
+  workspaceId: string;
+  files: ProjectFile[];
+  needs: AllocatedNeed[];
+  printers: Printer[];
+  weightUnit: WeightUnit;
+  /** Opens the spools to choose from for a filament. Leave out for someone who may only look. */
+  onChoose?: (key: string) => void;
+  isSaving?: boolean;
+}
+
+/** Every bed of a project, with what to have in the printer for it. */
+export function BedList({
+  workspaceId,
+  files,
+  needs,
+  printers,
+  weightUnit,
+  onChoose,
+  isSaving,
+}: BedListProps) {
+  const beds = useReadBeds(workspaceId, files, onChoose !== undefined);
+  return (
+    <div className={styles.rows}>
+      {planBeds(beds.files, needs).map((plan) => (
+        <BedCard
+          key={plan.key}
+          plan={plan}
+          reading={
+            beds.reading.has(plan.fileId)
+              ? 'busy'
+              : beds.unsaid.has(plan.fileId)
+                ? 'unsaid'
+                : undefined
+          }
+          printers={printers}
+          weightUnit={weightUnit}
+          isSaving={isSaving}
+          onChoose={onChoose}
+        />
+      ))}
+    </div>
+  );
+}

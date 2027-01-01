@@ -37,17 +37,3 @@ export function modelParts(
   }
   return parts;
 }
-
-/** Where the colors of a model come from, for the line below it. */
-export function colorsText(
-  file: Pick<ProjectFile, 'filaments'>,
-  needs: Pick<AllocatedNeed, 'key' | 'uses'>[],
-): string {
-  const parts = modelParts(file, needs);
-  const shown = needs.filter(({ key }) => parts.has(key));
-  const chosen = shown.filter(({ uses }) => uses.some(({ spool }) => spool.colorHex));
-  if (chosen.length === 0) return 'These are the colors in the file. Choose spools to see theirs.';
-  return chosen.length === shown.length
-    ? 'These are the colors of your spools.'
-    : 'These are the colors of your spools. Parts without a spool have the color in the file.';
-}
