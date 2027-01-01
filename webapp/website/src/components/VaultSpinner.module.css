@@ -1,0 +1,81 @@
+.large,
+.small {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+}
+
+.large {
+  stroke-width: 9;
+}
+
+.small {
+  stroke-width: 2;
+}
+
+.large .rim {
+  fill: var(--color-surface);
+  stroke: var(--color-border-strong);
+  stroke-width: 3;
+}
+
+/* Follows the text, so it also shows on a copper button. */
+.small .rim {
+  stroke-opacity: 0.6;
+  stroke-width: 1.6;
+}
+
+.winding {
+  stroke-opacity: 0.5;
+  stroke-width: 2.5;
+}
+
+.bolt,
+.wheel .hub {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* Its bounding box isn't centered on its hub, so it turns around the drawing's center. */
+.wheel {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: turn 1.4s linear infinite;
+}
+
+.large .wheel {
+  animation: turn 2.4s cubic-bezier(0.6, 0.05, 0.35, 1) infinite;
+}
+
+.bolt {
+  animation: slide-back 2.4s ease-in-out infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes slide-back {
+  0%,
+  15%,
+  90%,
+  100% {
+    transform: none;
+  }
+
+  45%,
+  65% {
+    transform: translateY(13px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wheel,
+  .large .wheel,
+  .bolt {
+    animation: none;
+  }
+}
