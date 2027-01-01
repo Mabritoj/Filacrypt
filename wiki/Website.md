@@ -1,56 +1,75 @@
-# Website: when data is fetched
+# Website
 
-The website fetches data the first time a page needs it, and keeps it in memory. Going back to a page shows it right away, without another request. [Live updates](Live-updates.md) say when something in memory is out of date.
+The website is a React app in TypeScript. It's built into plain files, which CloudFront sends to the browser. From there, everything happens in the browser, and it talks to [the API](API.md) for data.
+
+## What's in `webapp/website/src`
+
+| Folder | What's in it |
+|---|---|
+| `features/` | One folder for each part of the site: `inventory`, `printers`, `projects`, `prints`, `chat` and so on |
+| `components/` | The building blocks every page uses, such as `Button`, `Card` and `Modal` |
+| `api/` | One file for each kind of data, with its reads and saves |
+| `styles/` | `tokens.css`, the only place with colors, sizes and fonts |
+| `hooks/`, `utils/` | Small things that several parts share |
+| `stores/` | What the whole app shares and isn't data: only the theme |
+| `routes/` | The list of pages. Each page is its own download |
+| `test/` | What the tests need |
+
+## What it's made with
+
+| Library | For |
+|---|---|
+| **React** and **React Router** | The pages |
+| **TanStack Query** | [Fetching data, and remembering it](Website-data.md) |
+| **Zustand** | The theme |
+| **AWS Amplify** | Signing in, and nothing else |
+| **cbor2** | Reading NFC tags |
+| **Vite** | Building it |
+
+That's all. Styles are plain CSS Modules, and the 3D view and the file readers are our own.
+
+## Example: how the Printers page is made
 
 ```mermaid
 flowchart TD
-    A["You open a page"] --> B{"Is its data<br/>in memory?"}
-    B -->|No| F["Fetch it"]
-    B -->|Yes| C{"Marked as<br/>out of date?"}
-    C -->|Yes| G["Show it,<br/>and fetch it again"]
-    C -->|No| H["Show it"]
+    R["routes/pages.ts"] --> P["PrintersPage"]
+    P --> H["usePrinters, useSpools<br/>api/"]
+    H --> C["apiRequest<br/>api/client.ts"]
+    C --> A["The API"]
+    P --> T["PrinterRow, SlotTile<br/>features/printers/"]
+    T --> B["Card, Button, Menu<br/>components/"]
+    B --> S["styles/tokens.css"]
 ```
 
-## When it fetches
+- **The page** asks for data with a hook, and shows the vault spinner until it's there.
+- **The hook** knows the address and the name under which the data is remembered.
+- **The parts** of the page are in the same folder, and are put together from the building blocks.
 
-| What you do | Does it fetch? |
-|---|---|
-| Open the site, or press refresh | Yes. Memory starts empty |
-| Open a page for the first time | Only what isn't in memory yet |
-| Go back to a page | No |
-| Open a page after a live update said its data changed | Yes, only the parts that changed |
-| Come back to the browser tab | Yes, what's on screen |
-| Save a change | Only what the change affects |
-| Open a page whose data nothing has used for 5 minutes | Yes. It was dropped from memory |
+## The building blocks
 
-**Example:** you open Inventory, which fetches your spools and printers. You go to Printers, which already has both, and only fetches the prints that need a spool. Back on Inventory, nothing is fetched.
+Every button, field, card and dialog comes from `components/`. They look right in the dark and the light theme, and work with a keyboard. Run the website on your own computer and open `/__design` to see all of them.
 
-## The exceptions
+- **Colors come from `tokens.css`.** A test fails on a color or font anywhere else, and another one on text that's too hard to read.
+- **Surfaces are grey on purpose.** You compare filament colors on them.
+- **Everything fits a phone** of 320 pixels wide. Layouts change at 860 and 640 pixels.
 
-| Data | What's different |
-|---|---|
-| **Workspace settings and your profile** | Fetched once, and kept until you refresh the page |
-| **Members** | Fetched again each time you open them |
-| **A slot's details** | Fetched again each time you open the panel to load a spool |
+How it should look and sound is in [`brand.md`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/docs/brand.md).
 
-So if another admin changes the low stock limit, you see it after a refresh.
+## Reading a tag
 
-## Why it works this way
+Chrome on Android gives the website the tag's bytes. [`scan-spool`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/scan-spool) reads them as OpenPrintTag, and fills in the form with what it finds. The tag itself is never changed.
 
-- **Pages open quickly,** because most of what they need is there already.
-- **Few requests.** Nothing asks the server every few seconds whether something changed. The server says so instead.
-- **There's a safety net.** If a live update gets lost, coming back to the tab fetches what's on screen anyway.
+## Running it yourself
 
-## Good to know
-
-- **Memory is per tab,** and gone when you close it or sign out. The browser only saves your sign-in, never your spools.
-- **Only what a page shows is fetched again.** The rest is marked, and waits until you need it.
-- **If a background fetch fails,** the page keeps showing what it had instead of an error.
+```bash
+cd webapp/website
+npm install
+cp .env.example .env.local   # fill in the addresses of your own API
+npm run dev
+```
 
 ## Where in the code
 
-It uses a library called [TanStack Query](https://tanstack.com/query).
-
-- What each piece of data is called in memory, and the "come back to the tab" rule: [`queryKeys.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/website/src/api/queryKeys.ts)
-- One file for each kind of data, with its reads and saves: [`website/src/api/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/api)
-- The pages: [`website/src/features/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features)
+- Everything: [`webapp/website/src/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src)
+- The pages and their addresses: [`App.tsx`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/website/src/App.tsx) and [`pages.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/website/src/routes/pages.ts)
+- The colors and sizes: [`tokens.css`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/website/src/styles/tokens.css)

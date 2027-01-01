@@ -163,10 +163,8 @@ export function Menu({ label, trigger, children, align = 'end', className }: Men
 
 interface MenuItemOwnProps {
   tone?: 'default' | 'destructive';
-  /** Makes it a `menuitemcheckbox` with this state (e.g. a dark-mode toggle). */
+  /** Makes it a `menuitemcheckbox` with this state (e.g. a dark-mode toggle), which leaves the menu open. */
   checked?: boolean;
-  /** Close the menu after choosing it. Defaults to true, or false for a checkbox item. */
-  closeOnSelect?: boolean;
   className?: string;
   children: ReactNode;
 }
@@ -177,14 +175,12 @@ export type MenuItemProps = ActionProps<MenuItemOwnProps>;
 export function MenuItem({
   tone = 'default',
   checked,
-  closeOnSelect,
   className,
   children,
   ...rest
 }: MenuItemProps) {
   const menu = useContext(MenuContext);
   const isCheckbox = checked !== undefined;
-  const shouldClose = closeOnSelect ?? !isCheckbox;
   const { onClick } = rest as { onClick?: (event: MouseEvent<HTMLElement>) => void };
 
   return (
@@ -196,7 +192,7 @@ export function MenuItem({
       className={cx(styles.item, tone === 'destructive' && styles.destructive, className)}
       onClick={(event: MouseEvent<HTMLElement>) => {
         onClick?.(event);
-        if (shouldClose) menu?.close();
+        if (!isCheckbox) menu?.close();
       }}
     >
       {children}

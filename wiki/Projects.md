@@ -1,103 +1,97 @@
 # Projects
 
-A project tells you which of your spools to use for a print. You add the files from your slicer, and Filacrypt lists the colors and materials they need, with the closest spools you own.
+A project tells you which of your spools to use for a print, and if they have enough on them. You add the files from your slicer, and Filacrypt lists the colors and materials they need, with the closest spools you own.
 
-```mermaid
-flowchart LR
-    F["3MF or sliced file"] -->|read in your browser| N["Colors, materials, grams"]
-    N --> R["One row for each filament"]
-    S["Your spools"] --> R
-    R --> C["You choose spools until it's enough"]
-```
+![A project: the model in 3D, and the filament it needs](images/project.webp)
 
-## What is read from a file
+## Start a project
 
-| File | What it tells |
+1. Go to **Projects** and choose **New project**. Give it a name.
+2. Choose **Add files**, and pick the files from your slicer.
+3. Choose a spool for each filament in the list.
+4. Print it, and mark it as printed.
+
+![The list of projects](images/projects.webp)
+
+## Which files to add
+
+| File | What you get |
 |---|---|
-| **3MF project** (`.3mf`) | Colors, materials, the parts printed with each, how many beds and which filaments each one uses, and a picture |
-| **Sliced file** (`.gcode`, `.bgcode`) | Colors, materials, a picture, and how many grams each filament takes |
+| **The 3MF project** (`.3mf`) | The colors, the parts, the beds and the 3D view |
+| **The sliced files** (`.gcode`, `.bgcode`) | How many grams each filament takes |
 
-A 3MF has no grams, because nothing is sliced yet. Without grams, a project only matches colors. Add the sliced files of the same project, and it also tells you if a spool is enough.
-
-Your browser reads the file. What was read is saved, with a small picture. A 3MF is stored too, so you can [look at it in 3D](#the-3d-view) later and on another device. Sliced files are never uploaded.
+Add both for the best result. A 3MF has no grams, because nothing is sliced yet. Without them a project can only match colors, and a yellow message asks for the sliced files.
 
 | Slicer | 3MF project | Sliced file |
 |---|---|---|
 | **PrusaSlicer** | Yes | Yes |
-| **Bambu Studio, OrcaSlicer** | Yes | Not yet, so a project from these only matches colors |
+| **Bambu Studio, OrcaSlicer** | Yes | Not yet, so these projects only match colors |
 
-## How filaments become rows
+With several beds, you slice them one by one, so each bed has its own sliced file. Add the one for the printer you'll use: another printer can take other amounts.
 
-Files that need the same color and material share one row, and their grams are added up. A bed you print twice counts twice. What is marked as printed doesn't count any more.
+## Choose the spools
 
-If a color or material is wrong, click the color to change it. That changes it in every file of the project. When the corrected one is in the project already, the two rows become one.
+Each filament has a row: its color and material, the grams it needs, the parts it's for, and the spools you chose.
+
+1. Choose **Choose a spool** in the row.
+2. Pick one. The closest are on top.
+
+![Choosing a spool for the white parts](images/choose-spools.webp)
+
+| Group | What's in it |
+|---|---|
+| **Close matches** | The same material, in a color that looks close. The nearest is first |
+| **Same material** | Your other spools of that material |
+| **Other materials** | Everything else |
+
+"Close" is about how it looks to you, not about color codes. For black, a jet black, a soft black and a glittery black are all close. Dark blue isn't.
+
+Then the row says how it's going:
+
+| Label | What it means |
+|---|---|
+| **Ready** | What you chose is enough |
+| **80 g short** | It isn't. Add another spool, until it adds up |
+| **Spool chosen** | You chose one, but there are no grams to check it with |
+| **Starter color** | [Set the real color](#starter-color) first |
+| **Printed** | You marked everything that uses it as printed |
+
+Choosing a spool doesn't change it. Its weight goes down when you [log the print](Prints.md).
+
+### Starter color
+
+PrusaSlicer fills in a color for every tool and filament. Until you change one there, a file can say "pink" for something you'll print in black. Click the color to set the one you'll print, or save it as it is if it's right.
+
+### A wrong color or material
+
+Click the color circle to change it. That changes it in every file of the project.
 
 ## By bed
 
-With several beds, the tab **By bed** shows what to have in the printer for each of them: its filaments, the spools you chose, and where those are. A project with 10 colors may need only 5 at a time. Each bed has a small picture of what's on it. Click it, and the [3D view](#the-3d-view) shows only that bed. The tab opens with the first bed shown, and later with the one you looked at last. Under the 3D view you see which files that bed comes from.
+If your project has more than one bed, the tab **By bed** shows what to have in the printer for each of them. A project with ten colors may need only five at a time.
 
-**Quantity** is how often you print a bed. Set it to 3, and the bed and the tab **Total filament** count its grams three times. A project with only one bed has no tabs, so there the quantity is beside the heading **Filament**.
+![The By bed tab, with bed 2 in the 3D view](images/project-by-bed.webp)
 
-Click **Change** to use another spool. A filament has the same spools on every bed, so it changes on all beds that use it.
+- **Click the picture of a bed** to see only that bed in the 3D view.
+- **Quantity** is how often you'll print it. Set it to 3, and its grams count three times, also under **Total filament**.
+- **Change** picks another spool. It changes on every bed that uses that filament.
+- **Add sliced file** adds the grams of that bed.
 
-| Bed | How Filacrypt knows what it needs |
-|---|---|
-| **Not sliced yet** | From where each part stands in the 3MF. Bambu Studio and OrcaSlicer list what is on each plate |
-| **Sliced** | From the sliced file, with the grams. The name says which bed it is, because PrusaSlicer ends it with that, such as `lamp_bed2.bgcode` |
+PrusaSlicer puts the bed in a file's name, such as `lamp_bed2.gcode`. If you renamed it, Filacrypt may ask which bed it is, with a picture of both so you can compare:
 
-Each bed has one sliced file. If you renamed it and the beds use the same filaments, Filacrypt asks which bed it is. It shows the picture from the sliced file beside one of the bed you choose, so you can compare them. It also asks when that bed has another sliced file already, which the new one replaces. You can also add it right on the card of its bed.
-
-A sliced file is made for one printer, and another printer can take other amounts, for example for purging. So add the one for the printer you'll use.
-
-Sometimes it can't be known which bed needs what, for example when a part stands beside the beds. Then those beds are shown together, and the page says so.
-
-For a 3MF that was added before this tab existed, Filacrypt reads the stored copy when you open the tab, and saves what it found. Only if there is no stored copy, it asks you to add the file again.
-
-Empty plates in Bambu Studio don't count: if plate 2 is empty, plate 3 is bed 2 here.
-
-## Starter colors
-
-PrusaSlicer fills in a color for every tool and filament. They stay that way until you change them, so a file can say "pink" for something you'll print in black.
-
-A filament that still has such a color is labeled "Starter color", and no spool is suggested for it by color. Click the color to set the one you'll print, or save it as it is if it's right. You can also just choose a spool: that settles it too.
-
-- For a printer with several tools, this is when **all** its tool colors are the ones PrusaSlicer starts with. If you changed one, you've been there, and the others are taken as chosen.
-- This knows the starter colors of Prusa printers and of the common filament profiles.
-
-## Which spools are suggested
-
-1. **Close matches**: the same material, and a color that looks close. Nearest first.
-2. **Same material**: the other spools of that material.
-3. **Other materials**: everything else.
-
-"Close" is measured the way eyes see color, not by comparing the color codes. For black, a jet black, a soft black and a glittery black are all close. Dark blue is not.
-
-If the spool you choose isn't enough, the next one is suggested, until it adds up. A spool that you chose for two filaments is only counted once.
+![Two pictures side by side: the sliced file, and the bed you choose](images/which-bed.webp)
 
 ## The 3D view
 
-A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the color of the spool you chose for it. Until you choose one, it has the color from the file.
+- **Turn it** by dragging, and **zoom** with plus and minus, your mouse wheel or two fingers. **Reset view** goes back.
+- **Each part has the color of the spool you chose.** Until you choose one, it has the color from the file.
+- **Click the small picture in a row** to see only those parts in color. **Show everything** goes back.
 
-The project's files are on the tab beside it.
+## After printing
 
-Each filament also has a small picture of just its parts. Click it (the cube in its corner says you can), and the large view shows those parts in color and the rest in see-through grey. For example, click the picture at "Red PLA" to see that it's the belt and the shoes. These pictures are drawn from the model, so each one has a spinner until the model is there. The pictures of beds work the same way, but there the large view leaves out the other beds and comes closer. What is shown has a thick copper border around its picture. Going back to **Total filament** shows all of the model again.
+Open the **Files** tab. Choose **Mark printed** on a file or a bed. What's printed doesn't count any more, so you see what you still need. **Undo** takes it back. With several copies, mark them one at a time.
 
-```mermaid
-sequenceDiagram
-    participant B as Your browser
-    participant P as projects
-    participant S as Model storage (S3)
-    B->>P: May I store lamp.3mf, 58 MB?
-    P->>B: Yes, with this form
-    B->>S: The file
-    B->>P: Done
-    P->>S: Move it to its place
-```
-
-- **Only people in your workspace can open it.** The storage is private. Your browser gets a link that works for one file, for a few minutes.
-- **It's downloaded once.** The browser keeps the last five models on your device, so the next visit is quicker. Signing out removes them.
-- **There is a limit:** 200 MB for one file and 5 GB for a workspace. A file over it is still added, but without the 3D view.
-- **Removing a file, a project or a workspace** deletes its models too.
+This is only for your planning. It doesn't take anything off a spool: [log the print](Prints.md) for that.
 
 ## Example
 
@@ -109,14 +103,11 @@ A lamp needs 260 g of black PLA: 130 g for each of its two beds. You choose a bl
 
 ## Good to know
 
-- **Choosing a spool changes nothing on the spool.** Its weight changes when you [print](How-it-fits-together.md) and the print is recorded.
-- **A color change during a print** has no grams of its own. Files only give the total for that place in the slicer, so nothing is guessed.
-- **Several beds in one 3MF** are sliced one by one, so each has its own sliced file. You are asked if a file belongs to the project; it's never assumed.
-- **Everyone who may change filament** can change projects.
+- **Adding a file again** asks if it's a new version. The new one replaces the old one.
+- **Files are never combined without asking.** If a sliced file looks like it belongs to a 3MF, you're asked.
+- **Your 3MF is stored,** so you can look at it on another device. Only people in your workspace can open it. Sliced files are never uploaded.
+- **A color change during a print** has no grams of its own, because files only give the total.
+- **Empty plates in Bambu Studio don't count.** If plate 2 is empty, plate 3 is bed 2 here.
+- **Everyone with the Update permission** can change projects.
 
-## Where in the code
-
-- Reading files: [`features/projects/reading/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects/reading), with the starter colors in `starterColors.ts`
-- The page: [`features/projects/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects)
-- The 3D view: [`features/projects/model/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/projects/model), and the storage in [`model-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/model-service/index.ts) and [`models.yaml`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/infrastructure/models.yaml)
-- The API: [`handlers/projects/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/handlers/projects), and the rules in [`project-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/project-service/index.ts)
+How files are read and stored is in [How projects work](How-projects-work.md).

@@ -84,7 +84,7 @@ export function FileRow({ file, weightUnit, actions, isSaving }: FileRowProps) {
           )}
         </div>
         {actions && (
-          <div className={styles.menu}>
+          <div>
             <Menu
               label={`${file.name} options`}
               trigger={(triggerProps) => (

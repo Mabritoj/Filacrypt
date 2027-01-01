@@ -40,18 +40,6 @@
   --text-marketing-cta: clamp(48px, 6vw, 84px);
   --text-marketing-hero: clamp(60px, 8.4vw, 120px);
 
-  /* Space: 4px base. For new and rebuilt components; existing modules
-     move onto it as they're rebuilt in later phases. */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 20px;
-  --space-6: 24px;
-  --space-8: 32px;
-  --space-10: 40px;
-  --space-12: 48px;
-
   /* Radius */
   --radius-sm: 6px; /* chips, small swatches, brand mark */
   --radius-md: 9px; /* buttons, inputs, menu items */
