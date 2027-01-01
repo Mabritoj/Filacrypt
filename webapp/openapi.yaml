@@ -3191,6 +3191,14 @@ components:
             type: string
             minLength: 1
             maxLength: 80
+        onBeds:
+          type: array
+          maxItems: 16
+          description: The beds of the file it's used on, from 1, each once. Left out when there is one bed, or when it isn't known.
+          items:
+            type: integer
+            minimum: 1
+            maximum: 16
 
     ProjectBed:
       type: object

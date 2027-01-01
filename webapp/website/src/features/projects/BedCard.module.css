@@ -1,0 +1,48 @@
+.bed {
+  display: grid;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.filaments {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.filament {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.filament:last-child {
+  padding-bottom: 0;
+}
+
+.filament .name {
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .bed {
+    padding: 14px;
+  }
+}

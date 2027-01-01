@@ -14,7 +14,7 @@ flowchart LR
 
 | File | What it tells |
 |---|---|
-| **3MF project** (`.3mf`) | Colors, materials, the parts printed with each, how many beds, and a picture |
+| **3MF project** (`.3mf`) | Colors, materials, the parts printed with each, how many beds and which filaments each one uses, and a picture |
 | **Sliced file** (`.gcode`, `.bgcode`) | Colors, materials, a picture, and how many grams each filament takes |
 
 A 3MF has no grams, because nothing is sliced yet. Without grams, a project only matches colors. Add the sliced files of the same project, and it also tells you if a spool is enough.
@@ -28,6 +28,17 @@ This works with files from PrusaSlicer.
 Files that need the same color and material share one row, and their grams are added up. A file you print twice counts twice. What is marked as printed doesn't count any more.
 
 If a color or material is wrong, click the color to change it. That changes it in every file of the project. When the corrected one is in the project already, the two rows become one.
+
+## By bed
+
+With several beds, the tab **By bed** shows what to have in the printer for each of them: its filaments, the spools you chose, and where those are. A project with 10 colors may need only 5 at a time.
+
+| Bed | How Filacrypt knows what it needs |
+|---|---|
+| **Not sliced yet** | From where each part stands in the 3MF |
+| **Sliced** | From the sliced file, with the grams. PrusaSlicer ends its name with the bed, such as `lamp_bed2.bgcode` |
+
+Sometimes it can't be known, for example when a part stands beside the beds. Then those beds are shown together, and the page says so. A 3MF that was added before this tab existed has to be added once more.
 
 ## Starter colors
 
@@ -50,7 +61,7 @@ If the spool you choose isn't enough, the next one is suggested, until it adds u
 
 ## The 3D view
 
-A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the color of the spool you chose for it. Before you choose one, it has the color from the file.
+A project shows its 3MF in 3D, and you can turn and zoom it. Each part has the color of the spool you chose for it. Until you choose one, it has the color from the file.
 
 The project's files are on the tab beside it.
 

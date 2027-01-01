@@ -11,6 +11,8 @@ export interface ParsedFilament {
   isStarterColor?: boolean;
   /** Purge included. */
   grams?: number;
+  /** The beds it's used on, from 1. Only for a project with several, and when that's known for all of it. */
+  onBeds?: number[];
   /** The names of the parts printed with it. A sliced file doesn't have them. */
   parts: string[];
 }

@@ -1,0 +1,121 @@
+import { useId } from 'react';
+import type { Printer, Spool } from '../../api/types';
+import { Badge } from '../../components/Badge';
+import { Button } from '../../components/Button';
+import { Card } from '../../components/Card';
+import { ColorSwatch } from '../../components/ColorSwatch';
+import { Text } from '../../components/Text';
+import { formatWeight, type WeightUnit } from '../../utils/units';
+import { findSpool, placeLabel } from '../printers/printers';
+import { filamentName } from './needs';
+import type { BedFilament, BedPlan } from './planBeds';
+import { countOf } from './projectText';
+import styles from './BedCard.module.css';
+
+export interface BedCardProps {
+  plan: BedPlan;
+  printers: Printer[];
+  weightUnit: WeightUnit;
+  /** Opens the spools to choose from for a filament. Leave out for someone who may only look. */
+  onChoose?: (key: string) => void;
+  isSaving?: boolean;
+}
+
+/** One bed: the filaments to have in the printer for it, and where their spools are. */
+export function BedCard({ plan, printers, weightUnit, onChoose, isSaving }: BedCardProps) {
+  const headingId = useId();
+  const { title, files, copies, printed, filaments, isMixed, isUnread } = plan;
+  const isPrinted = printed >= copies;
+  const total = filaments.reduce((sum, { grams }) => sum + (grams ?? NaN), 0);
+  const about = [
+    countOf(filaments.length, 'filament'),
+    total > 0 && `${formatWeight(total, weightUnit)}${copies > 1 ? ' each' : ''}`,
+    copies > 1 && `${printed} of ${copies} printed`,
+  ];
+
+  return (
+    <Card as="section" padding="none" aria-labelledby={headingId} className={styles.bed}>
+      <div className={styles.head}>
+        <div className={styles.text}>
+          <Text variant="title" as="h3" id={headingId}>
+            {title}
+          </Text>
+          {files.length > 0 && (
+            <Text variant="meta" as="p">
+              {files.join(' · ')}
+            </Text>
+          )}
+          <Text variant="meta" as="p">
+            {about.filter(Boolean).join(' · ')}
+          </Text>
+        </div>
+        {isPrinted && (
+          <Badge variant="status" tone="success">
+            Printed
+          </Badge>
+        )}
+      </div>
+      {isMixed && (
+        <Text variant="meta" as="p">
+          Filacrypt doesn’t know which bed needs which of these.
+          {isUnread && ` Add ${files[0]} again to find out.`}
+        </Text>
+      )}
+      <ul className={styles.filaments}>
+        {filaments.map((filament) => (
+          <li key={filament.need.key} className={styles.filament}>
+            <ColorSwatch color={filament.need.colorHex ?? 'var(--color-chip)'} round />
+            <div className={styles.text}>
+              <Text as="p" className={styles.name}>
+                {filamentName(filament.need)}
+                {filament.grams !== undefined && `, ${formatWeight(filament.grams, weightUnit)}`}
+              </Text>
+              {!isPrinted && <Spools filament={filament} printers={printers} />}
+            </div>
+            {onChoose && !isPrinted && (filament.isShort || filament.spools.length === 0) && (
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={`Choose a spool, ${filamentName(filament.need)}, ${title}`}
+                onClick={() => onChoose(filament.need.key)}
+                disabled={isSaving}
+              >
+                Choose
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Spools({
+  filament: { spools, isShort },
+  printers,
+}: Pick<BedCardProps, 'printers'> & { filament: BedFilament }) {
+  const where = (spool: Spool) => {
+    const place = findSpool(printers, spool.id);
+    return place ? placeLabel(place.printer, place.slot) : spool.storageLocation;
+  };
+  return (
+    <>
+      {spools.map((spool) => (
+        <Text key={spool.id} variant="meta" as="p">
+          {[spool.materialName, where(spool)].filter(Boolean).join(' · ')}
+        </Text>
+      ))}
+      {isShort ? (
+        <Text variant="meta" tone="warning" as="p">
+          Not enough for this bed
+        </Text>
+      ) : (
+        spools.length === 0 && (
+          <Text variant="meta" tone="warning" as="p">
+            No spool chosen
+          </Text>
+        )
+      )}
+    </>
+  );
+}

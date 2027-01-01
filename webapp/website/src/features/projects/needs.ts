@@ -1,5 +1,5 @@
 import type { FilamentIdentity } from '../../api/projects';
-import type { MaterialType, Project, ProjectFile } from '../../api/types';
+import type { Bed, FileFilament, MaterialType, Project, ProjectFile } from '../../api/types';
 import { colorName } from '../../utils/color';
 
 /** Something to print, as often as is still to do. */
@@ -49,6 +49,39 @@ export function printUnits(file: ProjectFile): PrintUnit[] {
   return units;
 }
 
+const BED_IN_NAME = /_bed(\d+)\.[^.]+$/i;
+
+/**
+ * Which bed of its model a sliced file is, from 1: PrusaSlicer puts that in the
+ * name, and otherwise only one bed may use the same filaments.
+ */
+export function bedNumber({ bedCount, filaments }: ProjectFile, bed: Bed): number | undefined {
+  if (bedCount === 1) return 1;
+  const named = Number(BED_IN_NAME.exec(bed.name)?.[1]);
+  if (named >= 1 && named <= bedCount) return named;
+
+  const uses = new Set(bed.grams.map(({ index }) => index));
+  if (uses.size === 0 || filaments.some(({ onBeds }) => !onBeds)) return undefined;
+  const like = bedNumbers(bedCount).filter((number) =>
+    filaments.every(({ index }) => uses.has(index) === isOn(filaments, index, number)),
+  );
+  return like.length === 1 ? like[0] : undefined;
+}
+
+const bedNumbers = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+
+/** Whether a bed uses a place in the slicer, before or after a color change. */
+const isOn = (filaments: FileFilament[], index: number, bed: number) =>
+  filaments.some((other) => other.index === index && other.onBeds?.includes(bed));
+
+/** The beds of a file that aren't sliced, from 1: nothing when it can't be said which ones those are. */
+export function unslicedBeds(file: ProjectFile): number[] | undefined {
+  if (file.beds.length >= file.bedCount) return [];
+  const sliced = file.beds.map((bed) => bedNumber(file, bed));
+  if (sliced.includes(undefined) || new Set(sliced).size < sliced.length) return undefined;
+  return bedNumbers(file.bedCount).filter((number) => !sliced.includes(number));
+}
+
 /** What makes two filaments the same one here: how they look and what they are. */
 export const filamentKey = (filament: {
   colorHex?: string;
@@ -82,6 +115,7 @@ export function filamentNeeds({ files, choices }: Project): FilamentNeed[] {
   const needs = new Map<string, FilamentNeed>();
 
   for (const file of files) {
+    const unsliced = unslicedBeds(file);
     for (const filament of file.filaments) {
       const { index, colorHex, materialType, isStarterColor, parts } = filament;
       // With a color change partway, the file has the grams of both together.
@@ -95,6 +129,13 @@ export function filamentNeeds({ files, choices }: Project): FilamentNeed[] {
         const grams = known?.find((used) => used.index === index)?.grams;
         // Grams for the others and none for this one: this bed doesn't use it.
         if (known && known.length > 0 && grams === undefined) continue;
+        // And none of the beds that aren't sliced do.
+        if (
+          bed === undefined &&
+          unsliced &&
+          filament.onBeds?.every((number) => !unsliced.includes(number))
+        )
+          continue;
         isUsed = true;
         const left = file.copies - printed;
         if (left <= 0) continue;
