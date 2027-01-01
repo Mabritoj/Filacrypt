@@ -12,6 +12,10 @@ It's built on OpenPrintTag, Prusa's open standard for NFC filament tags, so it i
 
 - **Real NFC scanning** — tap a tagged spool on Chrome for Android to read it straight off the tag; falls back to manual entry on browsers without Web NFC support (iOS, desktop, non-Chromium Android)
 - **Searchable inventory** — filter your whole shelf by brand, material, color, and finish
+- **Printers** — say which spool is in which slot, and log what each print used
+- **Projects** — drop in 3MF or sliced files, see the model in 3D and how much of each color it needs, and pick spools you own for it
+- **Live updates** — a change someone else makes shows up by itself, and a bell lists what needs you
+- **Assistant** — ask about your inventory in plain words
 - **Shared workspaces** — a physical spool is a shared object; invite others (household, makerspace, team) to see and update the same inventory
 - **Built for the shop floor** — fully responsive down to phone widths, so a tablet mounted next to the printer works as well as a desktop
 
@@ -19,7 +23,7 @@ It's built on OpenPrintTag, Prusa's open standard for NFC filament tags, so it i
 
 First time deploying this kind of thing? Start with [`webapp/docs/deployment.md`](webapp/docs/deployment.md) — a full first-time walkthrough that covers creating an AWS account, pointing a domain at Route53, and every step in between. What follows here is the condensed version, for once you've got an AWS account, a domain in Route53, a deploy IAM role, the `filacrypt-webapp-boundary-policy` IAM policy, and an S3 deployment bucket already in hand.
 
-Requires [Node.js](https://nodejs.org/) 20+, the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), and valid AWS credentials.
+Requires [Node.js](https://nodejs.org/) 24, the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), and valid AWS credentials.
 
 The app lives in `webapp/`, as two independent projects: an AWS SAM (Node.js/TypeScript Lambda) backend at `webapp/`, and the React frontend in `webapp/website/`. `codepipeline/` holds the CI/CD stack that verifies and deploys both (see [`codepipeline/README.md`](codepipeline/README.md)). Deploy the backend first — the frontend talks to a real API and needs the Cognito/API URL values `sam deploy` prints out.
 
@@ -61,7 +65,7 @@ npm install
 cp .env.example .env.local
 ```
 
-Fill in `.env.local` with the values `sam deploy` just printed (`VITE_API_URL`, `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_CLIENT_ID`), then start the dev server:
+Fill in `.env.local` with the values `sam deploy` just printed (the comments in the file say which goes where), then start the dev server:
 
 ```bash
 npm run dev
@@ -91,19 +95,21 @@ webapp/website/src/
 │   ├── mock/        # Fixture data, used by tests only (via MSW)
 │   └── types/       # Domain types (Spool, Printer, User, Workspace, OpenPrintTag enums)
 ├── components/     # Shared, reusable UI components
-├── features/       # Feature modules (landing, inventory, filament-detail, scan-spool, printers, prints, account-settings)
+├── features/       # Feature modules (landing, auth, setup, inventory, filament-detail, scan-spool, spool-form, printers, prints, projects, chat, account-settings)
 ├── hooks/          # Shared custom hooks
+├── routes/         # Every page, each in its own download
 ├── stores/         # Zustand global state
-└── types/          # Shared TypeScript types
+├── styles/         # Design tokens and typography
+└── utils/          # Pure helpers
 ```
 
-**Backend (`webapp/`)** — [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) (Node.js/TypeScript Lambda), API Gateway HTTP API with a Cognito JWT authorizer, and a single-table DynamoDB design. Full API reference: [`webapp/docs/api.md`](webapp/docs/api.md) and [`webapp/openapi.yaml`](webapp/openapi.yaml).
+**Backend (`webapp/`)** — [AWS SAM](https://docs.aws.amazon.com/serverless-application-model/) (Node.js/TypeScript Lambda), API Gateway HTTP API, and a single-table DynamoDB design. How it all works, in plain words: [`wiki/`](wiki/Home.md). Full API reference: [`webapp/docs/api.md`](webapp/docs/api.md) and [`webapp/openapi.yaml`](webapp/openapi.yaml).
 
 ```
 webapp/
-  handlers/          # One Lambda per service: health, identity, workspace, chat, cognito-triggers, permission-authorizer
-  layers/common/     # Shared Lambda layer (logger, env-config, workspace-auth, dynamo-utils)
-  infrastructure/    # CloudFormation nested stacks (DynamoDB, Cognito, CloudFront, API custom domain, SES)
+  handlers/          # One Lambda each: identity, workspace, projects, chat, permission-authorizer, cognito-triggers, model-cleanup, health
+  layers/common/     # Shared Lambda layer: domain services, data access, utilities
+  infrastructure/    # CloudFormation nested stacks (DynamoDB, Cognito, CloudFront, API custom domain, SES, AppSync, models bucket)
   template.yaml      # AWS SAM root stack
 codepipeline/        # CodePipeline stack: verify + deploy backend and website
 ```

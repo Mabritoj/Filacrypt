@@ -5,8 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "jest",
-    "typecheck": "tsc --noEmit",
-    "deploy:website": "aws s3 sync ./website/dist s3://filacrypt.com/ --profile filacrypt --delete && aws cloudfront create-invalidation --profile filacrypt --distribution-id E2A57AE002ATJ8 --paths \"/*\""
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@babel/core": "^7.26.0",

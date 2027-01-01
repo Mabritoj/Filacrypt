@@ -10,7 +10,7 @@ Cognito (auth), DynamoDB (data), API Gateway + Lambda (the API), and S3 + CloudF
 
 - [ ] **An AWS account with billing enabled** — sign up at [aws.amazon.com](https://aws.amazon.com) if you don't have one
 - [ ] **A domain you control, hosted in Route53** — either registered directly through Route53, or registered elsewhere with its nameservers pointed at a Route53 hosted zone. There's no way to skip this; the app is deployed at a custom domain, not a default AWS-generated URL.
-- [ ] **[Node.js](https://nodejs.org/) 20+**
+- [ ] **[Node.js](https://nodejs.org/) 24**, the version the Lambdas run on
 - [ ] **[AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)**
 - [ ] **[AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html)**
 - [ ] **git**
@@ -117,7 +117,7 @@ sam deploy --config-env dev
 ```
 `sam deploy` prints a changeset and asks you to confirm it (`confirm_changeset = true` in `samconfig.toml`) — type `y`. This one command provisions everything: Cognito, DynamoDB, API Gateway, Lambda, S3, CloudFront, the ACM certificate, and the Route53 records tying it all to your domain. Certificate validation and the CloudFront distribution are the slow parts — a first deploy commonly takes 15–25 minutes.
 
-When it finishes, keep the terminal open — the **Outputs** section it prints has the three values you need for Step 8.
+When it finishes, keep the terminal open — the **Outputs** section it prints has the values you need for Step 8.
 
 ## Step 7 — Create your user account
 
@@ -136,11 +136,13 @@ cd website
 npm install
 cp .env.example .env.local
 ```
-Fill in `.env.local` with the three values from Step 6's outputs:
+Fill in `.env.local` with the values from Step 6's outputs:
 ```
 VITE_API_URL=https://api.yourdomain.com
 VITE_COGNITO_USER_POOL_ID=us-east-1_xxxxxxxxx
 VITE_COGNITO_CLIENT_ID=xxxxxxxxxxxxxxxxxxxxxxxxxx
+VITE_CHAT_URL=https://xxxxxxxx.lambda-url.us-east-1.on.aws/   # the assistant (ChatFunctionUrl)
+VITE_EVENTS_URL=https://xxxxxxxx.appsync-api.us-east-1.amazonaws.com/event   # live updates (EventsUrl); leave it empty to do without
 ```
 Then:
 ```bash
