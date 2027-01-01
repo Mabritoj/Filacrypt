@@ -67,9 +67,7 @@ export function SlotTile({
           />
           <span className={styles.info}>
             <span className={styles.name}>{spool?.materialName ?? 'Loading…'}</span>
-            <Text variant="meta" className={styles.material}>
-              {spool?.materialType}
-            </Text>
+            <Text variant="meta">{spool?.materialType}</Text>
           </span>
           {isLow && (
             <Badge size="sm" tone="warning" className={styles.low}>

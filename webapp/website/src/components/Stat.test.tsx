@@ -9,13 +9,8 @@ describe('Stat', () => {
     expect(screen.getByText('3')).toBeInTheDocument();
   });
 
-  it('renders a unit after the value', () => {
-    render(<Stat label="Filament remaining" value="1910" unit="g" />);
-    expect(screen.getByText('g').parentElement).toHaveTextContent('1910g');
-  });
-
-  it('puts the label first in the DOM regardless of position', () => {
-    const { container } = render(<Stat label="Weight" value="720 g" labelPosition="bottom" />);
+  it('puts the label before the value', () => {
+    const { container } = render(<Stat label="Weight" value="720 g" />);
     expect(container.firstElementChild?.firstElementChild).toHaveTextContent('Weight');
   });
 });

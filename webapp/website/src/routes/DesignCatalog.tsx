@@ -429,7 +429,7 @@ function Catalog({ idPrefix }: { idPrefix: string }) {
       <Section title="Card & Stat">
         <div className={styles.grid}>
           <Card padding="sm">
-            <Stat size="lg" label="Filament remaining" value="1910" unit="g" />
+            <Stat size="lg" label="Filament remaining" value="1910 g" />
           </Card>
           <Card padding="sm">
             <Stat size="lg" label="Low stock" value={2} tone="warning" />
