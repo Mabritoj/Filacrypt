@@ -28,8 +28,8 @@ export interface ModelSectionProps {
   workspaceId: string;
   /** Those that have a model to show; at least one. */
   files: ProjectFile[];
-  /** The one to show. Without one, it's the last that was added here, or the first. */
-  openId?: string;
+  /** The one of them to show. */
+  file: ProjectFile;
   onOpen: (fileId: string) => void;
   /** What the project needs, with the spools chosen for it. */
   needs: AllocatedNeed[];
@@ -56,7 +56,7 @@ const PICTURE_EVERY_MS = 80;
 export function ModelSection({
   workspaceId,
   files,
-  openId,
+  file,
   onOpen,
   needs,
   highlighted,
@@ -70,11 +70,6 @@ export function ModelSection({
   /** Every one that was drawn, by what's on it. */
   const [pictures, setPictures] = useState<ReadonlyMap<string, string>>(new Map());
 
-  // One that was just added is what the person wants to see.
-  const file =
-    files.find(({ id }) => id === openId) ??
-    files.filter(({ id }) => uploads.has(id)).at(-1) ??
-    files[0];
   const upload = uploads.get(file.id);
   const shapes = useQuery({
     queryKey: queryKeys.shapes(workspaceId, file.id),
@@ -126,7 +121,7 @@ export function ModelSection({
   ] satisfies Wanted[]);
   const closed = JSON.stringify(
     files
-      .filter((other) => other !== file)
+      .filter(({ id }) => id !== file.id)
       .flatMap((other) =>
         bedNumbers(other.bedCount).map((bed) => ({
           key: bedKey(other.id, bed),
