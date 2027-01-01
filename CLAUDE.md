@@ -96,6 +96,7 @@ Plan and history: `docs/design-system-alignment-plan.md`. Browse every primitive
 - Sign-in is faked for every test by `src/test/amplifyAuth.ts`: signed in by default; use `vi.mocked(fetchAuthSession)` for anything else
 - `src/App.test.tsx` runs the whole app through its real routes. A new page goes in its route tables
 - Place test utilities in `website/src/test/helpers.tsx`
+- Run the tests on Node 24, which is what the pipeline uses: jsdom's `Blob` and `File` behave differently with Node's `fetch` classes from one version to the next (`src/test/blobShim.ts`)
 - jsdom has no `HTMLDialogElement.showModal()`; `src/test/dialogShim.ts` (installed from `setup.ts`) fills it in and, like browsers, fires `close` asynchronously — await it (`waitFor`) when asserting on a close. Simulate Escape on a dialog with `fireEvent(dialog, new Event('cancel', { cancelable: true }))`. Top-layer rendering, focus trapping and inertness aren't emulated: check overlays in a real browser.
 - When a control changes element (button → link), update the _negative_ assertions too — `queryByRole('button', …)` against something that's now a link passes vacuously.
 
