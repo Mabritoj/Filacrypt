@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSpools } from '../../api/spools';
-import { usePreferences, useUser } from '../../api/user';
+import { useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { Alert } from '../../components/Alert';
@@ -11,8 +11,8 @@ import { CloseIcon, SpoolIcon } from '../../components/icons';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
-import { SpoolCard } from '../inventory/SpoolCard';
 import { chatPage } from './chatPages';
+import { SpoolCards } from './SpoolCards';
 import { CHAT_LIMITS, useChatStream } from './useChatStream';
 import styles from './ChatWidget.module.css';
 import spinStyles from '../../components/spoolSpin.module.css';
@@ -31,7 +31,6 @@ export function ChatWidget() {
   });
   const spoolsQuery = useSpools(workspaceId, { enabled: isOpen });
   const workspaceQuery = useWorkspace(workspaceId);
-  const preferences = usePreferences();
 
   // The stream carries only spool ids -- the cards come out of the TanStack
   // Query cache the inventory page already populated. This widget is on every
@@ -162,20 +161,11 @@ export function ChatWidget() {
                     {message.text}
                     {/* Once the answer is there, or they would push it out of sight. */}
                     {message.spoolIds.length > 0 && !(isStreaming && index > lastQuestion) && (
-                      <div className={styles.cards}>
-                        {message.spoolIds
-                          .map((id) => spoolsById.get(id))
-                          .filter((spool) => spool !== undefined)
-                          .map((spool) => (
-                            <SpoolCard
-                              key={spool.id}
-                              spool={spool}
-                              lowStockThresholdG={lowStockThresholdG}
-                              weightUnit={preferences.weightUnit}
-                              temperatureUnit={preferences.temperatureUnit}
-                            />
-                          ))}
-                      </div>
+                      <SpoolCards
+                        spools={message.spoolIds.flatMap((id) => spoolsById.get(id) ?? [])}
+                        lowStockThresholdG={lowStockThresholdG}
+                        onShowAll={keepFocus}
+                      />
                     )}
                   </div>
                 ) : null,

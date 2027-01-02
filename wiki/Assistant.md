@@ -8,7 +8,7 @@ The assistant answers questions about your spools, printers, prints and projects
 
 1. Click the blue button.
 2. Choose one of the questions, or type your own and choose **Send**.
-3. Click a spool under the answer to open its page.
+3. If there are spools under the answer, click one to open its page. With a long list, choose **Show all** for the rest.
 
 | Try | You get |
 |---|---|
@@ -20,6 +20,8 @@ The assistant answers questions about your spools, printers, prints and projects
 | Which prints still need a spool? | The ones waiting on the [Printers](Printers.md) page |
 | What do my projects still need? | The grams left to print, and whether the spools you chose are enough |
 | How much PLA do I have in all my workspaces? | The total for each workspace you're in |
+
+Spools only show under an answer when it's about those spools. For a total, you just get the answer. To see them anyway, ask for it: "Show me all my PLA".
 
 You can ask a follow-up, such as "and which of those is the fullest?".
 

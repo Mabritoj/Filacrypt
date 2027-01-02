@@ -112,13 +112,6 @@
   color: var(--color-brand-ink);
 }
 
-.cards {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-top: 10px;
-}
-
 .form {
   display: flex;
   gap: 8px;

@@ -34,6 +34,10 @@ export function loadedIn({ loadedInPrinterId, loadedInSlot }: Pick<Spool, 'loade
   return printer.slotCount > 1 ? `${printer.name}, ${printer.slotWord} ${loadedInSlot}` : printer.name;
 }
 
+/** The fullest spool first, or the emptiest when the question is what runs low. */
+export const byAmount = (leastFirst = false) => (a: Pick<Spool, 'remainingWeightG'>, b: Pick<Spool, 'remainingWeightG'>) =>
+  (leastFirst ? 1 : -1) * (a.remainingWeightG - b.remainingWeightG);
+
 export const describePrinter = ({ name, slotCount, slotWord, slots }: PrinterWithSlots, spools: SpoolsById, timeZone: string) => ({
   name,
   slotCount,
@@ -43,7 +47,7 @@ export const describePrinter = ({ name, slotCount, slotWord, slots }: PrinterWit
     return {
       ...place(slotWord, slot),
       ...(spool
-        ? { spool: spoolName(spool), colorHex: spool.colorHex, remainingWeightG: spool.remainingWeightG, loadedAt: localTime(loaded.loadedAt, timeZone) }
+        ? { spool: spoolName(spool), spoolId: spool.id, colorHex: spool.colorHex, remainingWeightG: spool.remainingWeightG, loadedAt: localTime(loaded.loadedAt, timeZone) }
         : { spool: null }),
     };
   }),
@@ -159,7 +163,7 @@ function describeNeeds(project: ProjectWithFiles, spools: SpoolsById) {
       ...(isShort && chosen.length > 0 ? { missingG: round(missing) } : {}),
       ...(uncounted.length > 0 ? { gramsUnknownFor: uncounted } : {}),
       parts,
-      chosenSpools: chosen.map((spool) => ({ spool: spoolName(spool), remainingWeightG: spool.remainingWeightG })),
+      chosenSpools: chosen.map((spool) => ({ spool: spoolName(spool), spoolId: spool.id, remainingWeightG: spool.remainingWeightG })),
     };
   });
 }

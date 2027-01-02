@@ -13,9 +13,10 @@ sequenceDiagram
     M-->>C: search_spools, black and PLA
     C-->>B: Looking at the spools
     C->>C: May they look in that workspace? Look it up
-    C-->>B: IDs of the spools, for the cards
     C->>M: What was found
     M-->>B: The answer, word by word
+    M-->>C: show_spools, these two
+    C-->>B: Their IDs, for the cards
 ```
 
 ## The tools
@@ -36,6 +37,8 @@ Each of the others looks in one workspace: the open one, unless the model names 
 
 They all only read. There is no tool that changes something, so the assistant can't either.
 
+The chat has one tool of its own, `show_spools`. See [Which spools get a card](#which-spools-get-a-card).
+
 The tools do the adding up. A model is good at words and bad at sums, so it gets totals and not only lists.
 
 ## Who may see what
@@ -44,6 +47,14 @@ The tools do the adding up. A model is good at words and bad at sums, so it gets
 2. The model can ask to look in another workspace, but **our code decides if it may.** Every time a tool runs, it first checks that you're in that workspace with the Read permission. If not, nothing in it is read, and the model hears that you can't look there.
 3. A tool then looks in that one workspace only. A spool or project of another one is not found.
 4. Names of people are left out of what the model gets. It can't say who did something.
+
+## Which spools get a card
+
+An answer is only words, unless the model calls `show_spools`. It gives the IDs of the spools its answer is about, or asks for all that were found. "How much PLA do I have?" needs no cards. "Which PLA is the oldest?" needs one.
+
+Our code only passes on spools that a tool found for this question, in the workspace that is open. So a made-up one never shows. If the answer is already there, it ends with the cards, without asking the model again.
+
+The page shows the first five. A button shows the rest.
 
 ## What it knows about your question
 
@@ -59,7 +70,7 @@ The answer is a stream with one JSON object on each line:
 |---|---|
 | `{"type": "step", "lookingAt": "prints"}` | Says what it's looking at, until there are words |
 | `{"type": "text", "delta": "You have"}` | Adds the words |
-| `{"type": "spools", "ids": ["7f3a..."]}` | Shows cards, from the spools it already has. So these are only ever from the open workspace |
+| `{"type": "spools", "ids": ["7f3a..."]}` | Shows cards under the answer, from the spools it already has |
 | `{"type": "error", "message": "..."}` | Shows the message |
 | `{"type": "done"}` | Ends. Without this line, the answer was cut off |
 
@@ -88,5 +99,6 @@ The model is paid for by the word, so these also cap what a question can cost.
 
 - The conversation: [`handleChat.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/chat/orchestrators/handleChat.ts)
 - The tools: [`tool-service`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/layers/common/src/domain/tool-service), with what the model gets to see in [`answers.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/tool-service/answers.ts)
+- The cards: [`showSpools.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/chat/util/showSpools.ts)
 - The model and what it's told: [`assistant-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/assistant-service/index.ts)
 - The page: [`features/chat/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/chat)

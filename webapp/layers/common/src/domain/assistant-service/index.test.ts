@@ -56,3 +56,7 @@ test('tells the model it can only look, and must look before it answers', () => 
   expect(SYSTEM_PROMPT).toContain('Always call a tool before you say what is in the workspace.');
   expect(SYSTEM_PROMPT).toContain('You cannot add, change or delete anything.');
 });
+
+test('tells the model that spools are only shown when it asks for it', () => {
+  expect(SYSTEM_PROMPT).toContain('People see only your words, unless you call show_spools.');
+});

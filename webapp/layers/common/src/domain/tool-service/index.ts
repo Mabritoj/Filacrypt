@@ -8,6 +8,7 @@ import { SpoolService, type Spool } from 'spool-service';
 import { UsageService } from 'usage-service';
 import { WorkspaceService, WORKSPACE_DEFAULTS } from 'workspace-service';
 import {
+  byAmount,
   describeHistory,
   describePrinter,
   describePrints,
@@ -39,7 +40,7 @@ export interface ToolOutcome {
   result: object;
   /** The workspace it looked in; none when it didn't get that far. */
   workspaceId?: string;
-  /** The spools it is about, for someone who can show them. */
+  /** The spools the result has the ID of, for someone who can show them. */
   spoolIds: string[];
 }
 
@@ -128,7 +129,7 @@ export class ToolService {
       const filters = parseSpoolFilters(input);
       // The threshold lives on the workspace record: read it only when needed.
       const threshold = filters.lowStockOnly ? await this.lowStockThresholdG(workspaceId) : undefined;
-      const spools = await this.spools.searchSpools(workspaceId, filters, threshold);
+      const spools = (await this.spools.searchSpools(workspaceId, filters, threshold)).sort(byAmount(filters.lowStockOnly));
       return {
         result: {
           count: spools.length,
@@ -166,7 +167,7 @@ export class ToolService {
       const printers = all.filter(({ name }) => includes(name, nameContains));
       return {
         result: { count: printers.length, printers: printers.map((printer) => describePrinter(printer, spools, timeZone)) },
-        spoolIds: nameContains ? printers.flatMap(({ slots }) => slots.map(({ spoolId }) => spoolId)) : [],
+        spoolIds: printers.flatMap(({ slots }) => slots.map(({ spoolId }) => spoolId)).filter((id) => spools.has(id)),
       };
     },
 

@@ -95,6 +95,31 @@ describe('ChatWidget', () => {
     expect(screen.getAllByRole('link')).toHaveLength(1);
   });
 
+  test('shows the first five of many spools, and the rest when asked', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...mockSpools[0], id: `many-${i}` }));
+    server.use(
+      http.get(`${API}/workspaces/ws-1/spools`, () => HttpResponse.json({ spools: many })),
+    );
+    answerWith({ type: 'spools', ids: many.map(({ id }) => id) });
+    ask('show me all my PLA');
+
+    const showAll = await screen.findByRole('button', { name: 'Show all 12' });
+    expect(screen.getAllByRole('link')).toHaveLength(5);
+    fireEvent.click(showAll);
+    expect(screen.getAllByRole('link')).toHaveLength(12);
+    expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
+  test('has no button for only one more', async () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({ ...mockSpools[0], id: `six-${i}` }));
+    server.use(http.get(`${API}/workspaces/ws-1/spools`, () => HttpResponse.json({ spools: six })));
+    answerWith({ type: 'spools', ids: six.map(({ id }) => id) });
+    ask('show me all my PLA');
+
+    await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(6));
+    expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
   test('offers questions, and asks the one that is chosen', async () => {
     answerWith({ type: 'text', delta: 'Nothing is low.' });
     openChat();

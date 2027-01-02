@@ -264,10 +264,10 @@ One of the two services allowed to use other services; the other is tool-service
 
 ### tool-service (Domain Facade)
 
-**The tools an AI model may call, whoever passes the call on.** Today that is the chat. They say nothing about the chat, so another app can use them as they are.
+**The tools an AI model may call, whoever passes the call on.** Today that is the chat. They say nothing about the chat, so another app can use them as they are. The chat's own tool, `show_spools`, which chooses the spools to show as cards, is in the handler (`handlers/chat/util/showSpools.ts`).
 
 - **Owns:** `TOOL_DEFINITIONS` (names, descriptions and schemas, in `definitions.ts`), the check of what a model sends (`input.ts`), what a model gets to see of a record (`answers.ts`), and days as they are where the person is (`days.ts`). It uses the services that have the data, passed in through its constructor.
-- **Main method:** `run(name, input, { userId, openWorkspaceId, timeZone })` returns `{ result, workspaceId, spoolIds }`. The caller comes from a checked sign-in, never from a model.
+- **Main method:** `run(name, input, { userId, openWorkspaceId, timeZone })` returns `{ result, workspaceId, spoolIds }`. `spoolIds` are the spools the result has the ID of. The caller comes from a checked sign-in, never from a model.
 - **Which workspace:** the model may name one with `workspaceId`; without it, the open one. Before anything in it is read, `run` checks that the person is in it with the Read permission, on **every** call. A tool only gets `scope.workspaceId`, so it can't look anywhere else. `handlers/__tests__/tools.test.ts` checks this for every tool.
 - **What a model gets wrong goes back to it** as `{ error }`: input it can't use, an unknown tool, a workspace the person may not see. That last one reads the same for a workspace that doesn't exist.
 - **Every tool only reads.**
