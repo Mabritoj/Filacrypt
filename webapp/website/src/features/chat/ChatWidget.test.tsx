@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
+import { mockProject } from '../../api/mock/projects';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
@@ -118,6 +119,47 @@ describe('ChatWidget', () => {
 
     await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(6));
     expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
+  test('shows the projects it is about, and only then reads them', async () => {
+    let reads = 0;
+    server.use(
+      http.get(`${API}/workspaces/ws-1/projects`, () => {
+        reads += 1;
+        return HttpResponse.json({
+          projects: [mockProject, { ...mockProject, id: 'project-other', name: 'Vase' }],
+        });
+      }),
+    );
+    answerWith(
+      { type: 'text', delta: 'This one.' },
+      { type: 'projects', ids: ['project-lamp', 'project-gone'] },
+    );
+    openChat();
+    await delay(50);
+    expect(reads).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'What did I print this week?' }));
+
+    const card = await screen.findByRole('link', { name: /desk lamp/i });
+    expect(card).toHaveAttribute('href', '/projects/project-lamp');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  test('offers to get the projects again when they did not load', async () => {
+    server.use(
+      http.get(`${API}/workspaces/ws-1/projects`, () => new HttpResponse(null, { status: 500 })),
+    );
+    answerWith({ type: 'projects', ids: ['project-lamp'] });
+    ask('which project?');
+    const again = await screen.findByRole('button', { name: 'Try again' });
+
+    server.use(
+      http.get(`${API}/workspaces/ws-1/projects`, () =>
+        HttpResponse.json({ projects: [mockProject] }),
+      ),
+    );
+    fireEvent.click(again);
+    expect(await screen.findByRole('link', { name: /desk lamp/i })).toBeInTheDocument();
   });
 
   test('offers questions, and asks the one that is chosen', async () => {

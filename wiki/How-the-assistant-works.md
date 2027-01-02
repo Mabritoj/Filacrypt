@@ -15,7 +15,7 @@ sequenceDiagram
     C->>C: May they look in that workspace? Look it up
     C->>M: What was found
     M-->>B: The answer, word by word
-    M-->>C: show_spools, these two
+    M-->>C: show_cards, these two
     C-->>B: Their IDs, for the cards
 ```
 
@@ -37,7 +37,7 @@ Each of the others looks in one workspace: the open one, unless the model names 
 
 They all only read. There is no tool that changes something, so the assistant can't either.
 
-The chat has one tool of its own, `show_spools`. See [Which spools get a card](#which-spools-get-a-card).
+The chat has one tool of its own, `show_cards`. See [What gets a card](#what-gets-a-card).
 
 The tools do the adding up. A model is good at words and bad at sums, so it gets totals and not only lists.
 
@@ -48,11 +48,11 @@ The tools do the adding up. A model is good at words and bad at sums, so it gets
 3. A tool then looks in that one workspace only. A spool or project of another one is not found.
 4. Names of people are left out of what the model gets. It can't say who did something.
 
-## Which spools get a card
+## What gets a card
 
-An answer is only words, unless the model calls `show_spools`. It gives the IDs of the spools its answer is about, or asks for all that were found. "How much PLA do I have?" needs no cards. "Which PLA is the oldest?" needs one.
+Spools and projects can have one. An answer is only words, unless the model calls `show_cards`. It gives the IDs of the spools or projects its answer is about, or asks for all that were found. "How much PLA do I have?" needs no cards. "Which PLA is the oldest?" needs one.
 
-Our code only passes on spools that a tool found for this question, in the workspace that is open. So a made-up one never shows. If the answer is already there, it ends with the cards, without asking the model again.
+Our code only passes on what a tool found for this question, in the workspace that is open. So a made-up one never shows. If the answer is already there, it ends with the cards, without asking the model again.
 
 The page shows the first five. A button shows the rest.
 
@@ -71,6 +71,7 @@ The answer is a stream with one JSON object on each line:
 | `{"type": "step", "lookingAt": "prints"}` | Says what it's looking at, until there are words |
 | `{"type": "text", "delta": "You have"}` | Adds the words |
 | `{"type": "spools", "ids": ["7f3a..."]}` | Shows cards under the answer, from the spools it already has |
+| `{"type": "projects", "ids": ["b21c..."]}` | The same for projects, which it gets when it doesn't have them yet |
 | `{"type": "error", "message": "..."}` | Shows the message |
 | `{"type": "done"}` | Ends. Without this line, the answer was cut off |
 
@@ -99,6 +100,6 @@ The model is paid for by the word, so these also cap what a question can cost.
 
 - The conversation: [`handleChat.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/chat/orchestrators/handleChat.ts)
 - The tools: [`tool-service`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/layers/common/src/domain/tool-service), with what the model gets to see in [`answers.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/tool-service/answers.ts)
-- The cards: [`showSpools.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/chat/util/showSpools.ts)
+- The cards: [`showCards.ts`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/handlers/chat/util/showCards.ts)
 - The model and what it's told: [`assistant-service`](https://github.com/Mabritoj/Filacrypt/blob/main/webapp/layers/common/src/domain/assistant-service/index.ts)
 - The page: [`features/chat/`](https://github.com/Mabritoj/Filacrypt/tree/main/webapp/website/src/features/chat)

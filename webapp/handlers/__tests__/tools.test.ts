@@ -86,13 +86,13 @@ beforeEach(() => {
   store = storeWith(ddbMock, ITEMS);
 });
 
-/** What one tool tells the model, and which spools it is about. */
+/** What one tool tells the model, and the spools and projects it is about. */
 async function look(name: string, input: Record<string, unknown> = {}, { timeZone = 'UTC' } = {}) {
-  const { result, spoolIds, workspaceId } = await tools.run(name, input, { userId: 'user-1', openWorkspaceId: 'ws-1', timeZone });
+  const { result, spoolIds, projectIds, workspaceId } = await tools.run(name, input, { userId: 'user-1', openWorkspaceId: 'ws-1', timeZone });
   const told = JSON.stringify(result);
   // Who did something is only known by an ID, so it's nothing to tell.
   expect(told).not.toContain('user-7');
-  return { found: JSON.parse(told), told, spoolIds, workspaceId };
+  return { found: JSON.parse(told), told, spoolIds, projectIds, workspaceId };
 }
 
 const BLACK = 'Prusament Galaxy Black (PLA)';
@@ -273,7 +273,7 @@ describe('prints', () => {
 
 describe('projects', () => {
   test('say in the list what is printed and whether the spools are enough', async () => {
-    const { found, spoolIds } = await look('list_projects', { nameContains: 'lamp' });
+    const { found, spoolIds, projectIds } = await look('list_projects', { nameContains: 'lamp' });
 
     expect(found).toEqual({
       count: 1,
@@ -292,15 +292,17 @@ describe('projects', () => {
       ],
     });
     expect(spoolIds).toEqual([]);
+    expect(projectIds).toEqual(['lamp']);
   });
 
   test('have on their own what is missing, their parts and files, and never a picture', async () => {
-    const { found, spoolIds } = await look('get_project', { projectId: 'lamp' });
+    const { found, spoolIds, projectIds } = await look('get_project', { projectId: 'lamp' });
 
     expect(found.files).toEqual([{ name: 'lamp.bgcode', copies: 4, printed: 1 }]);
     expect(found.filaments[0]).toMatchObject({ missingG: 180, parts: ['Base'], chosenSpools: [{ spool: BLACK, spoolId: 'black', remainingWeightG: 720 }] });
     expect(found.filaments[1]).not.toHaveProperty('missingG');
     expect(JSON.stringify(found)).not.toContain('data:image');
     expect(spoolIds).toEqual(['black']);
+    expect(projectIds).toEqual(['lamp']);
   });
 });

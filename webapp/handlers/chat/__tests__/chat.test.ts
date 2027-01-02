@@ -30,7 +30,7 @@ jest.mock('workspace-auth', () => ({
 
 import { handler } from '../index.js';
 import { TOOL_DEFINITIONS } from 'tool-service';
-import { SHOW_SPOOLS } from '../util/showSpools.js';
+import { SHOW_CARDS } from '../util/showCards.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const invoke = handler as unknown as (event: unknown, stream: unknown) => Promise<void>;
@@ -71,7 +71,7 @@ describe('conversation loop', () => {
     expect(Object.keys(request).sort()).toEqual(['max_tokens', 'messages', 'model', 'output_config', 'system', 'tools']);
     expect(request.model).toBe('us.anthropic.claude-haiku-5-5');
     expect(request.max_tokens).toBe(8192);
-    expect(request.tools).toEqual([...TOOL_DEFINITIONS, SHOW_SPOOLS]);
+    expect(request.tools).toEqual([...TOOL_DEFINITIONS, SHOW_CARDS]);
     expect(request.system).toEqual([
       { type: 'text', text: expect.stringMatching(/^You are the assistant in Filacrypt/), cache_control: { type: 'ephemeral' } },
       { type: 'text', text: expect.stringMatching(/^Today is /) },
@@ -171,12 +171,12 @@ describe('how an answer ends', () => {
   });
 });
 
-describe('show_spools', () => {
+describe('show_cards', () => {
   const SEARCH = toolTurn(['search_spools', {}]);
   /** An answer with the call for its cards in the same turn. */
   const answerAndShow = (text: string, input: Record<string, unknown>): ModelTurn => ({
     stop_reason: 'tool_use',
-    content: [{ type: 'text', text }, { type: 'tool_use', id: 'show', name: 'show_spools', input }],
+    content: [{ type: 'text', text }, { type: 'tool_use', id: 'show', name: 'show_cards', input }],
   });
   beforeEach(() => {
     ddbMock.on(QueryCommand).resolves({ Items: [spoolItem('old', { remainingWeightG: 10 }), spoolItem('new'), spoolItem('mid', { remainingWeightG: 300 })] });
@@ -195,20 +195,20 @@ describe('show_spools', () => {
   });
 
   test('shows everything that was found, the fullest first, without having to name it', async () => {
-    const { events } = await chat([SEARCH, answerAndShow('All three.', { allFound: true })]);
+    const { events } = await chat([SEARCH, answerAndShow('All three.', { allFound: 'spools' })]);
 
     expect(events).toContainEqual({ type: 'spools', ids: ['new', 'mid', 'old'] });
   });
 
   test('lets the model go on when it has not answered yet', async () => {
-    const { events, requests } = await chat([SEARCH, toolTurn(['show_spools', { spoolIds: ['new'] }]), textTurn('Here.')]);
+    const { events, requests } = await chat([SEARCH, toolTurn(['show_cards', { spoolIds: ['new'] }]), textTurn('Here.')]);
 
     expect(JSON.parse(toolResults(requests[2])[0].content)).toEqual({ shown: 1 });
     expect(events.slice(1)).toEqual([{ type: 'spools', ids: ['new'] }, { type: 'text', delta: 'Here.' }, { type: 'done' }]);
   });
 
   test('cards alone are an answer', async () => {
-    const { events } = await chat([SEARCH, toolTurn(['show_spools', { spoolIds: ['new'] }]), { stop_reason: 'end_turn', content: [] }]);
+    const { events } = await chat([SEARCH, toolTurn(['show_cards', { spoolIds: ['new'] }]), { stop_reason: 'end_turn', content: [] }]);
 
     expect(events.slice(1)).toEqual([{ type: 'spools', ids: ['new'] }, { type: 'done' }]);
   });
@@ -220,6 +220,15 @@ describe('show_spools', () => {
     expect(events.at(-2)).toEqual({ type: 'text', delta: '\n\nthree in all.' });
   });
 
+  test('shows the projects it chose, and no spools that came with them', async () => {
+    const project = (id: string) => ({ PK: 'WORKSPACE#ws-1', SK: `PROJECT#${id}`, type: 'PROJECT', id, name: id, workspaceId: 'ws-1', version: 1, choices: [], createdAt: '2026-07-01T00:00:00.000Z', updatedAt: '2026-07-01T00:00:00.000Z' });
+    storeWith(ddbMock, [memberItem('admin'), spoolItem('new'), project('lamp'), project('vase')]);
+
+    const { events } = await chat([toolTurn(['search_spools', {}], ['list_projects', {}]), answerAndShow('The lamp.', { projectIds: ['lamp', 'made-up'] })]);
+
+    expect(events.slice(-3)).toEqual([{ type: 'text', delta: 'The lamp.' }, { type: 'projects', ids: ['lamp'] }, { type: 'done' }]);
+  });
+
   test('leaves out a spool no tool found', async () => {
     const { events } = await chat([SEARCH, answerAndShow('These.', { spoolIds: ['made-up', 'new'] })]);
 
@@ -227,10 +236,12 @@ describe('show_spools', () => {
   });
 
   test.each([
-    [{ spoolIds: ['made-up'] }, 'spoolIds has no spool of the open workspace'],
-    [{}, 'spoolIds has no spool of the open workspace'],
+    [{ spoolIds: ['made-up'] }, 'There is nothing to show'],
+    [{}, 'There is nothing to show'],
     [{ spoolIds: 'new' }, 'spoolIds must be a list'],
     [{ spoolIds: Array.from({ length: 31 }, (_, i) => `s-${i}`) }, 'spoolIds can have at most 30'],
+    [{ allFound: 'projects' }, 'There is nothing to show'],
+    [{ allFound: true }, 'allFound'],
     [{ spools: ['new'] }, "spools isn't a known field"],
   ])('%j goes back to the model as an error, and shows nothing', async (input, error) => {
     const { events, requests } = await chat([SEARCH, answerAndShow('These.', input), textTurn('Sorry.')]);
@@ -268,13 +279,13 @@ describe('another workspace of theirs', () => {
 
     const { events, requests } = await chat([
       toolTurn(['search_spools', { workspaceId: 'club' }]),
-      toolTurn(['show_spools', { spoolIds: ['club-1'] }]),
+      toolTurn(['show_cards', { spoolIds: ['club-1'] }]),
       textTurn('One.'),
     ]);
 
     expect(events.map(({ type }) => type)).toEqual(['step', 'text', 'done']);
     expect(JSON.parse(toolResults(requests[1])[0].content)).toMatchObject({ count: 1, spools: [{ id: 'club-1' }] });
-    expect(JSON.parse(toolResults(requests[2])[0].content).error).toContain('no spool of the open workspace');
+    expect(JSON.parse(toolResults(requests[2])[0].content).error).toContain('There is nothing to show');
   });
 
   test('that they may not see is an error for the model, not the end of the answer', async () => {

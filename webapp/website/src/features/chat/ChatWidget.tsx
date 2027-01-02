@@ -12,6 +12,7 @@ import { LoadingSpool } from '../../components/LoadingSpool';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
 import { chatPage } from './chatPages';
+import { ProjectCards } from './ProjectCards';
 import { SpoolCards } from './SpoolCards';
 import { CHAT_LIMITS, useChatStream } from './useChatStream';
 import styles from './ChatWidget.module.css';
@@ -150,26 +151,38 @@ export function ChatWidget() {
 
             {/* Read aloud once the answer is complete, not word by word. */}
             <div className={styles.messages} role="log" aria-busy={isStreaming}>
-              {messages.map((message, index) =>
+              {messages.map((message, index) => {
+                const { text, spoolIds, projectIds } = message;
+                // Once the answer is there, or they would push it out of sight.
+                const isThere = !(isStreaming && index > lastQuestion);
+                const showsSpools = isThere && spoolIds.length > 0;
+                const showsProjects = isThere && projectIds.length > 0;
                 // One that failed is empty.
-                message.text || (message.spoolIds.length > 0 && !isStreaming) ? (
+                if (!text && !showsSpools && !showsProjects) return null;
+                return (
                   <div
                     key={index}
                     ref={index === lastQuestion ? questionRef : undefined}
                     className={message.role === 'user' ? styles.user : styles.assistant}
                   >
-                    {message.text}
-                    {/* Once the answer is there, or they would push it out of sight. */}
-                    {message.spoolIds.length > 0 && !(isStreaming && index > lastQuestion) && (
+                    {text}
+                    {showsProjects && (
+                      <ProjectCards
+                        workspaceId={workspaceId}
+                        projectIds={projectIds}
+                        onShowAll={keepFocus}
+                      />
+                    )}
+                    {showsSpools && (
                       <SpoolCards
-                        spools={message.spoolIds.flatMap((id) => spoolsById.get(id) ?? [])}
+                        spools={spoolIds.flatMap((id) => spoolsById.get(id) ?? [])}
                         lowStockThresholdG={lowStockThresholdG}
                         onShowAll={keepFocus}
                       />
                     )}
                   </div>
-                ) : null,
-              )}
+                );
+              })}
             </div>
 
             {activity && <LoadingSpool size="sm" message={activity} />}

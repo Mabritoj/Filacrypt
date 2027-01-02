@@ -824,7 +824,7 @@ The answer is always a `200` with one JSON object per line (`application/x-ndjso
 
 - `{ "type": "step", "lookingAt": "prints" }`: what it is looking up now: `workspaces`, `spools`, `history` (of a spool), `printers`, `prints` or `projects`
 - `{ "type": "text", "delta": "..." }`: the next piece of the answer
-- `{ "type": "spools", "ids": ["..."] }`: spools the answer is about, only ever of the workspace that is open
+- `{ "type": "spools", "ids": ["..."] }` and `{ "type": "projects", "ids": ["..."] }`: spools and projects to show with the answer, only ever of the workspace that is open. Only sent when the answer is about particular ones, so not for a total
 - `{ "type": "error", "message": "..." }`: something went wrong, including an expired session, no access or a body that breaks the rules above; the message is meant for the user
 - `{ "type": "done" }`: always last. An answer that ends without it was cut off.
 

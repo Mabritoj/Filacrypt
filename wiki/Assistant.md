@@ -8,7 +8,7 @@ The assistant answers questions about your spools, printers, prints and projects
 
 1. Click the blue button.
 2. Choose one of the questions, or type your own and choose **Send**.
-3. If there are spools under the answer, click one to open its page. With a long list, choose **Show all** for the rest.
+3. If there are spools or projects under the answer, click one to open its page. With a long list, choose **Show all** for the rest.
 
 | Try | You get |
 |---|---|
@@ -18,10 +18,11 @@ The assistant answers questions about your spools, printers, prints and projects
 | What is loaded in my printers? | Every slot, and the spool in it |
 | How much PETG did I use this month? | The prints, added up |
 | Which prints still need a spool? | The ones waiting on the [Printers](Printers.md) page |
+| Which projects can I print now? | The projects with enough on the spools you chose |
 | What do my projects still need? | The grams left to print, and whether the spools you chose are enough |
 | How much PLA do I have in all my workspaces? | The total for each workspace you're in |
 
-Spools only show under an answer when it's about those spools. For a total, you just get the answer. To see them anyway, ask for it: "Show me all my PLA".
+Spools and projects only show under an answer when it's about those. For a total, you just get the answer. To see them anyway, ask for it: "Show me all my PLA".
 
 You can ask a follow-up, such as "and which of those is the fullest?".
 
@@ -32,7 +33,7 @@ It knows which page you're on. On a spool's page, ask "What did I print with thi
 - **It only looks.** It can't add, change or delete anything.
 - **It only sees workspaces you're in,** and where you have the Read permission. It doesn't see their members, settings or connections.
 - **It shows no cards for another workspace,** only names and numbers.
-- **It can be wrong.** The cards under an answer come straight from your inventory, so go by those.
+- **It can be wrong.** The cards under an answer come straight from your workspace, so go by those.
 
 ## Good to know
 
