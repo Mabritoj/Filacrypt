@@ -10,7 +10,10 @@ import type { Viewing } from './chatPages';
  * describes for the domain types. Keep both copies in sync.
  */
 export type ChatEvent =
-  | { type: 'step'; lookingAt: 'spools' | 'history' | 'printers' | 'prints' | 'projects' }
+  | {
+      type: 'step';
+      lookingAt: 'workspaces' | 'spools' | 'history' | 'printers' | 'prints' | 'projects';
+    }
   | { type: 'text'; delta: string }
   | { type: 'spools'; ids: string[] }
   | { type: 'error'; message: string }
@@ -19,6 +22,7 @@ export type ChatEvent =
 type Step = Extract<ChatEvent, { type: 'step' }>['lookingAt'];
 
 const STEP_TEXT: Record<Step, string> = {
+  workspaces: 'Looking at your workspaces…',
   spools: 'Looking at the spools…',
   history: "Looking at the spool's history…",
   printers: 'Looking at the printers…',

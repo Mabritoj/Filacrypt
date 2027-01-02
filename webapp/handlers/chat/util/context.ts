@@ -1,5 +1,5 @@
+import { today } from 'tool-service';
 import type { ChatRequestBody } from '../types.js';
-import { today } from './days.js';
 
 /** What the model has to know for this question only. The ID is no proof of anything: a tool still looks it up in the workspace. */
 export function describeContext({ timeZone, viewing }: Pick<ChatRequestBody, 'timeZone' | 'viewing'>, now = new Date()): string {

@@ -100,22 +100,24 @@ export const spoolKey = (id: string) => ({ Key: { PK: 'WORKSPACE#ws-1', SK: `SPO
 
 /**
  * Answers reads from these stored items, whichever workspace they are in, and
- * says which partitions were read. So a read in the wrong one is found out,
- * and not just answered with nothing.
+ * says what was read, as "partition item". So a read in the wrong one is found
+ * out, and not just answered with nothing.
  */
 export function storeWith(ddbMock: ReturnType<typeof mockClient>, items: Record<string, unknown>[]) {
   ddbMock.on(GetCommand).callsFake(({ Key }) => ({ Item: items.find(({ PK, SK }) => PK === Key.PK && SK === Key.SK) }));
-  ddbMock.on(QueryCommand).callsFake(({ ExpressionAttributeValues: values }) => ({
-    Items: items.filter(({ PK, SK }) => PK === values[':pk'] && String(SK).startsWith(values[':skPrefix'] ?? '')),
+  ddbMock.on(QueryCommand).callsFake(({ IndexName, ExpressionAttributeValues: values }) => ({
+    Items: items.filter(({ PK, SK, GSI1PK }) =>
+      IndexName === 'GSI1' ? GSI1PK === values[':userId'] : PK === values[':pk'] && String(SK).startsWith(values[':skPrefix'] ?? ''),
+    ),
   }));
   return {
-    partitionsRead: () => [
-      ...new Set(
-        ddbMock.calls().map(({ args }) => {
-          const input = args[0].input as { Key?: { PK: string }; ExpressionAttributeValues?: Record<string, string> };
-          return input.Key?.PK ?? input.ExpressionAttributeValues?.[':pk'];
-        }),
-      ),
-    ],
+    reads: () =>
+      ddbMock.calls().map(({ args }) => {
+        const { Key, ExpressionAttributeValues: values } = args[0].input as {
+          Key?: { PK: string; SK: string };
+          ExpressionAttributeValues?: Record<string, string>;
+        };
+        return Key ? `${Key.PK} ${Key.SK}` : `${values?.[':pk'] ?? values?.[':userId']} ${values?.[':skPrefix'] ?? ''}`.trim();
+      }),
   };
 }

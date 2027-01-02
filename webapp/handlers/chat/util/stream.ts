@@ -1,5 +1,5 @@
 export type ChatEvent =
-  | { type: 'step'; lookingAt: 'spools' | 'history' | 'printers' | 'prints' | 'projects' }
+  | { type: 'step'; lookingAt: 'workspaces' | 'spools' | 'history' | 'printers' | 'prints' | 'projects' }
   | { type: 'text'; delta: string }
   | { type: 'spools'; ids: string[] }
   | { type: 'error'; message: string }

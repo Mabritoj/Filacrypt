@@ -1,33 +1,43 @@
 import { COLOR_FAMILIES, SPOOL_STATUSES } from 'spool-service';
-import type { Step } from './stream.js';
 import { MATERIAL_TYPES, MATERIAL_TAGS } from './vocabularies.js';
 
 /**
- * The tools the assistant may call, and how often it may call them. Every one
- * of them only reads. Pure data: handleChat runs each tool, and assistant-service owns the model,
- * prompt and token limit.
+ * The tools an AI model may call: what each is called, what it does and what
+ * it takes. The descriptions are all a model has to choose by. They say nothing
+ * about the chat, because other apps may use the same tools. Every one of them
+ * only reads.
  */
-
-export const MAX_TOOL_ITERATIONS = 8;
 
 export const DIAMETERS_MM = [1.75, 2.85, 3];
 
-/**
- * No schema accepts a workspaceId: the workspace always comes from the
- * membership-checked request, never from the model.
- */
+/** What every tool that looks in one workspace takes. Whether the person may look there is checked on each call. */
+const WORKSPACE = {
+  workspaceId: {
+    type: 'string',
+    description: 'The workspace to look in, from list_workspaces. Leave it out for the one they have open.',
+  },
+};
+
 export const TOOL_DEFINITIONS = [
+  {
+    name: 'list_workspaces',
+    description:
+      'The workspaces this person belongs to, which of them they have open, and whether they may look in each. ' +
+      'Use this when a question names another workspace, or is about all of them: then call the other tools once for each.',
+    input_schema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+  },
   {
     name: 'search_spools',
     description:
-      'Search the filament spools in this workspace. All parameters are optional and combine with AND. ' +
+      'Search the filament spools in a workspace. All parameters are optional and combine with AND. ' +
       'Call with no parameters to list every spool. Use this for any question about which spools exist, ' +
       'what colours or materials are on hand, where a spool is, or what is running low. Returns how many ' +
-      'there are, their filament together in grams, and each spool. Its spools are shown as cards.',
+      'there are, their filament together in grams, and each spool.',
     input_schema: {
       type: 'object',
       additionalProperties: false,
       properties: {
+        ...WORKSPACE,
         colorFamily: {
           type: 'string',
           enum: [...COLOR_FAMILIES],
@@ -59,7 +69,7 @@ export const TOOL_DEFINITIONS = [
         status: { type: 'string', enum: [...SPOOL_STATUSES] },
         lowStockOnly: {
           type: 'boolean',
-          description: "Only spools below this workspace's low-stock threshold.",
+          description: "Only spools below the workspace's low-stock threshold.",
         },
       },
       required: [],
@@ -70,30 +80,30 @@ export const TOOL_DEFINITIONS = [
     description:
       'Get every field for one spool, including nozzle, bed and chamber temperatures, drying profile, ' +
       'purchase information and NFC tag state. Use this after search_spools when the question needs ' +
-      'print settings or other detail. The spool is shown as a card.',
+      'print settings or other detail.',
     input_schema: {
       type: 'object',
       additionalProperties: false,
-      properties: { spoolId: { type: 'string', description: 'The spool id from search_spools.' } },
+      properties: { ...WORKSPACE, spoolId: { type: 'string', description: 'The spool id from search_spools.' } },
       required: ['spoolId'],
     },
   },
   {
     name: 'get_workspace_summary',
     description:
-      'Totals across the whole workspace: spool count, total filament remaining in grams, number of ' +
+      'Totals across one workspace: spool count, total filament remaining in grams, number of ' +
       'distinct brands, how many spools are low, and the count and grams per material type.',
-    input_schema: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+    input_schema: { type: 'object', additionalProperties: false, properties: { ...WORKSPACE }, required: [] },
   },
   {
     name: 'get_spool_history',
     description:
       'What happened to one spool, the latest first: the prints made from it, the times its weight was set by ' +
-      'hand, and when it was added. Returns how much prints took from it in total. The spool is shown as a card.',
+      'hand, and when it was added. Returns how much prints took from it in total.',
     input_schema: {
       type: 'object',
       additionalProperties: false,
-      properties: { spoolId: { type: 'string', description: 'The spool id from search_spools.' } },
+      properties: { ...WORKSPACE, spoolId: { type: 'string', description: 'The spool id from search_spools.' } },
       required: ['spoolId'],
     },
   },
@@ -101,11 +111,12 @@ export const TOOL_DEFINITIONS = [
     name: 'list_printers',
     description:
       'The printers, and which spool is in each of their slots now. Use this for what is loaded, which slots ' +
-      'are empty, or whether the loaded spools are enough. With nameContains, the loaded spools are shown as cards.',
+      'are empty, or whether the loaded spools are enough.',
     input_schema: {
       type: 'object',
       additionalProperties: false,
       properties: {
+        ...WORKSPACE,
         nameContains: { type: 'string', description: 'Part of the name of the printer, when the question is about one.' },
       },
       required: [],
@@ -122,6 +133,7 @@ export const TOOL_DEFINITIONS = [
       type: 'object',
       additionalProperties: false,
       properties: {
+        ...WORKSPACE,
         from: { type: 'string', description: 'The first day, as YYYY-MM-DD, in the time zone of the person.' },
         to: { type: 'string', description: 'The last day, as YYYY-MM-DD. That day counts too.' },
         nameContains: { type: 'string', description: 'Part of the name of what was printed.' },
@@ -140,7 +152,7 @@ export const TOOL_DEFINITIONS = [
     input_schema: {
       type: 'object',
       additionalProperties: false,
-      properties: { nameContains: { type: 'string', description: 'Part of the name of the project.' } },
+      properties: { ...WORKSPACE, nameContains: { type: 'string', description: 'Part of the name of the project.' } },
       required: [],
     },
   },
@@ -149,24 +161,12 @@ export const TOOL_DEFINITIONS = [
     description:
       'One project in full: its files and beds with how often each is printed, and for each filament its parts, ' +
       'the grams still to print, the chosen spools with what they have left, and how much is missing. To find ' +
-      'a spool for a filament that has none, use search_spools. The chosen spools are shown as cards.',
+      'a spool for a filament that has none, use search_spools.',
     input_schema: {
       type: 'object',
       additionalProperties: false,
-      properties: { projectId: { type: 'string', description: 'The project id from list_projects.' } },
+      properties: { ...WORKSPACE, projectId: { type: 'string', description: 'The project id from list_projects.' } },
       required: ['projectId'],
     },
   },
 ];
-
-/** What the page says is being looked at while a tool runs. */
-export const STEPS: Record<string, Step> = {
-  search_spools: 'spools',
-  get_spool_details: 'spools',
-  get_workspace_summary: 'spools',
-  get_spool_history: 'history',
-  list_printers: 'printers',
-  list_prints: 'prints',
-  list_projects: 'projects',
-  get_project: 'projects',
-};

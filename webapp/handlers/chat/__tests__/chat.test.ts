@@ -12,6 +12,7 @@ import {
   scriptedTurns,
   spoolItem,
   spoolKey,
+  storeWith,
   textTurn,
   toolTurn,
   MEMBER_KEY,
@@ -28,7 +29,7 @@ jest.mock('workspace-auth', () => ({
 }));
 
 import { handler } from '../index.js';
-import { TOOL_DEFINITIONS } from '../util/tools.js';
+import { TOOL_DEFINITIONS } from 'tool-service';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const invoke = handler as unknown as (event: unknown, stream: unknown) => Promise<void>;
@@ -193,9 +194,42 @@ describe('permission', () => {
   });
 });
 
+describe('another workspace of theirs', () => {
+  const inClub = (item: Record<string, unknown>) => ({ ...item, PK: 'WORKSPACE#club' });
+
+  test('is looked in, without cards: the page does not have its spools', async () => {
+    storeWith(ddbMock, [memberItem('owner'), inClub(memberItem('member', { read: true })), inClub(spoolItem('club-1'))]);
+
+    const { events, requests } = await chat([toolTurn(['search_spools', { workspaceId: 'club' }]), textTurn('One.')]);
+
+    expect(events.map(({ type }) => type)).toEqual(['step', 'text', 'done']);
+    const result = JSON.parse(toolResults(requests[1])[0].content);
+    expect(result).toMatchObject({ count: 1, spools: [{ id: 'club-1' }] });
+    expect(result).not.toHaveProperty('shownAsCards');
+  });
+
+  test('that they may not see is an error for the model, not the end of the answer', async () => {
+    storeWith(ddbMock, [memberItem('owner'), inClub(spoolItem('club-1'))]);
+
+    const { events, requests } = await chat([toolTurn(['search_spools', { workspaceId: 'club' }]), textTurn('I cannot see that.')]);
+
+    expect(JSON.parse(toolResults(requests[1])[0].content).error).toMatch(/^They can't look in that workspace/);
+    expect(events.at(-1)).toEqual({ type: 'done' });
+  });
+
+  test('does not make up for one they have open but may not read: the model is not called', async () => {
+    storeWith(ddbMock, [memberItem('member', { create: true, read: false }), inClub(memberItem('owner'))]);
+
+    const { events, requests } = await chat([textTurn('never sent')]);
+
+    expect(events).toEqual([{ type: 'error', message: "You don't have access to this workspace's filament." }, { type: 'done' }]);
+    expect(requests).toEqual([]);
+  });
+});
+
 describe('search_spools', () => {
-  test('searches the request workspace, ignoring a workspaceId from the model', async () => {
-    const { requests } = await chat([toolTurn(['search_spools', { workspaceId: 'ws-evil', brand: 'prusa' }]), textTurn('ok')]);
+  test('searches the open workspace when the model names none', async () => {
+    const { requests } = await chat([toolTurn(['search_spools', { brand: 'prusa' }]), textTurn('ok')]);
 
     expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.ExpressionAttributeValues).toMatchObject({
       ':pk': 'WORKSPACE#ws-1',
@@ -209,6 +243,7 @@ describe('search_spools', () => {
     const { requests } = await chat([toolTurn(['search_spools', {}]), textTurn('ok')]);
 
     expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({
+      shownAsCards: true,
       count: 1,
       totalRemainingG: 720,
       spools: [
@@ -336,7 +371,8 @@ describe('input the model gets wrong goes back to it as an error, without readin
     expect(JSON.parse(toolResults(requests[1])[0].content).error).toContain(error);
     expect(events).toEqual([expect.objectContaining({ type: 'step' }), { type: 'text', delta: 'Let me try again.' }, { type: 'done' }]);
     expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
-    expect(ddbMock.commandCalls(GetCommand).map((call) => call.args[0].input.Key)).toEqual([MEMBER_KEY.Key]);
+    // Who they are: once for the question and once for the tool.
+    expect(ddbMock.commandCalls(GetCommand).map((call) => call.args[0].input.Key)).toEqual([MEMBER_KEY.Key, MEMBER_KEY.Key]);
   });
 
   test('every filter it is offered is accepted', async () => {
@@ -345,7 +381,8 @@ describe('input the model gets wrong goes back to it as an error, without readin
       colorFamily: 'black', materialType: 'PLA', tag: 'glitter', brand: 'prusament', nameContains: 'galaxy',
       diameterMm: 1.75, storageLocation: 'shelf', status: 'in_use', lowStockOnly: false,
     };
-    expect(Object.keys(all)).toEqual(Object.keys(TOOL_DEFINITIONS[0].input_schema.properties));
+    const { input_schema } = TOOL_DEFINITIONS.find(({ name }) => name === 'search_spools')!;
+    expect(['workspaceId', ...Object.keys(all)]).toEqual(Object.keys(input_schema.properties));
 
     const { events } = await chat([toolTurn(['search_spools', all]), textTurn('One.')]);
 
