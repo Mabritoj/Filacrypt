@@ -50,7 +50,7 @@ They are in the shared layer, and every function imports them by name.
 | `workspace-service` | A workspace and its settings |
 | `member-service` | Members, roles and permissions, and the access rules |
 | `user-service` | Profiles, preferences and signing up |
-| `account-service` | Deleting an account, with everything in it. The only one that uses others |
+| `account-service` | Deleting an account, with everything in it. Uses other services |
 | `spool-service` | Spools, searching them, and their colors |
 | `usage-service` | The usage history of a spool |
 | `printer-service` | Printers, slots, and what was in them when |
@@ -61,6 +61,7 @@ They are in the shared layer, and every function imports them by name.
 | `notification-service` | [Who is told what](Notification-rules.md) |
 | `live-update-service` | [Messages to open pages](Live-updates.md) |
 | `assistant-service` | Which AI model, and what it's told |
+| `tool-service` | [The tools the AI model can use](How-the-assistant-works.md). Uses other services |
 
 Each kind of row belongs to one service. Only that service writes it. The one exception is a print: `print-service` also changes the spool's weight and history, so that it's all one transaction.
 

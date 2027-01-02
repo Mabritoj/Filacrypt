@@ -27,7 +27,7 @@ Utilities any tier may use (errors, logging, config, token checks) are in `layer
 
 The tier folder is source organisation only. Every package is published as `nodejs/node_modules/<package>/` and imported by its bare name (`from 'member-service'`), wherever its folder is, so package names must be unique across tiers.
 
-Pure helpers that need no AWS go in `handlers/<name>/util/` (for example the table of what each route takes, the chat tool schemas, the sign-in email template). Handlers with no domain data (Cognito triggers, health) have no service tier: just orchestrators and `util/`.
+Pure helpers that need no AWS go in `handlers/<name>/util/` (for example the table of what each route takes, the steps the chat shows, the sign-in email template). Handlers with no domain data (Cognito triggers, health) have no service tier: just orchestrators and `util/`.
 
 `handlers/__tests__/architecture.test.ts` enforces these rules for every handler and service, new ones included, so a layering mistake fails the build rather than reaching review.
 
@@ -90,7 +90,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `updateWorkspace`: with nothing to change, it is a plain read.
   - `transferOwnership(workspaceId, newOwnerId)`: **one transaction** that sets `ownerId` and makes the new owner's membership `role: owner`. The two must never diverge, because the authorizer reads the membership, not `ownerId`.
   - `loadPartition`, `deletePartition`: read and batch-delete every item under a workspace.
-- **Used by:** workspace (GET/PATCH workspace), chat (the low-stock threshold), account-service.
+- **Used by:** workspace (GET/PATCH workspace), tool-service (names and the low-stock threshold), account-service.
 
 ### spool-service
 
@@ -109,7 +109,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
     - colour, brand, name, location and diameter are filtered in code;
     - low stock means strictly below the threshold.
   - `summarizeSpools(workspaceId, lowStockThresholdG)`: spool count, grams remaining, brand count, low-stock count, and a count and the grams remaining per material.
-- **Used by:** workspace (spool routes), projects (`findExisting`), chat (its tools).
+- **Used by:** workspace (spool routes), projects (`findExisting`), tool-service.
 
 ### printer-service
 
@@ -127,7 +127,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `loadByTag`: the spool whose tag a printer read, or an empty slot when it isn't clear which that is. It remembers the tag, so reading it again never takes out what someone put there since.
   - `unloadSpool(spoolId)`: from whichever slot it is in.
   - `spoolsInSlot(printerId, slot, from, to)`: the spools that were there between two moments, from the load records.
-- **Used by:** workspace (printer and connection routes; DELETE spool; POST print), chat (its tools).
+- **Used by:** workspace (printer and connection routes; DELETE spool; POST print), tool-service.
 
 ### print-service
 
@@ -142,7 +142,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `assignSpool`: chooses a spool for a slot that needs one, or moves all or part of a slot to another spool. 409 `PRINT_CHANGED` when someone else was first.
   - `getPrint`, `listWaiting`, `listPrints` (all of a workspace, the latest first)
   - `stopWaiting(printerIds)`: forgets what these printers still have waiting, when they are left out.
-- **Used by:** workspace (print routes; PATCH connection), chat (its tools).
+- **Used by:** workspace (print routes; PATCH connection), tool-service.
 
 ### connection-service
 
@@ -165,7 +165,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 - **A filament is its color and material**, not its number in a file: files that need the same one share its spools. Correcting one into another makes them one, and a choice goes when the last file that needs it does.
 - **Main methods:** `listProjects` (without the pictures of files), `getProject`, `createProject`, `renameProject`, `deleteProject`; `addFile`, `updateFile`, `deleteFile`; `changeFilament`; `findFile`, `setModel`, `requireRoomFor`. What removes files returns them, so their models can go too.
 - **What a project needs** is worked out from its files: on the website for its pages (`features/projects/needs.ts`), and by `projectNeeds` and `printProgress` in `needs.ts` here for the assistant. `handlers/__tests__/project-needs.test.ts` checks that both say the same.
-- **Used by:** projects, chat (its tools). Its orchestrators check through spool-service that a chosen spool exists.
+- **Used by:** projects, tool-service. Its orchestrators check through spool-service that a chosen spool exists.
 
 ### model-service
 
@@ -204,7 +204,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 **Workspace membership, roles, filament permissions and the access rules.**
 
 - **Owns:** `MEMBER#` items, GSI1 (user to workspaces), GSI2 lookups (user by email), the `Role` and `FilamentPermissions` types, and the access rules.
-- **Access rules:** pure functions, shared by the authorizer and chat so each rule exists once:
+- **Access rules:** pure functions, shared by the authorizer, chat and tool-service so each rule exists once:
   - `isOwnerOrAdmin(member)`
   - `hasFilamentPermission(member, action)`: owner and admin always have it; a `member` needs the flag set to exactly `true`.
   - `canRemoveMember(caller, target)`: the owner anyone but themselves, an admin only plain members.
@@ -219,7 +219,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `updateMemberPermissions`
   - `removeMember`: 404 when the target isn't a member, 403 when they're the owner.
   - `removeMembership`: an unconditional delete, used when a user leaves.
-- **Used by:** workspace (member routes, and the caller's permissions on GET/PATCH workspace), permission-authorizer, chat, account-service.
+- **Used by:** workspace (member routes, and the caller's permissions on GET/PATCH workspace), permission-authorizer, chat, tool-service, account-service.
 
 ### usage-service
 
@@ -232,7 +232,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
   - `deleteForSpool(spoolId)`
 
   Callers must confirm the spool belongs to the workspace first (see the key layout above).
-- **Used by:** workspace (POST and PATCH spool record the weight; GET spool usage; DELETE spool removes the spool's history too), chat (`get_spool_history`), account-service.
+- **Used by:** workspace (POST and PATCH spool record the weight; GET spool usage; DELETE spool removes the spool's history too), tool-service (`get_spool_history`), account-service.
 
 ### user-service
 
@@ -253,7 +253,7 @@ Usage events are keyed by spool, **outside** the workspace partition. Anything t
 
 **Everything that spans a whole account: the user plus all their workspaces.**
 
-This is the one service allowed to use other services. member-service, workspace-service, usage-service, user-service, notification-service and the start of the model cleanup are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
+One of the two services allowed to use other services; the other is tool-service. member-service, workspace-service, usage-service, user-service, notification-service and the start of the model cleanup are **passed in through its constructor**, defaulting to real instances, so the dependency is explicit and each can be replaced in tests. It coordinates; every write still goes through the service that owns the data.
 
 - **Main methods:**
   - `getUserAndWorkspaces(userId)`: the profile and the workspace IDs, read in parallel. It answers GET `/me` and sign-up.
@@ -262,6 +262,17 @@ This is the one service allowed to use other services. member-service, workspace
   - `deleteAccountData(userId, resolutions)`: leaves, deletes or hands over each workspace, then deletes the notifications and the profile. It is not one transaction: each step is its own write, and the profile goes last so a retry resumes. The stored models of a deleted workspace are cleared up by the `model-cleanup` function, which is started before the workspace's own items go. See IRB-20 for the planned move to an asynchronous, event-driven deletion.
 - **Used by:** identity.
 
+### tool-service (Domain Facade)
+
+**The tools an AI model may call, whoever passes the call on.** Today that is the chat. They say nothing about the chat, so another app can use them as they are.
+
+- **Owns:** `TOOL_DEFINITIONS` (names, descriptions and schemas, in `definitions.ts`), the check of what a model sends (`input.ts`), what a model gets to see of a record (`answers.ts`), and days as they are where the person is (`days.ts`). It uses the services that have the data, passed in through its constructor.
+- **Main method:** `run(name, input, { userId, openWorkspaceId, timeZone })` returns `{ result, workspaceId, spoolIds }`. The caller comes from a checked sign-in, never from a model.
+- **Which workspace:** the model may name one with `workspaceId`; without it, the open one. Before anything in it is read, `run` checks that the person is in it with the Read permission, on **every** call. A tool only gets `scope.workspaceId`, so it can't look anywhere else. `handlers/__tests__/tools.test.ts` checks this for every tool.
+- **What a model gets wrong goes back to it** as `{ error }`: input it can't use, an unknown tool, a workspace the person may not see. That last one reads the same for a workspace that doesn't exist.
+- **Every tool only reads.**
+- **Used by:** chat.
+
 ### assistant-service
 
 **The chat assistant: which model answers, what it is told, how long it may answer.**
@@ -269,7 +280,7 @@ This is the one service allowed to use other services. member-service, workspace
 - **Owns:** the Bedrock model ID (Claude Haiku 5.5, through the `us.` inference profile), the system prompt, the effort (`low`: it looks things up, it doesn't solve puzzles) and the token limit (8192, which also covers its thinking).
 - **The model ID is pinned in three places.** The ChatFunction IAM policy in `template.yaml` and the permissions boundary (`codepipeline/iam/webapp-boundary-policy.json`) allow exactly this inference profile, so changing the model means changing all three. The boundary is published by hand.
 - **Main method:** `streamTurn(messages, tools, context, onText)` streams one model turn and returns the finished turn. `context` is what is true for this question only, such as the date. It comes after the prompt, so the prompt and the tools can be cached. The model client is passed in through the constructor.
-- **Not here:** the conversation loop, the tool schemas and what the model gets to see of a record live in the chat handler (`orchestrators/handleChat.ts`, `util/tools.ts`, `util/answers.ts`), because running a tool means coordinating several services. Every tool gets its workspace from the request that was checked, never from the model.
+- **Not here:** the conversation loop is in the chat handler (`orchestrators/handleChat.ts`), and the tools are in tool-service.
 - **Used by:** chat.
 
 ---
@@ -323,7 +334,7 @@ The Bedrock SDK is about 2 MB and sits in the shared layer, even though only cha
 | Package | What it is |
 |---|---|
 | **domain-errors** | The error contract between services and web layers. `httpError(status, code, message, details?)` creates a client-facing error. The web layer's single catch turns it into a response with http-response's `errorResponse`. Errors are recognised by shape, not by class, so they still work across the separate bundles. Any other error becomes a generic 500, so no internal detail reaches the client. |
-| **input-validation** | Checks what a request sent; see [Input](#input). `inputReader(params, routes)` reads a request by a handler's table, `parseInput(schema, value)` checks one value, and `invalidInput(problems)` is the same 400 for a check that needed saved data. Also the shared fields (`text`, `identifier`, `moment`, `currency`, ...) and `LIMITS`, every limit in one place. The only importer of Zod. `isIdentifier(value)` is the yes-or-no version for the permission authorizer. The chat handler checks its request and its tools' input with it in `util/input.ts`. |
+| **input-validation** | Checks what a request sent; see [Input](#input). `inputReader(params, routes)` reads a request by a handler's table, `parseInput(schema, value)` checks one value, and `invalidInput(problems)` is the same 400 for a check that needed saved data. Also the shared fields (`text`, `identifier`, `moment`, `currency`, ...) and `LIMITS`, every limit in one place. The only importer of Zod. `isIdentifier(value)` is the yes-or-no version for the permission authorizer. The chat handler checks its request with it in `util/input.ts`, and tool-service what a model sends. |
 | **logger** | Structured JSON logs. `createLogger(service)` returns a logger created once per module. Every line carries the current request's correlation ID automatically: the web layer starts the request with `runWithCorrelationId(id, fn)` (Node's `AsyncLocalStorage`), and `currentCorrelationId()` reads it. |
 | **env-config** | `requireEnv(name)`: an environment variable, or an error that names the missing one. Read on first use, so a function only needs what it uses. |
 | **aws-signature** | Signs calls to AWS (Signature Version 4) for what has no SDK client in the layer: `signedHeaders` for a request, `signedLink` for a link to download, `signedForm` for an upload from a browser. Tested against AWS's own SDK. |
@@ -387,7 +398,7 @@ fields @timestamp, @log, service, level, message, reason, status
 | **workspace** | 28 API routes behind the permission authorizer | 28 | workspace, spool, printer, print, connection, member, usage, live-update, notification | data-layer, live-channel |
 | **identity** | `/me`, `/me/deletion-impact`, `/me/notifications`, `/me/notification-settings`, `/user/setup` (Cognito JWT authorizer) | 9 | account (facade), user, notification | data-layer, user-directory, background-work |
 | **projects** | 12 API routes behind the permission authorizer | 12 | project, model, spool, member, live-update | data-layer, model-store, live-channel |
-| **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, spool, workspace, printer, print, project, usage | data-layer, assistant-model |
+| **chat** | Lambda Function URL, streaming NDJSON | 1 (`handleChat`) | assistant, member, tool (facade) | data-layer, assistant-model |
 | **permission-authorizer** | HTTP API Lambda REQUEST authorizer | 2 (`handleAuthorize` for people, `handleAuthorizeConnection` for a connection's key) | member, connection | data-layer |
 | **model-cleanup** | Started by identity when a workspace is deleted | 1 (`handleRemoveModels`) | model | model-store |
 | **cognito-triggers** | Cognito `CustomMessage` trigger | 1 (`handleSignInCodeMessage`) | none | none |

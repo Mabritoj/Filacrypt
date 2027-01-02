@@ -12,7 +12,7 @@ import { PRINT_FLAGS, PRINT_OUTCOMES } from 'print-service';
 import { SPOOL_STATUSES, newSpoolSchema, spoolChangeSchema } from 'spool-service';
 import { preferencesSchema } from 'user-service';
 import { CHAT_LIMITS } from '../chat/util/input.js';
-import { MATERIAL_TAGS, MATERIAL_TYPES } from '../chat/util/vocabularies.js';
+import { MATERIAL_TAGS, MATERIAL_TYPES } from 'tool-service';
 import { WEBAPP } from './sources.js';
 
 const website = (file: string) => fs.readFileSync(path.join(WEBAPP, 'website', 'src', file), 'utf8');
@@ -53,7 +53,7 @@ it.each([
 });
 
 it('the assistant stream has the same events on both sides', () => {
-  const union = (source: string) => /export type ChatEvent =(.*?);\n\n/s.exec(source)![1].replace(/\s+/g, ' ');
+  const union = (source: string) => /export type ChatEvent =(.*?);\n\n/s.exec(source)![1].replace(/\s+/g, ' ').replace(/; }/g, ' }');
   expect(union(website('features/chat/useChatStream.ts'))).toBe(
     union(fs.readFileSync(path.join(WEBAPP, 'handlers', 'chat', 'util', 'stream.ts'), 'utf8')),
   );

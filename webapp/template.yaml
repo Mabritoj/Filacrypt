@@ -921,13 +921,8 @@ Resources:
           - workspace-auth
           - domain-errors
           - member-service
-          - spool-service
-          - workspace-service
           - assistant-service
-          - printer-service
-          - print-service
-          - project-service
-          - usage-service
+          - tool-service
           - input-validation
         EntryPoints:
           - index.ts

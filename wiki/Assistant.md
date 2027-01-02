@@ -19,6 +19,7 @@ The assistant answers questions about your spools, printers, prints and projects
 | How much PETG did I use this month? | The prints, added up |
 | Which prints still need a spool? | The ones waiting on the [Printers](Printers.md) page |
 | What do my projects still need? | The grams left to print, and whether the spools you chose are enough |
+| How much PLA do I have in all my workspaces? | The total for each workspace you're in |
 
 You can ask a follow-up, such as "and which of those is the fullest?".
 
@@ -27,11 +28,13 @@ It knows which page you're on. On a spool's page, ask "What did I print with thi
 ## What it can't do
 
 - **It only looks.** It can't add, change or delete anything.
-- **It only sees the workspace you're in.** Not its members, settings or connections, and no other workspace.
+- **It only sees workspaces you're in,** and where you have the Read permission. It doesn't see their members, settings or connections.
+- **It shows no cards for another workspace,** only names and numbers.
 - **It can be wrong.** The cards under an answer come straight from your inventory, so go by those.
 
 ## Good to know
 
+- **It looks in the workspace you have open,** unless your question names another one or is about all of them.
 - **A conversation stays in its tab,** also after a refresh. It's gone when you close the tab or sign out. To start over, choose **New chat**.
 - **A question** can have up to 2,000 characters.
 - **You need the Read permission** in a workspace you share.

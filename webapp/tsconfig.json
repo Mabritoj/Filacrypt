@@ -32,6 +32,7 @@
       "printer-service": ["layers/common/src/domain/printer-service/index.ts"],
       "project-service": ["layers/common/src/domain/project-service/index.ts"],
       "spool-service": ["layers/common/src/domain/spool-service/index.ts"],
+      "tool-service": ["layers/common/src/domain/tool-service/index.ts"],
       "usage-service": ["layers/common/src/domain/usage-service/index.ts"],
       "user-service": ["layers/common/src/domain/user-service/index.ts"],
       "workspace-service": ["layers/common/src/domain/workspace-service/index.ts"],
