@@ -60,3 +60,7 @@ test('tells the model it can only look, and must look before it answers', () => 
 test('tells the model that cards are only shown when it asks for it', () => {
   expect(SYSTEM_PROMPT).toContain('People see only your words, unless you call show_cards.');
 });
+
+test('tells the model to answer only about what is in Filacrypt', () => {
+  expect(SYSTEM_PROMPT).toContain('- Only questions about what is in Filacrypt');
+});

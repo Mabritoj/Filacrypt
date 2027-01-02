@@ -31,6 +31,7 @@ It knows which page you're on. On a spool's page, ask "What did I print with thi
 ## What it can't do
 
 - **It only looks.** It can't add, change or delete anything.
+- **It only answers about what's in Filacrypt.** It doesn't give general 3D printing advice, such as print settings or why a print failed.
 - **It only sees workspaces you're in,** and where you have the Read permission. It doesn't see their members, settings or connections.
 - **It shows no cards for another workspace,** only names and numbers.
 - **It can be wrong.** The cards under an answer come straight from your workspace, so go by those.
