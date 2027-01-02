@@ -30,9 +30,10 @@ export const TOOL_DEFINITIONS = [
     name: 'search_spools',
     description:
       'Search the filament spools in a workspace. All parameters are optional and combine with AND. ' +
-      'Call with no parameters to list every spool. Use this for any question about which spools exist, ' +
+      'Call with no parameters to look at every spool. Use this for any question about which spools exist, ' +
       'what colours or materials are on hand, where a spool is, or what is running low. Returns how many ' +
-      'there are, their filament together in grams, and each spool.',
+      'there are and their filament together in grams, over all of them, and lists the spools. When there are ' +
+      'many, only some are listed, and a note says which.',
     input_schema: {
       type: 'object',
       additionalProperties: false,

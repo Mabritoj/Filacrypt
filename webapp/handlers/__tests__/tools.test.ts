@@ -173,6 +173,41 @@ test('a spool says which printer it is in', async () => {
   expect((await look('get_spool_details', { spoolId: 'black' })).found.loadedIn).toBe('MK3.9, slot 2');
 });
 
+describe('a search that finds many spools', () => {
+  // 60 in the workspace, with 1 to 60 g left.
+  const many = Array.from({ length: 60 }, (_, i) => spoolItem(`many-${i + 1}`, { remainingWeightG: i + 1 }));
+  const grams = ({ spools }: { spools: { remainingWeightG: number }[] }) => spools.map(({ remainingWeightG }) => remainingWeightG);
+  beforeEach(() => storeWith(ddbMock, [ITEMS[0], ...many]));
+
+  test('lists the 50 with the most left, and counts them all', async () => {
+    const { found, spoolIds } = await look('search_spools');
+
+    expect(found).toMatchObject({ count: 60, totalRemainingG: 1830 });
+    expect(found.note).toBe(
+      'Only the 50 with the most filament left are listed. The totals are for all 60. Search for something narrower to see others.',
+    );
+    expect(grams(found)).toEqual(Array.from({ length: 50 }, (_, i) => 60 - i));
+    expect(spoolIds).toEqual(found.spools.map(({ id }: { id: string }) => id));
+  });
+
+  test('starts with the emptiest when the question is what runs low', async () => {
+    const { found } = await look('search_spools', { lowStockOnly: true });
+
+    expect(found.count).toBe(60);
+    expect(found.note).toMatch(/^Only the 50 with the least filament left are listed\./);
+    expect(grams(found)).toEqual(Array.from({ length: 50 }, (_, i) => i + 1));
+  });
+
+  test('has no note when all of them fit', async () => {
+    storeWith(ddbMock, [ITEMS[0], ...many.slice(0, 50)]);
+
+    const { found } = await look('search_spools');
+
+    expect(found.spools).toHaveLength(50);
+    expect(found).not.toHaveProperty('note');
+  });
+});
+
 test('a history has every print of a spool, the latest first, and what they took together', async () => {
   const { found, spoolIds } = await look('get_spool_history', { spoolId: 'black' });
 

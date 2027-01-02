@@ -71,7 +71,7 @@ The answer is a stream with one JSON object on each line:
 | **One question** | 2,000 characters |
 | **One answer** | 8,192 tokens, its thinking included |
 | **Rounds of tools for one question** | 8 |
-| **Prints, or rows of a history, in one list** | 50, with totals over all of them |
+| **Spools, prints, or rows of a history, in one list** | 50, with totals over all of them. Of the spools, the ones with the most filament left, or the least when the question is what runs low |
 | **Time for one answer** | 60 seconds |
 
 The model is paid for by the word, so these also cap what a question can cost.

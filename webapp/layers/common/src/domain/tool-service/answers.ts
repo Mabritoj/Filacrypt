@@ -1,7 +1,7 @@
 import type { Print } from 'print-service';
 import type { PrinterWithSlots } from 'printer-service';
 import { printProgress, projectNeeds, type ProjectWithFiles } from 'project-service';
-import { colorFamily, type Spool } from 'spool-service';
+import { colorFamily, type Spool, type SpoolSummary } from 'spool-service';
 import type { UsageEvent } from 'usage-service';
 import type { PrintFilters } from './input.js';
 import { localDay, localTime } from './days.js';
@@ -12,7 +12,7 @@ import { localDay, localTime } from './days.js';
  * out, because it is only known by an ID.
  */
 
-/** The most prints or events listed one by one. The sums are always over all of them. */
+/** The most spools, prints or events listed one by one. The sums are always over all of them. */
 const MOST_LISTED = 50;
 
 type SpoolsById = Map<string, Spool>;
@@ -32,6 +32,25 @@ export function loadedIn({ loadedInPrinterId, loadedInSlot }: Pick<Spool, 'loade
   const printer = printers.find(({ id }) => id === loadedInPrinterId);
   if (!printer) return undefined;
   return printer.slotCount > 1 ? `${printer.name}, ${printer.slotWord} ${loadedInSlot}` : printer.name;
+}
+
+/** The spools to name one by one: those with the most filament left, or the least when the question is what runs low. */
+export function pickSpools(found: SpoolSummary[], leastFirst = false) {
+  const inOrder = [...found].sort((a, b) => (leastFirst ? 1 : -1) * (a.remainingWeightG - b.remainingWeightG));
+  return {
+    listed: inOrder.slice(0, MOST_LISTED),
+    totals: {
+      count: found.length,
+      totalRemainingG: Math.round(found.reduce((total, { remainingWeightG }) => total + remainingWeightG, 0)),
+      ...(found.length > MOST_LISTED
+        ? {
+            note:
+              `Only the ${MOST_LISTED} with the ${leastFirst ? 'least' : 'most'} filament left are listed. ` +
+              `The totals are for all ${found.length}. Search for something narrower to see others.`,
+          }
+        : {}),
+    },
+  };
 }
 
 export const describePrinter = ({ name, slotCount, slotWord, slots }: PrinterWithSlots, spools: SpoolsById, timeZone: string) => ({

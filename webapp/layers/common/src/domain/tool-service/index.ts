@@ -16,6 +16,7 @@ import {
   includes,
   loadedIn,
   pickPrints,
+  pickSpools,
 } from './answers.js';
 import { parseNameFilter, parsePrintFilters, parseProjectId, parseSpoolFilters, parseSpoolId, parseWorkspace } from './input.js';
 
@@ -128,14 +129,10 @@ export class ToolService {
       const filters = parseSpoolFilters(input);
       // The threshold lives on the workspace record: read it only when needed.
       const threshold = filters.lowStockOnly ? await this.lowStockThresholdG(workspaceId) : undefined;
-      const spools = await this.spools.searchSpools(workspaceId, filters, threshold);
+      const { listed, totals } = pickSpools(await this.spools.searchSpools(workspaceId, filters, threshold), filters.lowStockOnly);
       return {
-        result: {
-          count: spools.length,
-          totalRemainingG: Math.round(spools.reduce((total, { remainingWeightG }) => total + remainingWeightG, 0)),
-          spools: await this.withPlaces(workspaceId, spools),
-        },
-        spoolIds: spools.map(({ id }) => id),
+        result: { ...totals, spools: await this.withPlaces(workspaceId, listed) },
+        spoolIds: listed.map(({ id }) => id),
       };
     },
 
