@@ -29,7 +29,6 @@ It knows which page you're on. On a spool's page, ask "What did I print with thi
 
 - **It only looks.** It can't add, change or delete anything.
 - **It only sees workspaces you're in,** and where you have the Read permission. It doesn't see their members, settings or connections.
-- **It names at most 50 spools at a time,** but counts all of them. Ask about a color, brand or material to see the others.
 - **It shows no cards for another workspace,** only names and numbers.
 - **It can be wrong.** The cards under an answer come straight from your inventory, so go by those.
 
