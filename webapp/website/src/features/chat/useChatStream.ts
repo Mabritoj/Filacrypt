@@ -16,6 +16,7 @@ export type ChatEvent =
     }
   | { type: 'text'; delta: string }
   | { type: 'spools'; ids: string[] }
+  | { type: 'projects'; ids: string[] }
   | { type: 'error'; message: string }
   | { type: 'done' };
 
@@ -104,8 +105,8 @@ export function useChatStream({ workspaceId, userId, viewing }: ChatStreamOption
 
     setMessages((prev) => [
       ...prev,
-      { role: 'user', text, spoolIds: [] },
-      { role: 'assistant', text: '', spoolIds: [] },
+      { role: 'user', text, spoolIds: [], projectIds: [] },
+      { role: 'assistant', text: '', spoolIds: [], projectIds: [] },
     ]);
 
     try {
@@ -177,6 +178,12 @@ export function useChatStream({ workspaceId, userId, viewing }: ChatStreamOption
         changeAnswer((answer) => ({
           ...answer,
           spoolIds: [...new Set([...answer.spoolIds, ...event.ids])],
+        }));
+        break;
+      case 'projects':
+        changeAnswer((answer) => ({
+          ...answer,
+          projectIds: [...new Set([...answer.projectIds, ...event.ids])],
         }));
         break;
       case 'error':

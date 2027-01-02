@@ -4,7 +4,9 @@ const KEY = 'filacrypt-chat';
 export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
+  /** What the answer shows as cards. */
   spoolIds: string[];
+  projectIds: string[];
 }
 
 interface KeptChat {
@@ -20,7 +22,9 @@ interface KeptChat {
 export function readKeptChat(owner: string): ChatMessage[] {
   try {
     const kept = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as KeptChat | null;
-    if (kept?.owner === owner) return kept.messages;
+    // One from before answers could show projects has no list of them.
+    if (kept?.owner === owner)
+      return kept.messages.map((one) => ({ ...one, projectIds: one.projectIds ?? [] }));
   } catch {
     // Not ours to read, or the browser doesn't keep anything.
   }

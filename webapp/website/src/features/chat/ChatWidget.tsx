@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSpools } from '../../api/spools';
-import { usePreferences, useUser } from '../../api/user';
+import { useUser } from '../../api/user';
 import { useWorkspace } from '../../api/workspace';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { Alert } from '../../components/Alert';
@@ -11,8 +11,9 @@ import { CloseIcon, SpoolIcon } from '../../components/icons';
 import { LoadingSpool } from '../../components/LoadingSpool';
 import { Text } from '../../components/Text';
 import { TextInput } from '../../components/TextInput';
-import { SpoolCard } from '../inventory/SpoolCard';
 import { chatPage } from './chatPages';
+import { ProjectCards } from './ProjectCards';
+import { SpoolCards } from './SpoolCards';
 import { CHAT_LIMITS, useChatStream } from './useChatStream';
 import styles from './ChatWidget.module.css';
 import spinStyles from '../../components/spoolSpin.module.css';
@@ -31,7 +32,6 @@ export function ChatWidget() {
   });
   const spoolsQuery = useSpools(workspaceId, { enabled: isOpen });
   const workspaceQuery = useWorkspace(workspaceId);
-  const preferences = usePreferences();
 
   // The stream carries only spool ids -- the cards come out of the TanStack
   // Query cache the inventory page already populated. This widget is on every
@@ -151,35 +151,38 @@ export function ChatWidget() {
 
             {/* Read aloud once the answer is complete, not word by word. */}
             <div className={styles.messages} role="log" aria-busy={isStreaming}>
-              {messages.map((message, index) =>
+              {messages.map((message, index) => {
+                const { text, spoolIds, projectIds } = message;
+                // Once the answer is there, or they would push it out of sight.
+                const isThere = !(isStreaming && index > lastQuestion);
+                const showsSpools = isThere && spoolIds.length > 0;
+                const showsProjects = isThere && projectIds.length > 0;
                 // One that failed is empty.
-                message.text || (message.spoolIds.length > 0 && !isStreaming) ? (
+                if (!text && !showsSpools && !showsProjects) return null;
+                return (
                   <div
                     key={index}
                     ref={index === lastQuestion ? questionRef : undefined}
                     className={message.role === 'user' ? styles.user : styles.assistant}
                   >
-                    {message.text}
-                    {/* Once the answer is there, or they would push it out of sight. */}
-                    {message.spoolIds.length > 0 && !(isStreaming && index > lastQuestion) && (
-                      <div className={styles.cards}>
-                        {message.spoolIds
-                          .map((id) => spoolsById.get(id))
-                          .filter((spool) => spool !== undefined)
-                          .map((spool) => (
-                            <SpoolCard
-                              key={spool.id}
-                              spool={spool}
-                              lowStockThresholdG={lowStockThresholdG}
-                              weightUnit={preferences.weightUnit}
-                              temperatureUnit={preferences.temperatureUnit}
-                            />
-                          ))}
-                      </div>
+                    {text}
+                    {showsProjects && (
+                      <ProjectCards
+                        workspaceId={workspaceId}
+                        projectIds={projectIds}
+                        onShowAll={keepFocus}
+                      />
+                    )}
+                    {showsSpools && (
+                      <SpoolCards
+                        spools={spoolIds.flatMap((id) => spoolsById.get(id) ?? [])}
+                        lowStockThresholdG={lowStockThresholdG}
+                        onShowAll={keepFocus}
+                      />
                     )}
                   </div>
-                ) : null,
-              )}
+                );
+              })}
             </div>
 
             {activity && <LoadingSpool size="sm" message={activity} />}

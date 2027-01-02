@@ -73,6 +73,21 @@ describe('useChatStream', () => {
     expect(result.current.messages.at(-1)?.spoolIds).toEqual(['a', 'b', 'c']);
   });
 
+  test('opens a conversation from before answers could show projects', () => {
+    sessionStorage.setItem(
+      'filacrypt-chat',
+      JSON.stringify({
+        owner: 'user-1 ws-1',
+        messages: [{ role: 'assistant', text: 'Two.', spoolIds: ['a'] }],
+      }),
+    );
+
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
+    expect(result.current.messages).toEqual([
+      { role: 'assistant', text: 'Two.', spoolIds: ['a'], projectIds: [] },
+    ]);
+  });
+
   test('surfaces an error event', async () => {
     vi.stubGlobal(
       'fetch',
@@ -242,13 +257,14 @@ describe('useChatStream', () => {
       role: 'assistant',
       text: 'Two.',
       spoolIds: [],
+      projectIds: [],
     });
   });
 
   describe('the conversation in this tab', () => {
     const answered = [
-      { role: 'user', text: 'How many?', spoolIds: [] },
-      { role: 'assistant', text: 'Three.', spoolIds: [] },
+      { role: 'user', text: 'How many?', spoolIds: [], projectIds: [] },
+      { role: 'assistant', text: 'Three.', spoolIds: [], projectIds: [] },
     ];
     const open = (userId: string | undefined, workspaceId = 'ws-1') =>
       renderHook((props) => useChatStream(props), { initialProps: { userId, workspaceId } });

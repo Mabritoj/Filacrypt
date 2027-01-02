@@ -32,7 +32,8 @@ export const TOOL_DEFINITIONS = [
       'Search the filament spools in a workspace. All parameters are optional and combine with AND. ' +
       'Call with no parameters to list every spool. Use this for any question about which spools exist, ' +
       'what colours or materials are on hand, where a spool is, or what is running low. Returns how many ' +
-      'there are, their filament together in grams, and each spool.',
+      'there are, their filament together in grams, and each spool, the fullest first (with lowStockOnly the ' +
+      'emptiest).',
     input_schema: {
       type: 'object',
       additionalProperties: false,
@@ -84,7 +85,7 @@ export const TOOL_DEFINITIONS = [
     input_schema: {
       type: 'object',
       additionalProperties: false,
-      properties: { ...WORKSPACE, spoolId: { type: 'string', description: 'The spool id from search_spools.' } },
+      properties: { ...WORKSPACE, spoolId: { type: 'string', description: 'The spool id, from a tool that gave it.' } },
       required: ['spoolId'],
     },
   },
@@ -103,7 +104,7 @@ export const TOOL_DEFINITIONS = [
     input_schema: {
       type: 'object',
       additionalProperties: false,
-      properties: { ...WORKSPACE, spoolId: { type: 'string', description: 'The spool id from search_spools.' } },
+      properties: { ...WORKSPACE, spoolId: { type: 'string', description: 'The spool id, from a tool that gave it.' } },
       required: ['spoolId'],
     },
   },

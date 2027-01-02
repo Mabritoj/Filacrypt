@@ -86,13 +86,13 @@ beforeEach(() => {
   store = storeWith(ddbMock, ITEMS);
 });
 
-/** What one tool tells the model, and which spools it is about. */
+/** What one tool tells the model, and the spools and projects it is about. */
 async function look(name: string, input: Record<string, unknown> = {}, { timeZone = 'UTC' } = {}) {
-  const { result, spoolIds, workspaceId } = await tools.run(name, input, { userId: 'user-1', openWorkspaceId: 'ws-1', timeZone });
+  const { result, spoolIds, projectIds, workspaceId } = await tools.run(name, input, { userId: 'user-1', openWorkspaceId: 'ws-1', timeZone });
   const told = JSON.stringify(result);
   // Who did something is only known by an ID, so it's nothing to tell.
   expect(told).not.toContain('user-7');
-  return { found: JSON.parse(told), told, spoolIds, workspaceId };
+  return { found: JSON.parse(told), told, spoolIds, projectIds, workspaceId };
 }
 
 const BLACK = 'Prusament Galaxy Black (PLA)';
@@ -173,6 +173,13 @@ test('a spool says which printer it is in', async () => {
   expect((await look('get_spool_details', { spoolId: 'black' })).found.loadedIn).toBe('MK3.9, slot 2');
 });
 
+test('spools come with the fullest first, and with the emptiest for what runs low', async () => {
+  storeWith(ddbMock, [ITEMS[0], ...[150, 20, 900].map((remainingWeightG) => spoolItem(`${remainingWeightG}`, { remainingWeightG }))]);
+
+  expect((await look('search_spools')).spoolIds).toEqual(['900', '150', '20']);
+  expect((await look('search_spools', { lowStockOnly: true })).spoolIds).toEqual(['20', '150']);
+});
+
 test('a history has every print of a spool, the latest first, and what they took together', async () => {
   const { found, spoolIds } = await look('get_spool_history', { spoolId: 'black' });
 
@@ -190,7 +197,7 @@ test('a history has every print of a spool, the latest first, and what they took
 });
 
 describe('printers', () => {
-  test('come with every slot, and no spools to show for a question about all of them', async () => {
+  test('come with every slot and the spool in it', async () => {
     const { found, spoolIds } = await look('list_printers');
 
     expect(found.count).toBe(2);
@@ -199,18 +206,18 @@ describe('printers', () => {
       slotCount: 3,
       slots: [
         { slot: 1, spool: null },
-        { slot: 2, spool: BLACK, colorHex: '#000000', remainingWeightG: 720, loadedAt: '2026-12-01 08:00' },
+        { slot: 2, spool: BLACK, spoolId: 'black', colorHex: '#000000', remainingWeightG: 720, loadedAt: '2026-12-01 08:00' },
         { slot: 3, spool: null },
       ],
     });
-    expect(spoolIds).toEqual([]);
+    expect(spoolIds).toEqual(['black']);
   });
 
-  test('can be asked for by name, with their spools to show', async () => {
-    const { found, spoolIds } = await look('list_printers', { nameContains: 'mk3' });
+  test('can be asked for by name', async () => {
+    const { found, spoolIds } = await look('list_printers', { nameContains: 'core' });
 
-    expect(found.count).toBe(1);
-    expect(spoolIds).toEqual(['black']);
+    expect(found.printers).toMatchObject([{ name: 'CORE One' }]);
+    expect(spoolIds).toEqual([]);
   });
 });
 
@@ -266,7 +273,7 @@ describe('prints', () => {
 
 describe('projects', () => {
   test('say in the list what is printed and whether the spools are enough', async () => {
-    const { found, spoolIds } = await look('list_projects', { nameContains: 'lamp' });
+    const { found, spoolIds, projectIds } = await look('list_projects', { nameContains: 'lamp' });
 
     expect(found).toEqual({
       count: 1,
@@ -285,15 +292,17 @@ describe('projects', () => {
       ],
     });
     expect(spoolIds).toEqual([]);
+    expect(projectIds).toEqual(['lamp']);
   });
 
   test('have on their own what is missing, their parts and files, and never a picture', async () => {
-    const { found, spoolIds } = await look('get_project', { projectId: 'lamp' });
+    const { found, spoolIds, projectIds } = await look('get_project', { projectId: 'lamp' });
 
     expect(found.files).toEqual([{ name: 'lamp.bgcode', copies: 4, printed: 1 }]);
-    expect(found.filaments[0]).toMatchObject({ missingG: 180, parts: ['Base'], chosenSpools: [{ spool: BLACK, remainingWeightG: 720 }] });
+    expect(found.filaments[0]).toMatchObject({ missingG: 180, parts: ['Base'], chosenSpools: [{ spool: BLACK, spoolId: 'black', remainingWeightG: 720 }] });
     expect(found.filaments[1]).not.toHaveProperty('missingG');
     expect(JSON.stringify(found)).not.toContain('data:image');
     expect(spoolIds).toEqual(['black']);
+    expect(projectIds).toEqual(['lamp']);
   });
 });

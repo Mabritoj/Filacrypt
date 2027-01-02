@@ -2,6 +2,7 @@ export type ChatEvent =
   | { type: 'step'; lookingAt: 'workspaces' | 'spools' | 'history' | 'printers' | 'prints' | 'projects' }
   | { type: 'text'; delta: string }
   | { type: 'spools'; ids: string[] }
+  | { type: 'projects'; ids: string[] }
   | { type: 'error'; message: string }
   | { type: 'done' };
 
@@ -36,6 +37,11 @@ export class NdjsonWriter {
   spools(ids: string[]): void {
     if (ids.length === 0) return;
     this.emit({ type: 'spools', ids });
+  }
+
+  projects(ids: string[]): void {
+    if (ids.length === 0) return;
+    this.emit({ type: 'projects', ids });
   }
 
   error(message: string): void {

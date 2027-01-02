@@ -8,6 +8,7 @@ import { SpoolService, type Spool } from 'spool-service';
 import { UsageService } from 'usage-service';
 import { WorkspaceService, WORKSPACE_DEFAULTS } from 'workspace-service';
 import {
+  byAmount,
   describeHistory,
   describePrinter,
   describePrints,
@@ -39,8 +40,10 @@ export interface ToolOutcome {
   result: object;
   /** The workspace it looked in; none when it didn't get that far. */
   workspaceId?: string;
-  /** The spools it is about, for someone who can show them. */
+  /** The spools the result has the ID of, for someone who can show them. */
   spoolIds: string[];
+  /** And the projects. */
+  projectIds: string[];
 }
 
 /** Where one call may look: a workspace the person was just checked for. */
@@ -49,7 +52,8 @@ interface Scope {
   timeZone: string;
 }
 
-type Found = Pick<ToolOutcome, 'result' | 'spoolIds'>;
+/** What a tool gives back: only the kinds of IDs it has. */
+type Found = Pick<ToolOutcome, 'result'> & Partial<Omit<ToolOutcome, 'result'>>;
 type Tool = (input: Record<string, unknown>, scope: Scope) => Promise<Found>;
 
 export interface ToolServiceDeps {
@@ -63,7 +67,7 @@ export interface ToolServiceDeps {
 }
 
 /** An error result, not a thrown error, so the model can recover from it. */
-const failed = (error: string): Found => ({ result: { error }, spoolIds: [] });
+const failed = (error: string): Found => ({ result: { error } });
 const noSpool = (spoolId: string) => failed(`Spool ${spoolId} not found in this workspace.`);
 /** The same for a workspace that doesn't exist, so that nobody learns which do. */
 const NO_ACCESS =
@@ -96,7 +100,11 @@ export class ToolService {
   }
 
   /** Runs one call. Input it can't use, and a workspace they may not see, go back to the model as an error. */
-  async run(name: string, { workspaceId: named, ...input }: Record<string, unknown>, caller: ToolCaller): Promise<ToolOutcome> {
+  async run(name: string, input: Record<string, unknown>, caller: ToolCaller): Promise<ToolOutcome> {
+    return { spoolIds: [], projectIds: [], ...(await this.find(name, input, caller)) };
+  }
+
+  private async find(name: string, { workspaceId: named, ...input }: Record<string, unknown>, caller: ToolCaller): Promise<Found> {
     if (name === 'list_workspaces') return this.listWorkspaces(caller);
     if (!Object.hasOwn(this.inWorkspace, name)) return failed(`Unknown tool: ${name}`);
     try {
@@ -119,7 +127,7 @@ export class ToolService {
       }),
     );
     const workspaces = all.filter((workspace) => workspace !== null);
-    return { result: { count: workspaces.length, workspaces }, spoolIds: [] };
+    return { result: { count: workspaces.length, workspaces } };
   }
 
   /** Every other tool, by the name it has in TOOL_DEFINITIONS. Each looks only in `scope.workspaceId`. */
@@ -128,7 +136,7 @@ export class ToolService {
       const filters = parseSpoolFilters(input);
       // The threshold lives on the workspace record: read it only when needed.
       const threshold = filters.lowStockOnly ? await this.lowStockThresholdG(workspaceId) : undefined;
-      const spools = await this.spools.searchSpools(workspaceId, filters, threshold);
+      const spools = (await this.spools.searchSpools(workspaceId, filters, threshold)).sort(byAmount(filters.lowStockOnly));
       return {
         result: {
           count: spools.length,
@@ -149,7 +157,7 @@ export class ToolService {
 
     get_workspace_summary: async (_input, { workspaceId }) => {
       const threshold = await this.lowStockThresholdG(workspaceId);
-      return { result: await this.spools.summarizeSpools(workspaceId, threshold), spoolIds: [] };
+      return { result: await this.spools.summarizeSpools(workspaceId, threshold) };
     },
 
     get_spool_history: async (input, { workspaceId, timeZone }) => {
@@ -166,21 +174,24 @@ export class ToolService {
       const printers = all.filter(({ name }) => includes(name, nameContains));
       return {
         result: { count: printers.length, printers: printers.map((printer) => describePrinter(printer, spools, timeZone)) },
-        spoolIds: nameContains ? printers.flatMap(({ slots }) => slots.map(({ spoolId }) => spoolId)) : [],
+        spoolIds: printers.flatMap(({ slots }) => slots.map(({ spoolId }) => spoolId)).filter((id) => spools.has(id)),
       };
     },
 
     list_prints: async (input, { workspaceId, timeZone }) => {
       const filters = parsePrintFilters(input);
       const [prints, spools] = await Promise.all([this.prints.listPrints(workspaceId), this.spoolsById(workspaceId)]);
-      return { result: describePrints(pickPrints(prints, filters, timeZone), spools, timeZone), spoolIds: [] };
+      return { result: describePrints(pickPrints(prints, filters, timeZone), spools, timeZone) };
     },
 
     list_projects: async (input, { workspaceId, timeZone }) => {
       const { nameContains } = parseNameFilter(input);
       const [all, spools] = await Promise.all([this.projects.listProjects(workspaceId), this.spoolsById(workspaceId)]);
       const projects = all.filter(({ name }) => includes(name, nameContains));
-      return { result: { count: projects.length, projects: projects.map((project) => describeProjectBriefly(project, spools, timeZone)) }, spoolIds: [] };
+      return {
+        result: { count: projects.length, projects: projects.map((project) => describeProjectBriefly(project, spools, timeZone)) },
+        projectIds: projects.map(({ id }) => id),
+      };
     },
 
     get_project: async (input, { workspaceId, timeZone }) => {
@@ -190,6 +201,7 @@ export class ToolService {
       return {
         result: describeProject(project, spools, timeZone),
         spoolIds: [...new Set(project.choices.flatMap(({ spoolIds }) => spoolIds))].filter((id) => spools.has(id)),
+        projectIds: [projectId],
       };
     },
   };
