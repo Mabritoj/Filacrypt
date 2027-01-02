@@ -18,7 +18,7 @@ This wiki has two parts: a **manual** for using the site, and **how it's built**
 | [Prints](Prints.md) | Logging a print, and fixing one |
 | [Projects](Projects.md) | Which of your spools a print needs, and if they have enough |
 | [Notifications](Notifications.md) | What the bell tells you |
-| [Assistant](Assistant.md) | Asking about your spools in plain words |
+| [Assistant](Assistant.md) | Asking about your spools, printers, prints and projects in plain words |
 | [Account settings](Account-settings.md) | Units, defaults, theme, and deleting your account |
 | [Share a workspace](Share-a-workspace.md) | Inviting people, and what they may do |
 | [Connections](Connections.md) | Letting a program report prints for you |

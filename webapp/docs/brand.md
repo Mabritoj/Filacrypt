@@ -34,7 +34,7 @@ A spool seen at an angle, its bolts arranged like a vault's, with copper filamen
 | Copper, line   | Focus ring, active tab, progress, small marks | `--color-brand`                                 |
 | Yellow         | Needs attention, such as a spool running low  | `--color-warning`                               |
 | Red            | Errors, and what can't be undone              | `--color-destructive`                           |
-| Blue           | The inventory assistant, nothing else         | `--color-chat-*`                                |
+| Blue           | The assistant, nothing else                   | `--color-chat-*`                                |
 | Cream          | Inside drawings, spool flanges and posters    | never a ground or a text color in the app       |
 
 Filled copper is the same light copper with dark text in both themes. Lines and small marks are

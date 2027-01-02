@@ -804,16 +804,25 @@ Request body:
 
 ### `POST /chat`
 
-Ask the inventory assistant. Not on the API's base URL: it is a streaming Lambda of its own, at `https://filacrypt.com/chat`, and takes the same bearer token. Needs filament `read` in the workspace. The assistant can look spools up but not change them.
+Ask the assistant. Not on the API's base URL: it is a streaming Lambda of its own, at `https://filacrypt.com/chat`, and takes the same bearer token. Needs filament `read` in the workspace. The assistant can look up that workspace's spools, printers, prints and projects, and can't change anything.
 
 Request body, the conversation so far with the new question last: at most 20 messages, each question up to 2,000 characters and each answer up to 20,000. `role` is `user` or `assistant`, and `content` is text.
 
 ```json
-{ "workspaceId": "...", "messages": [{ "role": "user", "content": "What black filament do I have?" }] }
+{
+  "workspaceId": "...",
+  "messages": [{ "role": "user", "content": "What did I print with this spool this week?" }],
+  "timeZone": "America/New_York",
+  "viewing": { "kind": "spool", "id": "..." }
+}
 ```
+
+- `timeZone` (optional, UTC when left out): an IANA name, for what "today" and "this week" mean
+- `viewing` (optional): the page that is open, for what "this spool" or "this project" means. `kind` is `spool` or `project`.
 
 The answer is always a `200` with one JSON object per line (`application/x-ndjson`), sent as it is written:
 
+- `{ "type": "step", "lookingAt": "prints" }`: what it is looking up now: `spools`, `history` (of a spool), `printers`, `prints` or `projects`
 - `{ "type": "text", "delta": "..." }`: the next piece of the answer
 - `{ "type": "spools", "ids": ["..."] }`: spools the answer is about
 - `{ "type": "error", "message": "..." }`: something went wrong, including an expired session, no access or a body that breaks the rules above; the message is meant for the user

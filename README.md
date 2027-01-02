@@ -15,7 +15,7 @@ It's built on OpenPrintTag, Prusa's open standard for NFC filament tags, so it i
 - **Printers** — say which spool is in which slot, and log what each print used
 - **Projects** — drop in 3MF or sliced files, see the model in 3D and how much of each color it needs, and pick spools you own for it
 - **Live updates** — a change someone else makes shows up by itself, and a bell lists what needs you
-- **Assistant** — ask about your inventory in plain words
+- **Assistant** — ask about your spools, printers, prints and projects in plain words
 - **Shared workspaces** — a physical spool is a shared object; invite others (household, makerspace, team) to see and update the same inventory
 - **Built for the shop floor** — fully responsive down to phone widths, so a tablet mounted next to the printer works as well as a desktop
 

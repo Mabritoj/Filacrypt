@@ -25,7 +25,7 @@ info:
     `VALIDATION_ERROR` lists every field that is wrong, and a field that isn't
     described here is wrong too. A body can be at most 64 KB.
 
-    The inventory assistant is not part of this API: it streams its answers from
+    The assistant is not part of this API: it streams its answers from
     `https://filacrypt.com/chat`. See `docs/api.md`.
   contact:
     name: Filacrypt

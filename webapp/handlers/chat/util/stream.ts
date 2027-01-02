@@ -1,8 +1,11 @@
 export type ChatEvent =
+  | { type: 'step'; lookingAt: 'spools' | 'history' | 'printers' | 'prints' | 'projects' }
   | { type: 'text'; delta: string }
   | { type: 'spools'; ids: string[] }
   | { type: 'error'; message: string }
   | { type: 'done' };
+
+export type Step = Extract<ChatEvent, { type: 'step' }>['lookingAt'];
 
 export interface StreamSink {
   write(chunk: string): void;
@@ -18,6 +21,11 @@ export class NdjsonWriter {
 
   private emit(event: ChatEvent): void {
     this.sink.write(`${JSON.stringify(event)}\n`);
+  }
+
+  /** What is being looked up, for something to show while the answer isn't there yet. */
+  step(lookingAt: Step): void {
+    this.emit({ type: 'step', lookingAt });
   }
 
   text(delta: string): void {

@@ -27,7 +27,7 @@ describe('useChatStream', () => {
       ]),
     );
 
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
     await act(async () => {
       await result.current.send('how many?');
     });
@@ -45,7 +45,7 @@ describe('useChatStream', () => {
       mockFetchStreaming(['{"type":"text","del', 'ta":"split"}\n{"type":"done"}\n']),
     );
 
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
     await act(async () => {
       await result.current.send('hi');
     });
@@ -64,7 +64,7 @@ describe('useChatStream', () => {
       ]),
     );
 
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
     await act(async () => {
       await result.current.send('black?');
     });
@@ -79,7 +79,7 @@ describe('useChatStream', () => {
       mockFetchStreaming(['{"type":"error","message":"boom"}\n{"type":"done"}\n']),
     );
 
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
     await act(async () => {
       await result.current.send('hi');
     });
@@ -92,7 +92,7 @@ describe('useChatStream', () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal('fetch', fetchSpy);
 
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
     await act(async () => {
       await result.current.send('hi');
     });
@@ -105,7 +105,7 @@ describe('useChatStream', () => {
   test('records the user message immediately', async () => {
     vi.stubGlobal('fetch', mockFetchStreaming(['{"type":"done"}\n']));
 
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
     await act(async () => {
       await result.current.send('what black filament?');
     });
@@ -119,7 +119,7 @@ describe('useChatStream', () => {
   test('sends the conversation so far, for this workspace, as the signed-in user', async () => {
     const fetchSpy = mockFetchStreaming(['{"type":"text","delta":"Three."}\n{"type":"done"}\n']);
     vi.stubGlobal('fetch', fetchSpy);
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
 
     await act(() => result.current.send('How many?'));
     vi.stubGlobal(
@@ -141,6 +141,7 @@ describe('useChatStream', () => {
         { role: 'assistant', content: 'Three.' },
         { role: 'user', content: 'Which are low?' },
       ],
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
   });
 
@@ -148,7 +149,7 @@ describe('useChatStream', () => {
     const sent = () => JSON.parse(vi.mocked(fetch).mock.lastCall![1]!.body as string).messages;
     const answerWith = (event: object) =>
       vi.stubGlobal('fetch', mockFetchStreaming([`${JSON.stringify(event)}\n{"type":"done"}\n`]));
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
 
     answerWith({ type: 'error', message: 'Something went wrong answering that.' });
     await act(() => result.current.send('q0'));
@@ -174,7 +175,7 @@ describe('useChatStream', () => {
     ['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch')), /fetch/],
   ])('says so when %s, and can be used again', async (_when, answer, message) => {
     vi.stubGlobal('fetch', vi.fn(answer));
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
 
     await act(() => result.current.send('hi'));
     expect(result.current.error).toMatch(message);
@@ -192,7 +193,7 @@ describe('useChatStream', () => {
   test('sends nothing for a blank question, or while an answer is still coming', async () => {
     const fetchSpy = vi.fn(() => new Promise(() => {}));
     vi.stubGlobal('fetch', fetchSpy);
-    const { result } = renderHook(() => useChatStream('ws-1'));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
 
     await act(() => result.current.send('   '));
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -202,6 +203,98 @@ describe('useChatStream', () => {
     act(() => void result.current.send('second'));
     expect(result.current.messages.map(({ text }) => text)).toEqual(['first', '']);
     expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  test('says which page is open', async () => {
+    vi.stubGlobal('fetch', mockFetchStreaming(['{"type":"done"}\n']));
+    const viewing = { kind: 'spool', id: 'spool-1' } as const;
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', viewing }));
+
+    await act(() => result.current.send('What did I print with this spool?'));
+
+    expect(JSON.parse(vi.mocked(fetch).mock.lastCall![1]!.body as string)).toMatchObject({
+      viewing,
+    });
+  });
+
+  test('says what it is doing until there are words to read', async () => {
+    let line!: (event: object) => Promise<void>;
+    const body = new ReadableStream({
+      start(controller) {
+        line = (event) =>
+          act(async () =>
+            controller.enqueue(new TextEncoder().encode(`${JSON.stringify(event)}\n`)),
+          );
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body }));
+    const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1' }));
+
+    act(() => void result.current.send('What did I print?'));
+    expect(result.current.activity).toBe('Thinking…');
+    await line({ type: 'step', lookingAt: 'prints' });
+    expect(result.current.activity).toBe('Looking at the prints…');
+    await line({ type: 'text', delta: 'Two.' });
+    expect(result.current.activity).toBeNull();
+    await line({ type: 'something-newer' });
+    await line({ type: 'done' });
+    expect(result.current.messages.at(-1)).toEqual({
+      role: 'assistant',
+      text: 'Two.',
+      spoolIds: [],
+    });
+  });
+
+  describe('the conversation in this tab', () => {
+    const answered = [
+      { role: 'user', text: 'How many?', spoolIds: [] },
+      { role: 'assistant', text: 'Three.', spoolIds: [] },
+    ];
+    const open = (userId: string | undefined, workspaceId = 'ws-1') =>
+      renderHook((props) => useChatStream(props), { initialProps: { userId, workspaceId } });
+    async function askAndRefresh() {
+      vi.stubGlobal(
+        'fetch',
+        mockFetchStreaming(['{"type":"text","delta":"Three."}\n{"type":"done"}\n']),
+      );
+      const { result, unmount } = open('user-1');
+      await act(() => result.current.send('How many?'));
+      unmount();
+    }
+
+    test('is there again after a refresh, once it is known who is signed in', async () => {
+      await askAndRefresh();
+
+      const { result, rerender } = open(undefined, '');
+      expect(result.current.messages).toEqual([]);
+      rerender({ userId: 'user-1', workspaceId: 'ws-1' });
+      expect(result.current.messages).toEqual(answered);
+    });
+
+    test.each([
+      ['another person', 'user-2', 'ws-1'],
+      ['another workspace', 'user-1', 'ws-2'],
+    ])('is gone for %s', async (_who, userId, workspaceId) => {
+      await askAndRefresh();
+
+      expect(open(userId, workspaceId).result.current.messages).toEqual([]);
+      expect(open('user-1').result.current.messages).toEqual([]);
+    });
+
+    test('starts over when asked to, and stays gone', async () => {
+      await askAndRefresh();
+      const { result, unmount } = open('user-1');
+
+      act(() => result.current.startOver());
+      expect(result.current.messages).toEqual([]);
+      unmount();
+      expect(open('user-1').result.current.messages).toEqual([]);
+    });
+
+    test('starts empty when what was kept cannot be read', () => {
+      sessionStorage.setItem('filacrypt-chat', '{"owner":');
+      expect(open('user-1').result.current.messages).toEqual([]);
+    });
   });
 
   describe('an answer that is cut off', () => {
@@ -223,7 +316,7 @@ describe('useChatStream', () => {
         },
       });
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, body }));
-      const { result } = renderHook(() => useChatStream('ws-1'));
+      const { result } = renderHook(() => useChatStream({ workspaceId: 'ws-1', userId: 'user-1' }));
 
       await act(() => result.current.send('How many?'));
 

@@ -1,11 +1,20 @@
 import { COLOR_FAMILIES } from 'spool-service';
-import { TOOL_DEFINITIONS } from '../util/tools.js';
+import { STEPS, TOOL_DEFINITIONS } from '../util/tools.js';
 
 type Tool = { name: string; strict?: boolean; input_schema: { additionalProperties: boolean; properties?: Record<string, { enum?: unknown[] }> } };
 const tools = TOOL_DEFINITIONS as unknown as Tool[];
 
-test('exposes exactly three tools', () => {
-  expect(tools.map((t) => t.name)).toEqual(['search_spools', 'get_spool_details', 'get_workspace_summary']);
+test('exposes exactly these tools, and every one of them only reads', () => {
+  const names = tools.map(({ name }) => name);
+  expect(names).toEqual([
+    'search_spools', 'get_spool_details', 'get_workspace_summary', 'get_spool_history',
+    'list_printers', 'list_prints', 'list_projects', 'get_project',
+  ]);
+  expect(names.filter((name) => !/^(search|get|list)_/.test(name))).toEqual([]);
+});
+
+test('the page has something to say about each of them', () => {
+  expect(Object.keys(STEPS).sort()).toEqual(tools.map(({ name }) => name).sort());
 });
 
 test('no tool schema accepts a workspaceId parameter', () => {

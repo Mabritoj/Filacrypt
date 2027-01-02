@@ -47,7 +47,7 @@ The bar at the top is the same on every page:
 | **The bell** | [Notifications](Notifications.md): the few things that need you |
 | **The circle with your initial** | Dark mode, [Account settings](Account-settings.md) (the gear) and **Sign out** |
 
-The blue button in the corner opens the [assistant](Assistant.md), which answers questions about your spools.
+The blue button in the corner opens the [assistant](Assistant.md), which answers questions about your spools, printers, prints and projects.
 
 ## On a phone or tablet
 

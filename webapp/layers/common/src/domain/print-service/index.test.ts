@@ -233,6 +233,15 @@ describe('needs a spool', () => {
     expect((await service.listWaiting('ws-1')).map(({ printId, slot }) => `${printId}/${slot}`)).toEqual(['print-0/3', 'print-1/3', 'print-1/4']);
   });
 
+  test('every print can be listed, the latest first, and only of its own workspace', async () => {
+    await record([{ slot: 1, grams: 1 }]);
+    await record([{ slot: 1, grams: 1 }], undefined, { printId: 'print-0', endedAt: AFTER });
+
+    expect((await service.listPrints('ws-1')).map(({ id }) => id)).toEqual(['print-0', 'print-1']);
+    expect((await service.listPrints('ws-1'))[1]).toEqual(await service.getPrint('ws-1', 'print-1'));
+    expect(await service.listPrints('ws-2')).toEqual([]);
+  });
+
   test('choosing its spool takes the grams off, adds the row and clears it', async () => {
     await record([{ slot: 3, grams: 42 }]);
 

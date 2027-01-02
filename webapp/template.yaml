@@ -905,8 +905,8 @@ Resources:
               Action:
                 - 'bedrock:InvokeModelWithResponseStream'
               Resource:
-                - !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0'
-                - 'arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0'
+                - !Sub 'arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-haiku-5-5'
+                - 'arn:aws:bedrock:*::foundation-model/anthropic.claude-haiku-5-5'
     Metadata:
       BuildMethod: esbuild
       BuildProperties:
@@ -924,6 +924,10 @@ Resources:
           - spool-service
           - workspace-service
           - assistant-service
+          - printer-service
+          - print-service
+          - project-service
+          - usage-service
           - input-validation
         EntryPoints:
           - index.ts
