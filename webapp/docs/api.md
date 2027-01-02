@@ -804,25 +804,34 @@ Request body:
 
 ### `POST /chat`
 
-Ask the inventory assistant. Not on the API's base URL: it is a streaming Lambda of its own, at `https://filacrypt.com/chat`, and takes the same bearer token. Needs filament `read` in the workspace. The assistant can look spools up but not change them.
+Ask the assistant. Not on the API's base URL: it is a streaming Lambda of its own, at `https://filacrypt.com/chat`, and takes the same bearer token. Needs filament `read` in `workspaceId`, the workspace that is open. The assistant looks up spools, printers, prints and projects there, and in the caller's other workspaces when the question is about those and they have `read` there too. It can't change anything.
 
 Request body, the conversation so far with the new question last: at most 20 messages, each question up to 2,000 characters and each answer up to 20,000. `role` is `user` or `assistant`, and `content` is text.
 
 ```json
-{ "workspaceId": "...", "messages": [{ "role": "user", "content": "What black filament do I have?" }] }
+{
+  "workspaceId": "...",
+  "messages": [{ "role": "user", "content": "What did I print with this spool this week?" }],
+  "timeZone": "America/New_York",
+  "viewing": { "kind": "spool", "id": "..." }
+}
 ```
+
+- `timeZone` (optional, UTC when left out): an IANA name, for what "today" and "this week" mean
+- `viewing` (optional): the page that is open, for what "this spool" or "this project" means. `kind` is `spool` or `project`.
 
 The answer is always a `200` with one JSON object per line (`application/x-ndjson`), sent as it is written:
 
+- `{ "type": "step", "lookingAt": "prints" }`: what it is looking up now: `workspaces`, `spools`, `history` (of a spool), `printers`, `prints` or `projects`
 - `{ "type": "text", "delta": "..." }`: the next piece of the answer
-- `{ "type": "spools", "ids": ["..."] }`: spools the answer is about
+- `{ "type": "spools", "ids": ["..."] }` and `{ "type": "projects", "ids": ["..."] }`: spools and projects to show with the answer, only ever of the workspace that is open. Only sent when the answer is about particular ones, so not for a total
 - `{ "type": "error", "message": "..." }`: something went wrong, including an expired session, no access or a body that breaks the rules above; the message is meant for the user
 - `{ "type": "done" }`: always last. An answer that ends without it was cut off.
 
 ## What's not here yet
 
 - **No use for `Workspace.defaultPrinterId`.** It is a plain string that nothing reads, and nothing checks that the printer exists.
-- **No multi-workspace switching UI.** Someone added to another workspace belongs to more than one, and the API supports that (`workspaceIds: string[]`, explicit `{workspaceId}` in every URL), but the website only ever shows the first.
+- **No multi-workspace switching UI.** Someone added to another workspace belongs to more than one, and the API supports that (`workspaceIds: string[]`, explicit `{workspaceId}` in every URL), but the website only ever shows the first. The assistant can look in the others.
 - **No server-side pagination on `GET /workspaces/{workspaceId}/spools`.** The endpoint returns every spool in the workspace, and the frontend paginates, searches, and filters client-side. The underlying DynamoDB query pages correctly (no silent truncation), so this is a payload concern rather than a correctness one — the whole workspace crosses the wire on every inventory load. It becomes a real problem somewhere in the low thousands of spools, at which point the fix is cursor pagination (`?limit=&cursor=`, opaque cursor, `hasMore`) *plus* moving search, filtering, and the stat-tile aggregates server-side, since all three currently depend on the client holding the full list.
 
 ## Source of truth

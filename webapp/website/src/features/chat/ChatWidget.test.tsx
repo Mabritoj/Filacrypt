@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { delay, http, HttpResponse } from 'msw';
+import { mockProject } from '../../api/mock/projects';
 import { mockSpools } from '../../api/mock/spools';
 import { mockUser } from '../../api/mock/user';
 import { mockWorkspace } from '../../api/mock/workspace';
@@ -26,7 +27,7 @@ function answerWith(...events: object[]) {
   server.use(http.post(CHAT, () => HttpResponse.text(lines.join(''))));
 }
 
-const badge = () => screen.getByRole('button', { name: /inventory assistant chat/i });
+const badge = () => screen.getByRole('button', { name: /assistant chat/i });
 
 function openChat() {
   renderWithProviders(<ChatWidget />);
@@ -60,11 +61,11 @@ describe('ChatWidget', () => {
 
   test('opens and closes from its button, and closes from inside', () => {
     openChat();
-    expect(badge()).toHaveAccessibleName('Close inventory assistant chat');
+    expect(badge()).toHaveAccessibleName('Close assistant chat');
 
     fireEvent.click(badge());
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-    expect(badge()).toHaveAccessibleName('Open inventory assistant chat');
+    expect(badge()).toHaveAccessibleName('Open assistant chat');
 
     fireEvent.click(badge());
     fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
@@ -93,6 +94,130 @@ describe('ChatWidget', () => {
 
     expect(await screen.findByRole('link', { name: /galaxy black/i })).toBeInTheDocument();
     expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  test('shows the first five of many spools, and the rest when asked', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ ...mockSpools[0], id: `many-${i}` }));
+    server.use(
+      http.get(`${API}/workspaces/ws-1/spools`, () => HttpResponse.json({ spools: many })),
+    );
+    answerWith({ type: 'spools', ids: many.map(({ id }) => id) });
+    ask('show me all my PLA');
+
+    const showAll = await screen.findByRole('button', { name: 'Show all 12' });
+    expect(screen.getAllByRole('link')).toHaveLength(5);
+    fireEvent.click(showAll);
+    expect(screen.getAllByRole('link')).toHaveLength(12);
+    expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
+  test('has no button for only one more', async () => {
+    const six = Array.from({ length: 6 }, (_, i) => ({ ...mockSpools[0], id: `six-${i}` }));
+    server.use(http.get(`${API}/workspaces/ws-1/spools`, () => HttpResponse.json({ spools: six })));
+    answerWith({ type: 'spools', ids: six.map(({ id }) => id) });
+    ask('show me all my PLA');
+
+    await waitFor(() => expect(screen.getAllByRole('link')).toHaveLength(6));
+    expect(screen.queryByRole('button', { name: /^Show all/ })).not.toBeInTheDocument();
+  });
+
+  test('shows the projects it is about, and only then reads them', async () => {
+    let reads = 0;
+    server.use(
+      http.get(`${API}/workspaces/ws-1/projects`, () => {
+        reads += 1;
+        return HttpResponse.json({
+          projects: [mockProject, { ...mockProject, id: 'project-other', name: 'Vase' }],
+        });
+      }),
+    );
+    answerWith(
+      { type: 'text', delta: 'This one.' },
+      { type: 'projects', ids: ['project-lamp', 'project-gone'] },
+    );
+    openChat();
+    await delay(50);
+    expect(reads).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'What did I print this week?' }));
+
+    const card = await screen.findByRole('link', { name: /desk lamp/i });
+    expect(card).toHaveAttribute('href', '/projects/project-lamp');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+  });
+
+  test('offers to get the projects again when they did not load', async () => {
+    server.use(
+      http.get(`${API}/workspaces/ws-1/projects`, () => new HttpResponse(null, { status: 500 })),
+    );
+    answerWith({ type: 'projects', ids: ['project-lamp'] });
+    ask('which project?');
+    const again = await screen.findByRole('button', { name: 'Try again' });
+
+    server.use(
+      http.get(`${API}/workspaces/ws-1/projects`, () =>
+        HttpResponse.json({ projects: [mockProject] }),
+      ),
+    );
+    fireEvent.click(again);
+    expect(await screen.findByRole('link', { name: /desk lamp/i })).toBeInTheDocument();
+  });
+
+  test('offers questions, and asks the one that is chosen', async () => {
+    answerWith({ type: 'text', delta: 'Nothing is low.' });
+    openChat();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Am I running low on anything?' }));
+
+    expect(await screen.findByText('Nothing is low.')).toBeInTheDocument();
+    expect(screen.getByText('Am I running low on anything?').closest('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /black filament/ })).not.toBeInTheDocument();
+  });
+
+  test('says what it is looking at while the answer is on its way', async () => {
+    let finish!: () => void;
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(
+          new TextEncoder().encode(
+            `{"type":"step","lookingAt":"projects"}\n{"type":"spools","ids":["${mockSpools[0].id}"]}\n`,
+          ),
+        );
+        finish = () => {
+          controller.enqueue(
+            new TextEncoder().encode('{"type":"text","delta":"All done."}\n{"type":"done"}\n'),
+          );
+          controller.close();
+        };
+      },
+    });
+    server.use(http.post(CHAT, () => new HttpResponse(body)));
+    ask('What is left?');
+
+    expect(await screen.findByText('Looking at the projects…')).toBeInTheDocument();
+    expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'true');
+    // Cards wait for the answer, or they would be above it.
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    finish();
+    expect(await screen.findByText('All done.')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('log')).toHaveAttribute('aria-busy', 'false'));
+    expect(
+      screen.getByRole('link', { name: new RegExp(mockSpools[0].materialName) }),
+    ).toBeVisible();
+  });
+
+  test('can start over', async () => {
+    answerWith({ type: 'text', delta: 'Three.' });
+    ask('How many?');
+    await screen.findByText('Three.');
+
+    const startOver = screen.getByRole('button', { name: 'New chat' });
+    await waitFor(() => expect(startOver).toBeEnabled());
+    fireEvent.click(startOver);
+
+    expect(screen.queryByText('Three.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /black filament/ })).toBeInTheDocument();
+    expect(startOver).not.toBeInTheDocument();
   });
 
   test('shows what went wrong', async () => {

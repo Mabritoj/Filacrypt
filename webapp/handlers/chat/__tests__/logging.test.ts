@@ -62,7 +62,7 @@ test('a plain answer logs its arrival and its end, under the call ID', async () 
   ]);
 });
 
-test('each tool call is one line: tool, its input, how many spools it returned', async () => {
+test('each tool call is one line: tool, its input, how many spools and projects it returned', async () => {
   ddbMock.on(QueryCommand).resolves({ Items: [spoolItem('s-1'), spoolItem('s-2')] });
 
   await chat([toolTurn(['search_spools', { colorFamily: 'black', materialType: 'PLA' }]), textTurn('Two.')]);
@@ -74,9 +74,10 @@ test('each tool call is one line: tool, its input, how many spools it returned',
     tool: 'search_spools',
     input: { colorFamily: 'black', materialType: 'PLA' },
     spools: 2,
+    projects: 0,
     round: 1,
   });
-  expect(logLines()[1]).toMatchObject({ rounds: 2, toolCalls: 1 });
+  expect(logLines()[1]).toMatchObject({ rounds: 2, toolCalls: 1, cards: 0 });
 });
 
 test('a tool that reports an error to the model logs that error', async () => {
@@ -93,7 +94,7 @@ test('hitting the round limit is a warning, not "answered"', async () => {
   await chat(Array.from({ length: 10 }, () => toolTurn(['get_workspace_summary', {}])));
 
   const last = logLines().at(-1)!;
-  expect(last).toMatchObject({ level: 'WARN', message: 'Chat stopped at the tool-round limit', correlationId: 'req-chat', rounds: 5, toolCalls: 5 });
+  expect(last).toMatchObject({ level: 'WARN', message: 'Chat stopped at the tool-round limit', correlationId: 'req-chat', rounds: 8, toolCalls: 8 });
   expect(logLines().map((line) => line.message)).not.toContain('Chat answered');
 });
 

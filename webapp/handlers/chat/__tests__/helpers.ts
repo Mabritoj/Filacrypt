@@ -1,4 +1,6 @@
 import type { Writable } from 'stream';
+import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
+import type { mockClient } from 'aws-sdk-client-mock';
 import type { ModelRequest, ModelTurn } from 'assistant-model';
 import type { ChatEvent } from '../types.js';
 
@@ -95,3 +97,27 @@ export const spoolItem = (id: string, overrides: Record<string, unknown> = {}) =
 export const MEMBER_KEY = { Key: { PK: 'WORKSPACE#ws-1', SK: 'MEMBER#user-1' } };
 export const WORKSPACE_KEY = { Key: { PK: 'WORKSPACE#ws-1', SK: 'METADATA' } };
 export const spoolKey = (id: string) => ({ Key: { PK: 'WORKSPACE#ws-1', SK: `SPOOL#${id}` } });
+
+/**
+ * Answers reads from these stored items, whichever workspace they are in, and
+ * says what was read, as "partition item". So a read in the wrong one is found
+ * out, and not just answered with nothing.
+ */
+export function storeWith(ddbMock: ReturnType<typeof mockClient>, items: Record<string, unknown>[]) {
+  ddbMock.on(GetCommand).callsFake(({ Key }) => ({ Item: items.find(({ PK, SK }) => PK === Key.PK && SK === Key.SK) }));
+  ddbMock.on(QueryCommand).callsFake(({ IndexName, ExpressionAttributeValues: values }) => ({
+    Items: items.filter(({ PK, SK, GSI1PK }) =>
+      IndexName === 'GSI1' ? GSI1PK === values[':userId'] : PK === values[':pk'] && String(SK).startsWith(values[':skPrefix'] ?? ''),
+    ),
+  }));
+  return {
+    reads: () =>
+      ddbMock.calls().map(({ args }) => {
+        const { Key, ExpressionAttributeValues: values } = args[0].input as {
+          Key?: { PK: string; SK: string };
+          ExpressionAttributeValues?: Record<string, string>;
+        };
+        return Key ? `${Key.PK} ${Key.SK}` : `${values?.[':pk'] ?? values?.[':userId']} ${values?.[':skPrefix'] ?? ''}`.trim();
+      }),
+  };
+}

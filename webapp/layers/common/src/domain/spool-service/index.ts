@@ -232,6 +232,13 @@ export interface SpoolSummary {
   netWeightG: number;
   status: string;
   storageLocation?: string;
+  loadedInPrinterId?: string;
+  loadedInSlot?: number;
+  purchasePriceCents?: number;
+  purchaseCurrency?: string;
+  purchasedAt?: string;
+  openedAt?: string;
+  createdAt: string;
 }
 
 /** Totals across every spool in a workspace. */
@@ -241,6 +248,7 @@ export interface InventorySummary {
   brandCount: number;
   lowStockCount: number;
   byMaterial: Record<string, number>;
+  remainingGByMaterial: Record<string, number>;
 }
 
 const DIAMETER_TOLERANCE_MM = 0.05;
@@ -258,6 +266,13 @@ function toSummary(spool: Spool): SpoolSummary {
     netWeightG: spool.netWeightG,
     status: spool.status,
     storageLocation: spool.storageLocation,
+    loadedInPrinterId: spool.loadedInPrinterId,
+    loadedInSlot: spool.loadedInSlot,
+    purchasePriceCents: spool.purchasePriceCents,
+    purchaseCurrency: spool.purchaseCurrency,
+    purchasedAt: spool.purchasedAt,
+    openedAt: spool.openedAt,
+    createdAt: spool.createdAt,
   };
 }
 
@@ -515,8 +530,10 @@ export class SpoolService {
     const spools = await this.querySpools(workspaceId, {});
 
     const byMaterial: Record<string, number> = {};
+    const remainingGByMaterial: Record<string, number> = {};
     for (const spool of spools) {
       byMaterial[spool.materialType] = (byMaterial[spool.materialType] ?? 0) + 1;
+      remainingGByMaterial[spool.materialType] = (remainingGByMaterial[spool.materialType] ?? 0) + spool.remainingWeightG;
     }
 
     return {
@@ -525,6 +542,7 @@ export class SpoolService {
       brandCount: new Set(spools.map((s) => s.brand)).size,
       lowStockCount: spools.filter((s) => s.remainingWeightG < lowStockThresholdG).length,
       byMaterial,
+      remainingGByMaterial,
     };
   }
 

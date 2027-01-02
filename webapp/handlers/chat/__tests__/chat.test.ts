@@ -12,6 +12,7 @@ import {
   scriptedTurns,
   spoolItem,
   spoolKey,
+  storeWith,
   textTurn,
   toolTurn,
   MEMBER_KEY,
@@ -28,7 +29,8 @@ jest.mock('workspace-auth', () => ({
 }));
 
 import { handler } from '../index.js';
-import { TOOL_DEFINITIONS } from '../util/tools.js';
+import { TOOL_DEFINITIONS } from 'tool-service';
+import { SHOW_CARDS } from '../util/showCards.js';
 
 const ddbMock = mockClient(DynamoDBDocumentClient);
 const invoke = handler as unknown as (event: unknown, stream: unknown) => Promise<void>;
@@ -66,12 +68,14 @@ describe('conversation loop', () => {
     const { requests } = await chat([textTurn('ok')]);
 
     const request = requests[0] as unknown as Record<string, unknown>;
-    expect(Object.keys(request).sort()).toEqual(['max_tokens', 'messages', 'model', 'system', 'tools']);
-    expect(request.model).toBe('us.anthropic.claude-haiku-4-5-20251001-v1:0');
-    expect(request.max_tokens).toBe(4096);
-    expect(request.tools).toBe(TOOL_DEFINITIONS);
-    expect(request.system).toMatch(/^You are the inventory assistant for Filacrypt/);
-    expect(JSON.stringify(request)).not.toContain('cache_control');
+    expect(Object.keys(request).sort()).toEqual(['max_tokens', 'messages', 'model', 'output_config', 'system', 'tools']);
+    expect(request.model).toBe('us.anthropic.claude-haiku-5-5');
+    expect(request.max_tokens).toBe(8192);
+    expect(request.tools).toEqual([...TOOL_DEFINITIONS, SHOW_CARDS]);
+    expect(request.system).toEqual([
+      { type: 'text', text: expect.stringMatching(/^You are the assistant in Filacrypt/), cache_control: { type: 'ephemeral' } },
+      { type: 'text', text: expect.stringMatching(/^Today is /) },
+    ]);
   });
 
   test('starts the conversation with a message from the user', async () => {
@@ -95,13 +99,13 @@ describe('conversation loop', () => {
     ]);
   });
 
-  test('runs a tool, emits its spool IDs before the answer, and feeds the result back', async () => {
+  test('runs a tool and feeds the result back, without showing the spools it found', async () => {
     ddbMock.on(QueryCommand).resolves({ Items: [spoolItem('sp-1')] });
 
     const { events, requests } = await chat([toolTurn(['search_spools', { colorFamily: 'black' }]), textTurn('One black spool.')]);
 
     expect(events).toEqual([
-      { type: 'spools', ids: ['sp-1'] },
+      { type: 'step', lookingAt: 'spools' },
       { type: 'text', delta: 'One black spool.' },
       { type: 'done' },
     ]);
@@ -113,30 +117,138 @@ describe('conversation loop', () => {
     ]);
   });
 
-  test('runs every tool call in a turn, with one spools event each', async () => {
+  test('runs every tool call in a turn', async () => {
     ddbMock.on(GetCommand, spoolKey('a')).resolves({ Item: spoolItem('a') });
     ddbMock.on(GetCommand, spoolKey('b')).resolves({ Item: spoolItem('b') });
 
-    const { events, requests } = await chat([
+    const { requests } = await chat([
       toolTurn(['get_spool_details', { spoolId: 'a' }], ['get_spool_details', { spoolId: 'b' }]),
       textTurn('done'),
     ]);
 
-    expect(events.slice(0, 2)).toEqual([
-      { type: 'spools', ids: ['a'] },
-      { type: 'spools', ids: ['b'] },
-    ]);
     expect(toolResults(requests[1]).map((r) => r.tool_use_id)).toEqual(['tu-0', 'tu-1']);
   });
 
-  test('stops after 5 tool rounds with an error, then done', async () => {
+  test('stops after 8 tool rounds with an error, then done', async () => {
     const { events, requests } = await chat(Array.from({ length: 10 }, () => toolTurn(['get_workspace_summary', {}])));
 
-    expect(requests).toHaveLength(5);
+    expect(requests).toHaveLength(8);
     expect(events.slice(-2)).toEqual([
       { type: 'error', message: 'I could not finish that in a reasonable number of steps. Try a narrower question.' },
       { type: 'done' },
     ]);
+  });
+});
+
+describe('how an answer ends', () => {
+  test('hands everything the model said back to it unchanged, its thinking included', async () => {
+    const turn = toolTurn(['get_workspace_summary', {}]);
+    const content = [{ type: 'thinking', thinking: '', signature: 'abc' }, ...turn.content];
+
+    const { requests } = await chat([{ ...turn, content }, textTurn('ok')]);
+
+    expect(requests[1].messages.at(-2)).toEqual({ role: 'assistant', content });
+    expect(requests[1].system).toEqual(requests[0].system);
+  });
+
+  test('puts what it says after looking something up in a paragraph of its own', async () => {
+    const turn = toolTurn(['get_workspace_summary', {}]);
+
+    const { events } = await chat([{ ...turn, content: [{ type: 'text', text: 'Let me look.' }, ...turn.content] }, textTurn('Three.')]);
+
+    expect(events.flatMap(({ delta = [] }) => delta).join('')).toBe('Let me look.\n\nThree.');
+  });
+
+  test.each([
+    ['refusal', "I can't help with that. Ask me about your spools, printers, prints or projects."],
+    ['max_tokens', 'That answer got too long. Try a narrower question.'],
+    ['model_context_window_exceeded', 'That was too much to look at. Try a narrower question.'],
+    ['end_turn', 'No answer came back. Try asking again.'],
+  ])('says so when it stops with %s and nothing to show', async (stop_reason, message) => {
+    const { events } = await chat([{ stop_reason, content: [] }]);
+
+    expect(events).toEqual([{ type: 'error', message }, { type: 'done' }]);
+  });
+});
+
+describe('show_cards', () => {
+  const SEARCH = toolTurn(['search_spools', {}]);
+  /** An answer with the call for its cards in the same turn. */
+  const answerAndShow = (text: string, input: Record<string, unknown>): ModelTurn => ({
+    stop_reason: 'tool_use',
+    content: [{ type: 'text', text }, { type: 'tool_use', id: 'show', name: 'show_cards', input }],
+  });
+  beforeEach(() => {
+    ddbMock.on(QueryCommand).resolves({ Items: [spoolItem('old', { remainingWeightG: 10 }), spoolItem('new'), spoolItem('mid', { remainingWeightG: 300 })] });
+  });
+
+  test('shows what it chose, and the answer is done without asking the model again', async () => {
+    const { events, requests } = await chat([SEARCH, answerAndShow('This one.', { spoolIds: ['old', 'old'] })]);
+
+    expect(events).toEqual([
+      { type: 'step', lookingAt: 'spools' },
+      { type: 'text', delta: 'This one.' },
+      { type: 'spools', ids: ['old'] },
+      { type: 'done' },
+    ]);
+    expect(requests).toHaveLength(2);
+  });
+
+  test('shows everything that was found, the fullest first, without having to name it', async () => {
+    const { events } = await chat([SEARCH, answerAndShow('All three.', { allFound: 'spools' })]);
+
+    expect(events).toContainEqual({ type: 'spools', ids: ['new', 'mid', 'old'] });
+  });
+
+  test('lets the model go on when it has not answered yet', async () => {
+    const { events, requests } = await chat([SEARCH, toolTurn(['show_cards', { spoolIds: ['new'] }]), textTurn('Here.')]);
+
+    expect(JSON.parse(toolResults(requests[2])[0].content)).toEqual({ shown: 1 });
+    expect(events.slice(1)).toEqual([{ type: 'spools', ids: ['new'] }, { type: 'text', delta: 'Here.' }, { type: 'done' }]);
+  });
+
+  test('cards alone are an answer', async () => {
+    const { events } = await chat([SEARCH, toolTurn(['show_cards', { spoolIds: ['new'] }]), { stop_reason: 'end_turn', content: [] }]);
+
+    expect(events.slice(1)).toEqual([{ type: 'spools', ids: ['new'] }, { type: 'done' }]);
+  });
+
+  test('does not end an answer that still looks something up', async () => {
+    const turn = answerAndShow('This one, and', { spoolIds: ['new'] });
+    const { events } = await chat([SEARCH, { ...turn, content: [...turn.content, ...toolTurn(['get_workspace_summary', {}]).content] }, textTurn('three in all.')]);
+
+    expect(events.at(-2)).toEqual({ type: 'text', delta: '\n\nthree in all.' });
+  });
+
+  test('shows the projects it chose, and no spools that came with them', async () => {
+    const project = (id: string) => ({ PK: 'WORKSPACE#ws-1', SK: `PROJECT#${id}`, type: 'PROJECT', id, name: id, workspaceId: 'ws-1', version: 1, choices: [], createdAt: '2026-07-01T00:00:00.000Z', updatedAt: '2026-07-01T00:00:00.000Z' });
+    storeWith(ddbMock, [memberItem('admin'), spoolItem('new'), project('lamp'), project('vase')]);
+
+    const { events } = await chat([toolTurn(['search_spools', {}], ['list_projects', {}]), answerAndShow('The lamp.', { projectIds: ['lamp', 'made-up'] })]);
+
+    expect(events.slice(-3)).toEqual([{ type: 'text', delta: 'The lamp.' }, { type: 'projects', ids: ['lamp'] }, { type: 'done' }]);
+  });
+
+  test('leaves out a spool no tool found', async () => {
+    const { events } = await chat([SEARCH, answerAndShow('These.', { spoolIds: ['made-up', 'new'] })]);
+
+    expect(events).toContainEqual({ type: 'spools', ids: ['new'] });
+  });
+
+  test.each([
+    [{ spoolIds: ['made-up'] }, 'There is nothing to show'],
+    [{}, 'There is nothing to show'],
+    [{ spoolIds: 'new' }, 'spoolIds must be a list'],
+    [{ spoolIds: Array.from({ length: 31 }, (_, i) => `s-${i}`) }, 'spoolIds can have at most 30'],
+    [{ allFound: 'projects' }, 'There is nothing to show'],
+    [{ allFound: true }, 'allFound'],
+    [{ spools: ['new'] }, "spools isn't a known field"],
+  ])('%j goes back to the model as an error, and shows nothing', async (input, error) => {
+    const { events, requests } = await chat([SEARCH, answerAndShow('These.', input), textTurn('Sorry.')]);
+
+    expect(JSON.parse(toolResults(requests[2])[0].content).error).toContain(error);
+    expect(events.filter(({ type }) => type === 'spools')).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: 'done' });
   });
 });
 
@@ -159,14 +271,50 @@ describe('permission', () => {
   });
 });
 
+describe('another workspace of theirs', () => {
+  const inClub = (item: Record<string, unknown>) => ({ ...item, PK: 'WORKSPACE#club' });
+
+  test('is looked in, but its spools can not be shown: the page does not have them', async () => {
+    storeWith(ddbMock, [memberItem('owner'), inClub(memberItem('member', { read: true })), inClub(spoolItem('club-1'))]);
+
+    const { events, requests } = await chat([
+      toolTurn(['search_spools', { workspaceId: 'club' }]),
+      toolTurn(['show_cards', { spoolIds: ['club-1'] }]),
+      textTurn('One.'),
+    ]);
+
+    expect(events.map(({ type }) => type)).toEqual(['step', 'text', 'done']);
+    expect(JSON.parse(toolResults(requests[1])[0].content)).toMatchObject({ count: 1, spools: [{ id: 'club-1' }] });
+    expect(JSON.parse(toolResults(requests[2])[0].content).error).toContain('There is nothing to show');
+  });
+
+  test('that they may not see is an error for the model, not the end of the answer', async () => {
+    storeWith(ddbMock, [memberItem('owner'), inClub(spoolItem('club-1'))]);
+
+    const { events, requests } = await chat([toolTurn(['search_spools', { workspaceId: 'club' }]), textTurn('I cannot see that.')]);
+
+    expect(JSON.parse(toolResults(requests[1])[0].content).error).toMatch(/^They can't look in that workspace/);
+    expect(events.at(-1)).toEqual({ type: 'done' });
+  });
+
+  test('does not make up for one they have open but may not read: the model is not called', async () => {
+    storeWith(ddbMock, [memberItem('member', { create: true, read: false }), inClub(memberItem('owner'))]);
+
+    const { events, requests } = await chat([textTurn('never sent')]);
+
+    expect(events).toEqual([{ type: 'error', message: "You don't have access to this workspace's filament." }, { type: 'done' }]);
+    expect(requests).toEqual([]);
+  });
+});
+
 describe('search_spools', () => {
-  test('searches the request workspace, ignoring a workspaceId from the model', async () => {
-    const { requests } = await chat([toolTurn(['search_spools', { workspaceId: 'ws-evil', brand: 'prusa' }]), textTurn('ok')]);
+  test('searches the open workspace when the model names none', async () => {
+    const { requests } = await chat([toolTurn(['search_spools', { brand: 'prusa' }]), textTurn('ok')]);
 
     expect(ddbMock.commandCalls(QueryCommand)[0].args[0].input.ExpressionAttributeValues).toMatchObject({
       ':pk': 'WORKSPACE#ws-1',
     });
-    expect(JSON.parse(toolResults(requests[1])[0].content)).toHaveLength(0);
+    expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({ count: 0, totalRemainingG: 0, spools: [] });
   });
 
   test('returns trimmed spool records', async () => {
@@ -174,13 +322,17 @@ describe('search_spools', () => {
 
     const { requests } = await chat([toolTurn(['search_spools', {}]), textTurn('ok')]);
 
-    expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual([
-      {
-        id: 'sp-1', brand: 'Prusament', materialType: 'PLA', materialName: 'Galaxy Black', colorHex: '#000000',
-        tags: ['glitter'], filamentDiameterMm: 1.75, remainingWeightG: 720, netWeightG: 1000, status: 'in_use',
-        storageLocation: 'Shelf A',
-      },
-    ]);
+    expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({
+      count: 1,
+      totalRemainingG: 720,
+      spools: [
+        {
+          id: 'sp-1', brand: 'Prusament', materialType: 'PLA', materialName: 'Galaxy Black', colorHex: '#000000',
+          tags: ['glitter'], filamentDiameterMm: 1.75, remainingWeightG: 720, netWeightG: 1000, status: 'in_use',
+          storageLocation: 'Shelf A', createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+    });
   });
 
   test('lowStockOnly filters against the workspace threshold', async () => {
@@ -189,9 +341,9 @@ describe('search_spools', () => {
       Items: [spoolItem('low', { remainingWeightG: 499 }), spoolItem('fine', { remainingWeightG: 500 })],
     });
 
-    const { events } = await chat([toolTurn(['search_spools', { lowStockOnly: true }]), textTurn('ok')]);
+    const { requests } = await chat([toolTurn(['search_spools', { lowStockOnly: true }]), textTurn('ok')]);
 
-    expect(events[0]).toEqual({ type: 'spools', ids: ['low'] });
+    expect(JSON.parse(toolResults(requests[1])[0].content).spools).toMatchObject([{ id: 'low' }]);
   });
 
   test.each([
@@ -203,9 +355,9 @@ describe('search_spools', () => {
       Items: [spoolItem('low', { remainingWeightG: 199 }), spoolItem('fine', { remainingWeightG: 200 })],
     });
 
-    const { events } = await chat([toolTurn(['search_spools', { lowStockOnly: true }]), textTurn('ok')]);
+    const { requests } = await chat([toolTurn(['search_spools', { lowStockOnly: true }]), textTurn('ok')]);
 
-    expect(events[0]).toEqual({ type: 'spools', ids: ['low'] });
+    expect(JSON.parse(toolResults(requests[1])[0].content).spools).toMatchObject([{ id: 'low' }]);
   });
 
   test('reads no workspace record unless lowStockOnly is set', async () => {
@@ -217,27 +369,25 @@ describe('search_spools', () => {
 });
 
 describe('get_spool_details', () => {
-  test('returns every stored field except the table keys, and the spool ID', async () => {
+  test('returns every stored field except the table keys and who added it', async () => {
     ddbMock.on(GetCommand, spoolKey('sp-1')).resolves({ Item: spoolItem('sp-1', { minNozzleTempC: 210 }) });
 
-    const { events, requests } = await chat([toolTurn(['get_spool_details', { spoolId: 'sp-1' }]), textTurn('ok')]);
+    const { requests } = await chat([toolTurn(['get_spool_details', { spoolId: 'sp-1' }]), textTurn('ok')]);
 
-    expect(events[0]).toEqual({ type: 'spools', ids: ['sp-1'] });
     const result = JSON.parse(toolResults(requests[1])[0].content);
-    expect(result).toMatchObject({ id: 'sp-1', minNozzleTempC: 210, addedBy: 'user-1' });
-    expect(result).not.toHaveProperty('PK');
+    expect(result).toMatchObject({ id: 'sp-1', minNozzleTempC: 210 });
+    for (const field of ['PK', 'addedBy', 'workspaceId']) expect(result).not.toHaveProperty(field);
   });
 
   test('reports a spool that is not in this workspace as an error result', async () => {
-    const { events, requests } = await chat([toolTurn(['get_spool_details', { spoolId: 'nope' }]), textTurn('ok')]);
+    const { requests } = await chat([toolTurn(['get_spool_details', { spoolId: 'nope' }]), textTurn('ok')]);
 
-    expect(events.filter((e) => e.type === 'spools')).toEqual([]);
     expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({ error: 'Spool nope not found in this workspace.' });
   });
 });
 
 describe('get_workspace_summary', () => {
-  test('returns totals and no spool IDs', async () => {
+  test('returns totals', async () => {
     ddbMock.on(GetCommand, WORKSPACE_KEY).resolves({ Item: { ...WORKSPACE_KEY.Key, lowStockThresholdG: 200 } });
     ddbMock.on(QueryCommand).resolves({
       Items: [
@@ -246,15 +396,15 @@ describe('get_workspace_summary', () => {
       ],
     });
 
-    const { events, requests } = await chat([toolTurn(['get_workspace_summary', {}]), textTurn('ok')]);
+    const { requests } = await chat([toolTurn(['get_workspace_summary', {}]), textTurn('ok')]);
 
-    expect(events.filter((e) => e.type === 'spools')).toEqual([]);
     expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({
       spoolCount: 2,
       totalRemainingG: 900,
       brandCount: 2,
       lowStockCount: 1,
       byMaterial: { PLA: 1, PETG: 1 },
+      remainingGByMaterial: { PLA: 100, PETG: 800 },
     });
   });
 });
@@ -264,6 +414,12 @@ test('an unknown tool becomes an error result, not a failed answer', async () =>
 
   expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({ error: 'Unknown tool: delete_everything' });
   expect(events).toEqual([{ type: 'text', delta: 'Sorry.' }, { type: 'done' }]);
+});
+
+test('a name every object has is no tool either', async () => {
+  const { requests } = await chat([toolTurn(['constructor', {}]), textTurn('Sorry.')]);
+
+  expect(JSON.parse(toolResults(requests[1])[0].content)).toEqual({ error: 'Unknown tool: constructor' });
 });
 
 describe('input the model gets wrong goes back to it as an error, without reading any spools', () => {
@@ -280,13 +436,19 @@ describe('input the model gets wrong goes back to it as an error, without readin
     ['search_spools', { colour: 'black' }, "colour isn't a known field"],
     ['get_spool_details', {}, 'spoolId is required'],
     ['get_spool_details', { spoolId: 'sp-1#x' }, "spoolId isn't in the right format"],
+    ['get_spool_history', {}, 'spoolId is required'],
+    ['get_project', { projectId: 'x y' }, "projectId isn't in the right format"],
+    ['list_printers', { nameContains: '' }, 'nameContains'],
+    ['list_prints', { from: 'last week' }, 'from must be a day, such as 2026-12-28'],
+    ['list_projects', { name: 'lamp' }, "name isn't a known field"],
   ])('%s %j', async (tool, input, error) => {
     const { events, requests } = await chat([toolTurn([tool, input]), textTurn('Let me try again.')]);
 
     expect(JSON.parse(toolResults(requests[1])[0].content).error).toContain(error);
-    expect(events).toEqual([{ type: 'text', delta: 'Let me try again.' }, { type: 'done' }]);
+    expect(events).toEqual([expect.objectContaining({ type: 'step' }), { type: 'text', delta: 'Let me try again.' }, { type: 'done' }]);
     expect(ddbMock.commandCalls(QueryCommand)).toHaveLength(0);
-    expect(ddbMock.commandCalls(GetCommand).map((call) => call.args[0].input.Key)).toEqual([MEMBER_KEY.Key]);
+    // Who they are: once for the question and once for the tool.
+    expect(ddbMock.commandCalls(GetCommand).map((call) => call.args[0].input.Key)).toEqual([MEMBER_KEY.Key, MEMBER_KEY.Key]);
   });
 
   test('every filter it is offered is accepted', async () => {
@@ -295,10 +457,11 @@ describe('input the model gets wrong goes back to it as an error, without readin
       colorFamily: 'black', materialType: 'PLA', tag: 'glitter', brand: 'prusament', nameContains: 'galaxy',
       diameterMm: 1.75, storageLocation: 'shelf', status: 'in_use', lowStockOnly: false,
     };
-    expect(Object.keys(all)).toEqual(Object.keys(TOOL_DEFINITIONS[0].input_schema.properties));
+    const { input_schema } = TOOL_DEFINITIONS.find(({ name }) => name === 'search_spools')!;
+    expect(['workspaceId', ...Object.keys(all)]).toEqual(Object.keys(input_schema.properties));
 
-    const { events } = await chat([toolTurn(['search_spools', all]), textTurn('One.')]);
+    const { requests } = await chat([toolTurn(['search_spools', all]), textTurn('One.')]);
 
-    expect(events[0]).toEqual({ type: 'spools', ids: ['sp-1'] });
+    expect(JSON.parse(toolResults(requests[1])[0].content)).toMatchObject({ count: 1, spools: [{ id: 'sp-1' }] });
   });
 });

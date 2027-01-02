@@ -1,12 +1,10 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAddProject, useProjects } from '../../api/projects';
 import { useSpools } from '../../api/spools';
 import { useWorkspace } from '../../api/workspace';
 import { AppHeader } from '../../components/AppHeader';
-import { Badge } from '../../components/Badge';
 import { Button } from '../../components/Button';
-import { Card } from '../../components/Card';
 import { EmptyState } from '../../components/EmptyState';
 import { PlusIcon } from '../../components/icons';
 import { LoadError } from '../../components/LoadError';
@@ -16,9 +14,8 @@ import { Text } from '../../components/Text';
 import { useWorkspaceId } from '../../hooks/useWorkspaceId';
 import { canFilament } from '../../utils/permissions';
 import { retryFailed } from '../../utils/retryFailed';
+import { ProjectCard } from './ProjectCard';
 import { ProjectNameDialog } from './ProjectNameDialog';
-import { ProjectPicture } from './ProjectPicture';
-import { isSettled, projectSummary, readNeeds } from './projectText';
 import styles from './ProjectsPage.module.css';
 
 /** Every project, and how far along choosing its spools is. */
@@ -83,35 +80,11 @@ export function ProjectsPage() {
         </EmptyState>
       ) : (
         <ul className={styles.projects}>
-          {projects.map((project) => {
-            const needs = readNeeds(project, spools);
-            const isPrinted = needs.every(({ status }) => status === 'printed');
-            const isReady = needs.every(({ status }) => isSettled(status));
-            return (
-              <li key={project.id}>
-                <Card
-                  as={Link}
-                  to={`/projects/${project.id}`}
-                  interactive
-                  padding="sm"
-                  className={styles.project}
-                >
-                  <ProjectPicture picture={project.picture} filaments={needs} size="lg" />
-                  <span className={styles.text}>
-                    <Text variant="title" as="span" className={styles.name}>
-                      {project.name}
-                    </Text>
-                    <Text variant="meta">{projectSummary(project, needs)}</Text>
-                  </span>
-                  {needs.length > 0 && isReady && (
-                    <Badge variant="status" tone={isPrinted ? 'neutral' : 'success'}>
-                      {isPrinted ? 'Printed' : 'Ready'}
-                    </Badge>
-                  )}
-                </Card>
-              </li>
-            );
-          })}
+          {projects.map((project) => (
+            <li key={project.id}>
+              <ProjectCard project={project} spools={spools} />
+            </li>
+          ))}
         </ul>
       )}
 

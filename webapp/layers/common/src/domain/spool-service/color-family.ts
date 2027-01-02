@@ -47,7 +47,8 @@ export function colorFamily(hex: string | undefined): ColorFamily | null {
 
   const { h, s, l } = hsl;
 
-  if (l <= 0.12) return 'black';
+  // Dark filament with hardly any color looks black, such as the #26272f of a galaxy black.
+  if (l <= 0.12 || (l <= 0.2 && s <= 0.25)) return 'black';
   if (l >= 0.92) return 'white';
   if (s <= 0.12) return 'gray';
 

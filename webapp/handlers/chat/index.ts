@@ -31,9 +31,7 @@ async function answer(e: ChatEvent, correlationId: string, responseStream: Writa
 
   try {
     const userId = await verifyBearerToken(e.headers?.authorization ?? e.headers?.Authorization);
-    const { workspaceId, messages } = parseChatRequest(parseJsonBody(e.body));
-
-    return await handleChat(correlationId, userId, workspaceId, messages, writer);
+    return await handleChat(correlationId, userId, parseChatRequest(parseJsonBody(e.body)), writer);
   } catch (err) {
     if (err instanceof UnauthorizedError) {
       logger.warning('Rejected an unauthenticated chat request', { reason: err.message });
@@ -47,7 +45,7 @@ async function answer(e: ChatEvent, correlationId: string, responseStream: Writa
       // fields, so it can be any length.
       logger.warning('Rejected a malformed chat request', { reason: err.message.slice(0, 500) });
       writer.error(
-        `Your question couldn't be sent. Keep it under ${CHAT_LIMITS.question.toLocaleString('en-US')} characters, or refresh the page to start a new chat.`,
+        `Your question couldn't be sent. Keep it under ${CHAT_LIMITS.question.toLocaleString('en-US')} characters, or start a new chat.`,
       );
     } else {
       // The viewer only ever sees a generic message, so without this the
